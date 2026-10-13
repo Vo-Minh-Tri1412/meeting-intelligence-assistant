@@ -15,26 +15,39 @@ Updated: 2026-10-13. This file separates explicit decisions from architecture re
 9. Work is published through a dedicated Git branch and separate commits for distinct changes.
 10. At this stage, executable files are limited to environment setup, health checks, contract definitions and contract-generation tooling.
 
-## Baseline and design recommendations
+## Confirmed design decisions
 
-- Keep call eligibility separate from effort selection. A binary call gate remains supported.
-- Prepare room for a learned effort selector or a multi-output router.
-- Use one API to compose three independently testable packages initially.
-- Keep transcript history, conversation drafts and committed workspace data separate.
-- Use incremental context plus relevant history for live processing.
-- Treat the deep final review as reconciliation that produces proposals, not a direct database write.
-- Use a shared contract source and generate cross-language representations.
+The project owner approved the following on 2026-10-13:
 
-## Not yet decided
+- Team 2 will build the ML component. It produces separate call-eligibility and deep-processing predictions. These may share a representation; the numerical implementation belongs to Team 2.
+- Use the fast or deep LLM profile according to effort selection. Allow one escalation from a fast result that fails checks. Missing information requires retrieval or clarification.
+- Live context contains current workspace/draft state, transcript changes since the last successful checkpoint, recent dialogue and older evidence retrieved when necessary.
+- Advance a checkpoint only through the input consumed by a successful accepted processing cycle. New arrivals remain pending. Revisions to consumed sources require validation/reprocessing.
+- Accept transcript contract v0.1, including IDs, sequence, revisions, audio-relative milliseconds, nullable speaker labels and the final-segment flag.
+- Stable segment IDs and increasing revisions handle corrections. Ignore duplicates and older revisions. Show partial text in the UI; create proposals from finalized segments. Finalized-segment splitting, merging and retraction are outside v0.1.
+- Show proposals live. Users may approve during the meeting or at its end. Team 3 validates changes, records history and supports undo.
+- The deep/high-effort profile performs the final reconciliation. Use the finalized transcript when it fits; otherwise perform source-linked partial reviews. Its result does not directly overwrite committed data.
+- Routing thresholds, context limits, timeouts, tool-round limits and budgets are configurable and tuned through evaluation.
+- GPU support is required. Its deployment and module allocation still need clarification.
 
-- Exact providers, model IDs and provider-specific effort settings.
-- Whether the ML implementation uses two prediction heads, a separate selector, or one three-class router.
-- Routing thresholds, training datasets, quality targets, latency and cost budgets.
-- Exact ASR wire format and acknowledgement/reconnect behavior.
-- Final acceptance of the extra metadata fields in transcript contract v0.1.
-- Complete proposal operation schemas and entity-resolution rules.
-- Approval timing: during the meeting, at the end, or both.
-- RAG storage/indexing choices and final-review context limits.
-- Whether a GPU-heavy package needs a separate runtime environment or service.
+## Configuration choices
+
+Provider names, model IDs, provider-specific effort mappings and numerical limits are runtime configuration choices. They are not unconfirmed architectural principles.
+
+## Remaining decisions requiring clarification
+
+- Decision 5: persistence ownership/details and the recommendation to use SQLite for the MVP.
+- Decision 8: the Team 2-to-Team 3 output contract and how model function calls map to canonical proposals.
+- Decision 10: retrieval interfaces and the choice of historical-document indexing.
+- Decision 14: GPU deployment, affected packages and accelerator-environment isolation.
+
+ASR transport details are delegated to Teams 1 and 3 while preserving the accepted transcript boundary.
+The data/training/evaluation strategy is not being specified in this confirmation pass.
+
+## Status terminology
+
+- **Confirmed:** the design is approved.
+- **Configurable:** the design is approved; an operator chooses its values.
+- **Not implemented:** the functionality has not been built. Approval does not change this status.
 
 No placeholder model profile should be reported as an implemented or evaluated model.

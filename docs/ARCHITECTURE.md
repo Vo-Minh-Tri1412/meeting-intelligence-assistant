@@ -57,7 +57,9 @@ Each Python package has its own manifest and source directory. The workspace sha
 
 Team 1 can test against audio fixtures; Team 2 against transcript/context fixtures; Team 3 against proposal fixtures. Use fakes for unavailable peers rather than copying their implementation.
 
-If an ASR/GPU stack conflicts with shared dependencies, isolate its environment and preserve the boundary contract. Do not force every team to install that stack.
+GPU support is a confirmed requirement. The deployment location and affected modules still need clarification (decision 14).
+
+Recommended deployment: run accelerator-backed components in an isolated environment while preserving the same input/output contracts. Keep the API, web application and persistence environment independent of GPU-specific libraries.
 
 ## Reserved extension points
 

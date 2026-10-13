@@ -4,7 +4,7 @@
 
 Team 2 needs transcript **time, speaker and content** from Team 1. It processes live meeting conversation and owns both ML routing and LLM extraction.
 
-The executable v0.1 contract adds identifiers and streaming metadata. These additions are a draft interoperability proposal and must be accepted by all three teams before the interface is frozen.
+The project owner approved contract v0.1 and its streaming metadata on 2026-10-13. Teams 1 and 2 should implement this boundary; changes should be versioned and coordinated with consumers.
 
 ## Example
 
@@ -30,7 +30,7 @@ The executable v0.1 contract adds identifiers and streaming metadata. These addi
 | `schema_version` | Boundary contract version |
 | `meeting_id` | Stable meeting/session identifier |
 | `segment_id` | Stable segment identifier within a meeting |
-| `sequence` | Meeting-level ordering index; its allocation needs producer agreement |
+| `sequence` | Meeting-level ordering index allocated by the producer; stable across revisions |
 | `revision` | Increasing version when the same segment is corrected |
 | `start_ms` | Milliseconds from the meeting's audio origin |
 | `end_ms` | Optional end offset; null if not provided |
@@ -40,14 +40,15 @@ The executable v0.1 contract adds identifiers and streaming metadata. These addi
 
 A speaker label is not automatically a verified member identity. A segment is not necessarily a complete sentence. A finalized ASR segment is not a confirmed meeting decision.
 
-## Proposed streaming rules
+## Confirmed streaming rules
 
 - Resending the same ID/revision/content is a duplicate.
 - A correction uses the same ID and a higher revision.
 - Reusing the same ID/revision for different content is invalid.
 - Older revisions must not overwrite newer text.
-- Allocation of sequence numbers, splitting/merging segments and retracting segments remain open protocol decisions.
-- Partial segments can be displayed; acting on incomplete content requires an explicit processing policy.
+- The producer allocates an increasing sequence for new segments within a meeting. Revisions preserve the segment's sequence.
+- Splitting, merging or retracting a finalized segment is outside v0.1; a later protocol version can add it.
+- Partial segments may be displayed. Proposal-producing processing uses finalized segment versions and dialogue context.
 
 ## Time and context
 
