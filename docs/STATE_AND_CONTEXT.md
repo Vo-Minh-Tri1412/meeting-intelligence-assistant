@@ -1,6 +1,6 @@
 # State and context strategy
 
-**Status:** proposed architecture. No session-state engine is implemented in this foundation.
+**Status:** context, checkpoint and final-review behavior confirmed on 2026-10-13. Persistence details (decision 5) remain under clarification. No session-state engine is implemented.
 
 ## Four distinct kinds of state
 
@@ -13,7 +13,7 @@
 
 Workflow stages such as waiting, preparing context, calling a model, validating or retrying are not additional ML labels.
 
-## Proposed live context
+## Confirmed live context
 
 Each model request should contain:
 1. A frozen view of relevant committed workspace data and current drafts.
@@ -57,6 +57,10 @@ For long meetings, use source-linked partial reviews and a final reconciliation.
 
 Final review should produce a diff: recovered, changed, cancelled, unsupported and unresolved proposals. Team 3 validates any changes before committing them. Previously confirmed records must not be silently overwritten.
 
-## Questions to resolve before implementation
+## Persistence and implementation details
 
-Persistence format; source dependency tracking; batching boundaries; ASR retractions; restart/reconnect recovery; checkpoint transaction semantics; and when users can confirm proposals.
+Persistent storage placement and SQLite are still awaiting clarification. The accepted logical state separation does not depend on a specific database.
+
+Users may approve proposals during the meeting or at the end. Source dependency tracking, batching limits, restart/reconnect recovery and checkpoint transactions must implement the confirmed behavior above. They are implementation tasks, not a reason to mark the entire context strategy as provisional.
+
+Finalized-segment splitting, merging and retraction are outside transcript v0.1.
