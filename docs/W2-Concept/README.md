@@ -5,7 +5,7 @@ It contains a common overview and three module sections.
 
 | Section | Source | Owners | Status |
 |---|---|---|---|
-| 1: Project overview | sections/overview.tex | Shared review | Concise concept and system overview |
+| 1: Project overview | sections/overview.tex | Shared review | Problem, teams and detailed system design |
 | 2: Audio and ASR | sections/audio_asr.tex | Nguyễn Minh Quân, Nguyễn Tấn Tài | Empty |
 | 3: ML and LLM | sections/ml_llm.tex | Võ Minh Trí, Trần Hải Thiên | Empty |
 | 4: Workspace and web application | sections/workspace_ui.tex | Nguyễn Hoàng Long, Tô Phúc Thành | Empty |
@@ -21,6 +21,7 @@ metadata.tex holds all six names/IDs, course, date and the official submission g
 Internal team numbers are not the official group number. Set that value before submission.
 sections/title.tex preserves the cover style and shows all three module teams.
 The university logo is from the supplied template; the diagrams are editable TikZ vectors.
+Cross-module diagrams live in figures/ and are included by sections/overview.tex.
 
 ## Build
 
@@ -32,14 +33,27 @@ Preview: output/pdf/project-report.pdf. Build products are ignored by Git.
 If a Windows PDF viewer locks that file, close that preview or use a different jobname.
 The report-preview GitHub workflow also compiles the source and offers a PDF artifact.
 
+The current shared-overview draft is ten PDF pages: cover, contents, six overview pages,
+the three empty module headings and references. Keep diagrams with their explanations and
+check the rendered PDF after edits; a short paragraph overflow must not create a nearly empty
+page. The completed group report, including the module sections, remains subject to the
+course limit of 30 pages.
+
 ## Writing boundaries
 
-Keep Section 1 focused on the problem, MVP, team assignments, module inputs/outputs and overall
-Computational Thinking. It should not duplicate algorithms or operational documentation.
+Section 1 explains the problem, MVP, teams and the agreed system design in enough detail to show
+how the application works. Keep the live processing flow, call/no-call and fast/deep branches,
+context composition, state ownership, checkpoints, asynchronous-result handling, proposal review,
+application checks and final reconciliation here. These are shared design decisions.
 
-Detailed representations, model/training choices, data provenance, retrieval, application rules and
-evaluation belong to the owning module sections. DVC, authentication, environment configuration,
-CI and Git instructions stay in [internal documentation](../README.md).
+Sections 2--4 explain the algorithms inside each module: audio/model implementation, numerical
+representations, ML architecture/training/labels, prompt and retrieval implementation, calendar
+rule implementation, UI details and measured evaluation. The overview can state their external
+behavior without reproducing their internal algorithms.
+
+DVC, authentication, package/environment configuration, CI and Git instructions stay in
+[internal documentation](../README.md). Do not shorten shared system design to remove those
+operational details; they serve different purposes.
 
 The overview describes the agreed concept without claiming completed module implementations.
 No ASR/ML/LLM product results or individual completion claims are fabricated.
