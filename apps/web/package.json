@@ -1,0 +1,27 @@
+{
+  "name": "@meeting/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "contracts:generate": "node ../../scripts/generate_web_contracts.mjs",
+    "contracts:check": "node ../../scripts/generate_web_contracts.mjs --check"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "json-schema-to-typescript": "^15.0.4",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}
