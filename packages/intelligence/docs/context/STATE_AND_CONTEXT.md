@@ -1,6 +1,6 @@
 # State and context strategy
 
-**Status:** context, checkpoint and final-review behavior confirmed on 2026-10-13. Persistence details (decision 5) remain under clarification. No session-state engine is implemented.
+**Status:** accepted context policy. Team 3 owns SQLite persistence for the MVP. No session-state engine is implemented. See the [shared state authority](../../../../docs/architecture/STATE.md).
 
 ## Four distinct kinds of state
 
@@ -39,7 +39,7 @@ Example:
 
 New arrivals alone should not invalidate a result. If a consumed source was corrected, or required workspace/draft assumptions changed, reject or reprocess the stale result. The implementation must make this distinction explicitly.
 
-Do not advance checkpoints for failed, stale or rejected extraction. Define separately whether a skipped segment advances the classification cursor. Preserve its content for later context retrieval.
+Do not advance checkpoints for failed, stale or rejected extraction. A finalized no-call decision advances the classification cursor, but does not advance the successful-processing checkpoint. Preserve its content for later context retrieval.
 
 ## Context budget
 
@@ -59,7 +59,7 @@ Final review should produce a diff: recovered, changed, cancelled, unsupported a
 
 ## Persistence and implementation details
 
-Persistent storage placement and SQLite are still awaiting clarification. The accepted logical state separation does not depend on a specific database.
+Team 3 persists the ledger, cursors, snapshots and proposals in SQLite for the MVP. State ports keep Team 2 independent of SQL drivers. Structured context uses filtered queries; older text uses source-linked keyword/time/entity retrieval and an FTS5-backed search adapter.
 
 Users may approve proposals during the meeting or at the end. Source dependency tracking, batching limits, restart/reconnect recovery and checkpoint transactions must implement the confirmed behavior above. They are implementation tasks, not a reason to mark the entire context strategy as provisional.
 

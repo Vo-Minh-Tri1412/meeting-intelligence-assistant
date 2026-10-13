@@ -16,7 +16,7 @@
 | `runtime/` | Local databases, recordings, uploads and logs |
 | `configs/` | Configuration conventions and future non-secret configuration |
 | `scripts/` | Environment and generation utilities |
-| `docs/` | Decisions, architecture and collaboration documentation |
+| `docs/` | Shared decisions, contracts, architecture and report source |
 
 The actual ML/ASR/LLM/application feature directories are reserved but empty.
 
@@ -57,9 +57,15 @@ Each Python package has its own manifest and source directory. The workspace sha
 
 Team 1 can test against audio fixtures; Team 2 against transcript/context fixtures; Team 3 against proposal fixtures. Use fakes for unavailable peers rather than copying their implementation.
 
-GPU support is a confirmed requirement. The deployment location and affected modules still need clarification (decision 14).
+GPU support is required. Team 2 uses the optional PyTorch ml extra in a separate .venv-ml
+environment and, when deployed, an isolated GPU worker process. Keep API, web and persistence
+independent of GPU-specific imports. The initial Windows/Linux wheel profile is CUDA 12.8;
+deployment hardware and batching are configuration choices.
 
-Recommended deployment: run accelerator-backed components in an isolated environment while preserving the same input/output contracts. Keep the API, web application and persistence environment independent of GPU-specific libraries.
+Team 3 owns SQLite persistence for the single-backend MVP. Use WAL, foreign keys, bounded
+transactions and version checks. MySQL remains an adapter option when deployment needs it.
+Shared state ownership is defined in [State](STATE.md); output is defined in
+[Proposals](../contracts/PROPOSALS.md).
 
 ## Reserved extension points
 

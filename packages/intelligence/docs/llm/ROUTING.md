@@ -14,7 +14,7 @@ A call score estimates whether this content needs assistant processing. It is no
 
 “Schedule the project meeting on Friday at 15:00” may clearly require processing but be easy. “Move that deadline according to the revised meeting, except Lan's part” may require resolving distant references and conflicting state.
 
-Confirmed on 2026-10-13: separate call-eligibility and effort predictions, potentially sharing a model representation. Team 2 will implement the ML component. This decision does not fix a neural architecture or prescribe a dataset.
+Confirmed on 2026-10-13: separate call-eligibility and effort predictions, potentially sharing a model representation. Team 2 will implement the ML component using PyTorch. This decision does not fix a neural architecture or prescribe a dataset.
 
 ## Confirmed routing policy
 
@@ -28,7 +28,7 @@ Use the deep/high-effort profile for final reconciliation. Thresholds, context l
 
 Team 2 owns role instructions, extraction prompts, retrieved context and source-grounded interpretation. Team 3 exposes current projects, members, tasks and schedules through query interfaces.
 
-For structured current data, start with direct filtered queries. Add semantic retrieval for historical text/documents when needed. RAG context and training datasets have different purposes.
+Use direct filtered queries for structured current data. Historical text uses source-linked keyword/time/entity retrieval with a SQLite FTS5 adapter in the MVP. Semantic retrieval is an optional adapter upgrade driven by evaluation. RAG context and training datasets have different purposes.
 
 ## Function calling
 
@@ -42,6 +42,6 @@ Reserved locations:
 - `application/`: bounded model/tool loop and processing policy.
 - `adapters/llm/providers/`: provider-specific message mapping.
 
-Recommended integration, awaiting decision 8: model-driven tools read context or create canonical proposals. Applying changes to committed records belongs to Team 3's validated command flow.
+Accepted integration: model-driven tools read context or create canonical proposals. Normalize provider name/arguments to the [output contract](../../../../docs/contracts/PROPOSALS.md). Team 3 validates and applies user-approved changes. No direct provider tool may bypass that flow.
 
 Tool-round limits, retries and timeouts are configurable. Execution must handle duplicate call IDs. Output shape validation does not guarantee factual correctness.

@@ -68,4 +68,4 @@ Generated TypeScript: `apps/web/src/shared/contracts.generated.ts`.
 
 Regenerate derived files when the Python definition changes. Existing generation tooling validates shape; it does not implement stream deduplication or semantic calendar validation.
 
-Team 2's output contract remains a separate design task with Team 3. It should identify proposed operations, target entities, missing information, source segments/revisions and the state version used for reasoning.
+Team 2 returns the accepted [proposal contract](PROPOSALS.md). Its executable model/schema is a future feature task; transcript validation alone does not implement it.
