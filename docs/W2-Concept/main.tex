@@ -1,0 +1,22 @@
+\documentclass[11pt,a4paper]{article}
+\input{metadata}
+\input{preamble}
+\begin{document}
+\input{sections/title}
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+\input{sections/overview}
+\clearpage
+% Each module team writes only its own section.
+\input{sections/audio_asr}
+\input{sections/ml_llm}
+\input{sections/workspace_ui}
+\clearpage
+\begingroup
+\raggedright
+\bibliographystyle{ieeetr}
+\bibliography{refs}
+\endgroup
+\end{document}
