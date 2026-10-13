@@ -1,0 +1,37 @@
+[project]
+name = "meeting-intelligence-assistant"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = ["meeting-api", "meeting-audio", "meeting-intelligence", "meeting-workspace", "meeting-contracts"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*", "apps/api"]
+
+[tool.uv.sources]
+meeting-contracts = { workspace = true }
+meeting-audio = { workspace = true }
+meeting-intelligence = { workspace = true }
+meeting-workspace = { workspace = true }
+meeting-api = { workspace = true }
+
+[dependency-groups]
+# Keep the Starlette test client on its validated AnyIO compatibility window.
+dev = ["pytest>=8,<10", "httpx>=0.27,<1", "anyio>=4.9,<4.12", "ruff>=0.9,<1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = ["learning-book", "packages/contracts/generated", "data", "runtime"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["meeting_api", "meeting_audio", "meeting_contracts", "meeting_intelligence", "meeting_workspace"]
