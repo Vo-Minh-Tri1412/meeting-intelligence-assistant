@@ -5,7 +5,7 @@ It contains a common overview and three module sections.
 
 | Section | Source | Owners | Status |
 |---|---|---|---|
-| 1: Project overview | sections/overview.tex | Shared review | Written from accepted decisions and verified foundation work |
+| 1: Project overview | sections/overview.tex | Shared review | Concise concept and system overview |
 | 2: Audio and ASR | sections/audio_asr.tex | Nguyễn Minh Quân, Nguyễn Tấn Tài | Empty |
 | 3: ML and LLM | sections/ml_llm.tex | Võ Minh Trí, Trần Hải Thiên | Empty |
 | 4: Workspace and web application | sections/workspace_ui.tex | Nguyễn Hoàng Long, Tô Phúc Thành | Empty |
@@ -32,6 +32,15 @@ Preview: output/pdf/project-report.pdf. Build products are ignored by Git.
 If a Windows PDF viewer locks that file, close that preview or use a different jobname.
 The report-preview GitHub workflow also compiles the source and offers a PDF artifact.
 
-The overview distinguishes accepted design, implemented foundation and future evaluation.
+## Writing boundaries
+
+Keep Section 1 focused on the problem, MVP, team assignments, module inputs/outputs and overall
+Computational Thinking. It should not duplicate algorithms or operational documentation.
+
+Detailed representations, model/training choices, data provenance, retrieval, application rules and
+evaluation belong to the owning module sections. DVC, authentication, environment configuration,
+CI and Git instructions stay in [internal documentation](../README.md).
+
+The overview describes the agreed concept without claiming completed module implementations.
 No ASR/ML/LLM product results or individual completion claims are fabricated.
 The final submission must use the official group number and stay within 30 pages.

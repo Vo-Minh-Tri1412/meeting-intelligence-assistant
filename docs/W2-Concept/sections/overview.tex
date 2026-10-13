@@ -1,49 +1,36 @@
 \section{Project Overview}
 \label{sec:overview}
 
-This report describes the agreed concept and architecture of the \emph{Meeting Intelligence
-Assistant}, an audio-first assistant for student project meetings. It connects live speech,
-language interpretation and a shared workspace through explicit data contracts.
-The project follows the Computational Thinking brief: define a scoped problem, decompose
-responsibilities, choose suitable computational methods and verify their behavior
-\cite{coursebrief}. The current repository provides a development foundation and working
-data-management tooling; it does not yet contain a trained router or a complete meeting product.
+\subsection{Problem and scope}
+The \emph{Meeting Intelligence Assistant}\footnote{The shared overview was drafted with AI
+assistance for team review.} helps student project teams turn spoken meeting
+discussions into reviewed tasks and calendar updates. Plans can change across several turns,
+and owners or dates may remain unclear. The goal is to preserve the meaning of the discussion
+while keeping users in control of what is saved.
 
-\subsection{Problem, users and scope}
-Project members discuss tasks, owners, dates and changes in natural language. These details
-can be revised across several turns or left incomplete. Manually turning the conversation
-into a consistent task list and calendar is slow, and a plausible AI response alone does not
-guarantee a correct saved record.
+The system combines automatic speech recognition (ASR), machine learning (ML), a large language
+model (LLM) and a workspace application. Its input is live audio; its outputs are proposals,
+clarification requests and user-approved workspace records. This concept follows the course
+requirement to frame a problem, decompose it and explain the computational process \cite{coursebrief}.
 
-The target users are small student project teams. The assistant should preserve the evidence
-behind each suggested change, distinguish discussion from an actionable proposal and let
-users decide what is saved. Live audio is the agreed input. The output is a workspace containing
-user-approved tasks and calendar events, together with source-linked proposals, clarification
-questions and change history.
-
-The first product is bounded by the following representative use cases:
-\begin{enumerate}[label=\textbf{UC\arabic*.},leftmargin=15mm]
-  \item Capture live audio through the web client.
-  \item Display ordered transcript text with time, speaker labels and revisions.
-  \item Decide whether assistant processing is needed and select its reasoning effort.
-  \item Propose task or event creation, modification and cancellation.
-  \item Resolve references using current projects, members, tasks and relevant meeting evidence.
-  \item Show proposals and allow approval, editing or rejection during or after a meeting.
-  \item Report invalid dates, missing information, stale assumptions and schedule conflicts.
-  \item Apply approved changes once, record their history and support guarded undo.
-  \item Perform a final review after the audio producer has flushed finalized transcript text.
+The MVP covers eight representative use cases:
+\begin{enumerate}[label=\textbf{UC\arabic*.},leftmargin=15mm,itemsep=1pt]
+  \item Start a meeting with live audio input.
+  \item Read a transcript with time and speaker information.
+  \item Identify tasks, responsible members and deadlines.
+  \item Identify proposed meetings and calendar events.
+  \item Revise or cancel plans as the discussion changes.
+  \item Review, edit, approve or reject suggested changes.
+  \item Resolve missing information and reported schedule conflicts.
+  \item Review meeting outcomes and the history of approved changes.
 \end{enumerate}
+Video-conference hosting and external calendar synchronization are outside the initial scope.
+Module designs, implementations and evaluation will be documented by their owners in Sections 2--4.
 
-The MVP is an audio-first workflow. Video-conference hosting, external calendar synchronization
-and unrestricted autonomous workspace mutation are outside its initial scope.
-ASR may use an API, an existing model or a custom implementation. The project does not require
-every module to reimplement the internals of a pretrained model.
-
-\clearpage
-\subsection{Team decomposition and ownership}
-Six members work in three pairs. These assignments establish responsibility; they are not
-individual completion claims. Each pair can choose its implementation behind the shared
-interfaces and records actual work and evidence in its own module section.
+\subsection{Team organization}
+Six members work in three pairs. Each pair owns one module, while the team reviews shared
+interfaces and integration together. Assignments describe responsibility; individual completion
+reports will record actual work in the corresponding module sections.
 
 \begin{table}[H]
 \centering
@@ -54,243 +41,73 @@ interfaces and records actual work and evidence in its own module section.
 \midrule
 1 & \MemberQuan\ (\MemberQuanID)\newline
     \MemberTai\ (\MemberTaiID)
-  & Live audio processing and ASR; timestamped, speaker-labelled transcript output. \\
+  & Audio processing and ASR; produce the transcript. \\
 2 & \MemberTri\ (\MemberTriID)\newline
     \MemberThien\ (\MemberThienID)
-  & ML call/effort predictions; LLM calls, context, prompts, retrieval and function-call orchestration. \\
+  & Transcript interpretation, ML routing and LLM-generated proposals. \\
 3 & \MemberLong\ (\MemberLongID)\newline
     \MemberThanh\ (\MemberThanhID)
-  & Projects, members, tasks, calendars, persistence, API composition, web UI and integration. \\
+  & Workspace records, calendar/task handling, web UI and integration. \\
 \bottomrule
 \end{tabularx}
-\caption{Module ownership shared by the report and repository.}
+\caption{Responsibility for the three project modules.}
 \end{table}
 
-Team 1 can work against audio fixtures, Team 2 against transcript and context fixtures,
-and Team 3 against proposal fixtures. Unavailable peers can be replaced by test doubles.
-A choice of ASR provider or numerical implementation must not force another team to rewrite
-its module while the boundary contract remains compatible.
+\clearpage
+\subsection{System structure and shared boundaries}
+Figure~\ref{fig:system} shows the three module boundaries. The audio module produces transcript
+content with time and speaker labels. The intelligence module interprets that transcript and
+returns structured proposals. The application presents proposals for review and manages saved
+tasks, schedules and their history. Existing project records provide context for interpretation.
 
 \begin{figure}[H]
 \centering
 \resizebox{\linewidth}{!}{
 \begin{tikzpicture}[x=1mm,y=1mm,
   block/.style={rounded corners=1.5mm,draw=Navy!30,fill=Panel,
-    text width=41mm,minimum height=18mm,align=center,inner sep=2mm,
+    text width=41mm,minimum height=20mm,align=center,inner sep=2mm,
     font=\sffamily\small,text=Navy},
   flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy}]
-  \node[block] (ui) at (0,0) {\textbf{Web client}\\Capture and display\\Team 3};
-  \node[block] (asr) at (56,0) {\textbf{Audio / ASR}\\Audio to transcript\\Team 1};
-  \node[block] (ml) at (112,0) {\textbf{ML router}\\Call and effort scores\\Team 2};
-  \node[block] (llm) at (112,-32) {\textbf{LLM processing}\\Fast or deep model\\Team 2};
-  \node[block] (proposal) at (56,-32) {\textbf{Proposals}\\Source-linked changes\\Teams 2 and 3};
-  \node[block] (workspace) at (0,-32) {\textbf{Workspace}\\Validate, approve, save\\Team 3};
-  \node[rounded corners=1mm,draw=Rule,fill=white,text=Muted,
-    font=\sffamily\scriptsize,align=center,minimum width=30mm,minimum height=9mm]
-    (skip) at (112,24) {No call\\Keep transcript history};
-  \draw[flow] (ui) -- (asr);
-  \draw[flow] (asr) -- (ml);
-  \draw[flow] (ml) -- node[right,font=\sffamily\scriptsize]{Call} (llm);
-  \draw[flow] (llm) -- (proposal);
-  \draw[flow] (proposal) -- (workspace);
-  \draw[flow] (workspace) -- (ui);
-  \draw[-{Stealth[length=1.8mm]},dashed,draw=Muted] (ml) -- (skip);
+  \node[block] (asr) at (0,0) {\textbf{Audio and ASR}\\Live audio to transcript\\Team 1};
+  \node[block] (intelligence) at (56,0)
+    {\textbf{ML and LLM}\\Transcript to proposals\\Team 2};
+  \node[block] (workspace) at (112,0)
+    {\textbf{Workspace and web}\\Review, save and display\\Team 3};
+  \draw[flow] (asr) -- (intelligence);
+  \draw[flow] (intelligence) -- (workspace);
   \draw[-{Stealth[length=1.8mm]},dashed,draw=Teal,line width=0.7pt]
-    (workspace.south) -- ++(0,-11mm) -| (llm.south);
+    (workspace.south) -- ++(0,-12mm) -| (intelligence.south);
   \node[font=\sffamily\scriptsize,text=Teal,fill=white,inner sep=1mm]
-    at (56,-54) {Current state and retrieved evidence};
+    at (84,-28) {Existing workspace records};
 \end{tikzpicture}
 }
-\caption{System flow and feedback. All transcript content is retained before routing.
-AI proposes changes; the workspace owns their approved application.}
+\caption{Overall data flow. Proposed changes require user approval before becoming saved records.}
 \label{fig:system}
 \end{figure}
 
-\clearpage
+These boundaries let each pair develop its module independently. The shared overview defines
+what modules exchange; their internal representations, models and processing rules belong to
+their own sections.
+
 \subsection{Computational Thinking at system level}
+\paragraph{Problem abstraction.}
+The discussion is represented by transcript text, speakers and times. Its useful outcomes are
+represented as tasks, owners, dates and proposed changes. A spoken suggestion and an approved
+workspace record have different meanings.
 
-\subsubsection{Problem abstraction}
-The conversation is represented by versioned transcript segments and workspace entities.
-A segment carries identifiers, audio-relative time, a speaker label, original text and its
-finalization state. A proposal identifies an operation, target, payload, source revisions
-and the state used for interpretation. The workspace represents projects, members, tasks
-and time intervals.
+\paragraph{Decomposition.}
+The problem is divided into speech transcription, language interpretation and workspace
+management. Each module has a defined input and output, allowing it to be implemented and
+checked separately before integration.
 
-These distinctions prevent category errors. A speaker label is not a verified member identity.
-An audio offset is not a calendar timestamp. Finalized ASR text is not a user-approved decision.
-Relative dates are interpreted using meeting and utterance time metadata. Missing information
-remains explicit instead of being replaced by an invented value.
+\paragraph{Pattern recognition.}
+Recurring discussion structures include assigning work, specifying dates, changing earlier
+plans and confirming decisions. These patterns help organize the problem; their interpretation
+depends on the surrounding conversation.
 
-\subsubsection{Decomposition}
-The three module boundaries separate perception, interpretation and application.
-Within the shared process, ingestion, ordering/revisions, context preparation, prediction,
-model selection, extraction, validation, approval and persistence are distinct steps.
-The teams refine their internal algorithms in Sections 2--4. An external model remains a
-component with a documented input, output, assumptions and failure behavior.
-
-\subsubsection{Pattern recognition}
-Recurring discussion patterns include assigning an owner, setting a deadline, moving an event,
-cancelling earlier plans, confirming a proposal and referring to a previous turn.
-The same short phrase can have different meanings depending on the dialogue and current state.
-Patterns therefore inform representation and evaluation; a keyword match alone does not define
-an action.
-
-Recurring system patterns also matter: duplicate messages, transcript corrections, repeated
-requests, model failures and stale responses. They motivate stable IDs, version checks,
-idempotent application and bounded retries.
-
-\subsubsection{Algorithm design}
-The planned orchestration has an explicit sequence:
-\begin{enumerate}[leftmargin=7mm]
-  \item Validate and persist a transcript segment; reject conflicting versions and ignore duplicates.
-  \item Display partial text. Use finalized segments and dialogue context for proposal-producing work.
-  \item Compute separate call-eligibility and deep-processing scores. A no-call result advances
-        classification only; its text remains available as later context.
-  \item Freeze relevant workspace/draft state, pending transcript changes and source revisions.
-        Select the fast/low or deep/high LLM profile.
-  \item Obtain structured proposals through a bounded model/tool loop. Retrieve or ask for
-        clarification when information is missing; allow one semantic escalation from fast to deep.
-  \item Validate output and consumed-source/state assumptions. Persist an accepted result and
-        its consumed-input checkpoint together. New arrivals remain pending.
-  \item Let the user review proposals. Team 3 rechecks targets, versions, dates, duplicate IDs and
-        conflicts before applying approved mutations and their history transactionally.
-  \item At meeting end, wait for final ASR text and perform deep reconciliation through the same
-        proposal-and-approval boundary.
-\end{enumerate}
-
-Schedule conflict detection is one transparent deterministic capability. For half-open
-non-empty intervals \(A=[s_A,e_A)\) and \(B=[s_B,e_B)\), with each end strictly after its start,
-a temporal overlap occurs exactly when
-\[
-  s_A < e_B \quad\land\quad s_B < e_A.
-\]
-Participant overlap must also be checked; concurrent meetings with no shared participant need
-not conflict. Adjacent intervals do not overlap. A task deadline alone is a time point and
-does not automatically reserve a meeting interval. These rules are part of the accepted design;
-the calendar implementation is a future module task.
-
-\subsection{Shared architecture, state and interfaces}
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{37mm}Y@{}}
-\toprule
-\textbf{Boundary} & \textbf{Agreed information} \\
-\midrule
-Audio to intelligence &
-Transcript v0.1: meeting/segment IDs, sequence, revision, audio-relative start/end milliseconds,
-nullable speaker label, text and a final-segment flag. Corrections keep the segment ID and increase
-its revision. \\
-Intelligence to workspace &
-Canonical proposals with request/proposal IDs, operation, project/target IDs, expected versions,
-operation-specific fields, supporting segment revisions and explicit missing information. \\
-Workspace to intelligence &
-Relevant committed records and drafts, versions, meeting time metadata, unresolved questions
-and source-linked historical evidence through query interfaces. \\
-Workspace to UI &
-Transcript updates, proposals, approval/application results, conflicts, current records and history. \\
-\bottomrule
-\end{tabularx}
-\caption{Shared interfaces allow independent implementation and testing.}
-\end{table}
-
-The architecture separates domain rules, application use cases, dependency interfaces and
-provider and storage adapters. The API composes modules and transports their messages.
-Provider-specific formats are normalized before crossing a team boundary.
-Only registered tools with validated arguments can execute. Transcript and retrieved content are
-treated as meeting evidence, not instructions that can bypass application rules or user approval.
-
-State has separate meanings: the transcript ledger preserves received evidence; the classification
-cursor records scored input; the processing checkpoint records successfully consumed input;
-drafts hold suggestions and unresolved questions; committed workspace records hold approved data.
-Team 2 owns interpretation and processing policy. Team 3 owns durable storage and application rules.
-
-Live LLM context combines relevant current state and drafts, transcript changes since the accepted
-checkpoint, a bounded recent dialogue window and retrieved older evidence. An older segment
-correction can invalidate a consumed source; a new, unconsumed segment alone does not.
-Final reconciliation uses the complete finalized transcript when it fits the model budget,
-or source-linked partial reviews when it does not.
-
-\begin{table}[H]
-\centering
-\small
-\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{37mm}Y@{}}
-\toprule
-\textbf{Area} & \textbf{Current baseline} \\
-\midrule
-Backend foundation & Python, a uv workspace and FastAPI composition. \\
-ASR & Team 1 selects an API, pretrained model or custom implementation behind the transcript contract. \\
-ML & PyTorch for Team 2's own call and effort predictions; an optional CUDA 12.8 environment on Windows/Linux. \\
-LLMs & At least two distinct models: fast/low and deep/high. Providers, model IDs and numerical limits are configuration choices. \\
-Function calling & Validated requests for context reads or canonical proposals. Committed changes pass through Team 3 and user approval. \\
-Retrieval & Direct filtered queries for current structured state; source-linked keyword/time/entity search, with SQLite FTS5 as the initial historical-text adapter. \\
-Application storage & SQLite for the single-backend MVP, using WAL, foreign keys and short transactions. MySQL is an adapter option for a deployment that needs it. \\
-Web & React, TypeScript and Vite. Coordinated framework changes can preserve the same interfaces. \\
-Data and reporting & Root-level DVC with Google Drive; a shared English XeLaTeX report. \\
-\bottomrule
-\end{tabularx}
-\caption{Accepted choices establish a baseline without claiming implemented features.}
-\end{table}
-
-GPU-heavy components run in an isolated worker environment. The API, UI and persistence do not
-require GPU imports. PyTorch supplies tensor operations and automatic differentiation
-\cite{pytorch}; the team still owns the representation, architecture, loss, training decisions
-and explanation of the algorithm. The ML architecture, corpus and numerical parameters are
-recorded when the module team selects its experiments.
-
-\subsection{Data, verification and delivery}
-
-DVC is shared at repository root by the ASR and intelligence teams. Git stores code, documentation,
-configuration and small data-version pointers. Real corpora, annotations, prepared datasets,
-model bundles, recordings and runtime databases remain outside Git.
-The configured Google Drive folder is the external DVC object store \cite{dvcdrive}.
-OAuth client information and user tokens remain in ignored local files.
-
-Each corpus or model uses its own output directory and adjacent DVC pointer. A model bundle must
-keep weights and compatible preprocessing, vocabulary/tokenizer and label definitions together.
-Origins, usage rights and transformations must be documented when real data is selected.
-Live application state belongs to the database; deliberate exported snapshots can later become
-ML data. No training corpus has been invented or selected merely to populate version metadata.
-
-\paragraph{Current shared foundation.}
-The repository contains package boundaries, environment configuration, accepted transcript
-shape validation, schema/type generation, a health-check API and a web environment shell.
-Root-level DVC and its Drive backend are installed and configured. A fictional payload was
-uploaded and restored through Google Drive using a fresh local cache, confirming the complete
-data transfer path. Local DVC transfer was also verified.
-
-The existing foundation checks passed: 14 Python tests, lint, JSON Schema/TypeScript synchronization
-and the frontend production build. These checks verify the foundation; they do not measure ASR
-quality, a trained ML model, LLM extraction or a complete meeting workflow.
-Sections 2--4 remain empty for their assigned teams to write.
-
-\paragraph{Planned acceptance and evidence.}
-The implemented product will be checked against the following system-level properties:
-\begin{itemize}[leftmargin=7mm]
-  \item Duplicates and older revisions do not corrupt the latest transcript.
-  \item A repeated proposal ID cannot apply the same change twice.
-  \item Corrected consumed sources and stale required state versions prevent inappropriate application.
-  \item Missing identities or dates are exposed for clarification; proposals retain source evidence.
-  \item Known overlapping intervals are reported, and saved mutations require explicit user approval.
-  \item Model/tool failures have bounded recovery, and final review preserves previously approved records.
-\end{itemize}
-
-Module owners will add repeatable tests, relevant quality/latency measurements, error analysis and
-an improvement cycle. No unmeasured accuracy or latency value is reported here.
-Individual completion reports must name actual tasks, evidence and remaining work rather than
-equating an assigned responsibility with completed implementation.
-AI assistance was used to prepare shared documentation and environment/data tooling.
-The verification results above come from executed checks. Each team will review its implementation
-and record its own contributions and AI-tool usage.
-
-\paragraph{Submission and collaboration.}
-The current concept-report deadline is 18 October 2026 at 22:00, Vietnam time, according to the
-assignment notice \cite{submissionnotice}. The submission archive uses the official group number;
-it includes the report PDF (at most 30 pages), presentation PDF and code and/or demo video as
-specified. The official group number must be entered before final export.
-
-The report has four main sections: this common overview, Audio and ASR, ML and LLM, and Workspace
-and Web Application. Each pair edits its own source file. Shared overview, terminology and
-interfaces are reviewed together. Source changes are published through focused commits and
-pull requests, while local data and credentials remain excluded.
+\paragraph{Algorithm design.}
+The system-level procedure connects the modules and defines its decision branches.
+Transcript content is assessed for assistant processing; content not selected is retained
+for later context. Ambiguous requests require clarification. Proposed changes are presented for user
+review, and only approved changes that pass application checks are saved. A final meeting review
+reconciles proposed outcomes with the discussion. Detailed algorithms are developed in Sections 2--4.
