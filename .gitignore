@@ -1,0 +1,53 @@
+# Dependencies and build products
+**/node_modules/
+**/dist/
+**/.venv/
+**/__pycache__/
+**/*.pyc
+**/*.tsbuildinfo
+
+# Local sessions, archives, publication metadata
+**/.playwright-cli/
+**/.openai/
+learning-book/output/
+learning-book/sites/
+learning-book/tmp/
+output/
+
+# Local credentials and runtime data
+.env
+.env.*
+!.env.example
+**/*.pem
+**/*.key
+**/*.npz
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+.sites-runtime/
+
+# Reference material stays local
+/learning-book/
+/project-planning/
+
+# Assistant development and runtime products
+.pytest_cache/
+.ruff_cache/
+**/build/
+**/*.egg-info/
+runtime/**
+!runtime/**/
+!runtime/**/.gitkeep
+!runtime/README.md
+data/raw/**
+!data/raw/.gitkeep
+data/processed/**
+!data/processed/.gitkeep
+data/annotations/**
+!data/annotations/.gitkeep
+artifacts/**
+!artifacts/**/
+!artifacts/**/.gitkeep
+!artifacts/README.md
+evaluation/reports/**
+!evaluation/reports/.gitkeep

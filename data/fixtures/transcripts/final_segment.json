@@ -1,0 +1,12 @@
+{
+  "schema_version": "0.1.0",
+  "meeting_id": "meeting-demo",
+  "segment_id": "segment-0042",
+  "sequence": 42,
+  "revision": 1,
+  "start_ms": 12500,
+  "end_ms": 15300,
+  "speaker_id": "speaker-02",
+  "text": "Quân phụ trách báo cáo, hạn nộp là thứ Sáu.",
+  "is_final": true
+}

@@ -1,0 +1,9 @@
+:root { font-family: system-ui, sans-serif; color: #17233c; background: #f5f7fa; }
+body { margin: 0; }
+main { max-width: 760px; margin: 64px auto; padding: 24px; }
+h1 { font-size: clamp(28px, 5vw, 40px); }
+p, li { line-height: 1.7; }
+.eyebrow { color: #536379; }
+button { padding: 12px 18px; border: 0; border-radius: 6px; background: #17233c; color: white; font: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #708db7; outline-offset: 3px; }
+section { margin-top: 32px; }
