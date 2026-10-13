@@ -1,4 +1,4 @@
-"""Draft v0.1 live transcript contract. Extra streaming metadata needs team agreement."""
+"""Accepted v0.1 live transcript boundary; stream semantics are defined in shared docs."""
 
 from typing import Literal, Self
 

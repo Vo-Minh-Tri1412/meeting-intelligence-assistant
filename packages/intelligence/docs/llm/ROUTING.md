@@ -14,27 +14,21 @@ A call score estimates whether this content needs assistant processing. It is no
 
 “Schedule the project meeting on Friday at 15:00” may clearly require processing but be easy. “Move that deadline according to the revised meeting, except Lan's part” may require resolving distant references and conflicting state.
 
-Two candidate ML designs remain open:
-1. One classifier with skip / fast / deep labels.
-2. Separate call-eligibility and effort predictions, potentially sharing a model representation.
+Confirmed on 2026-10-13: separate call-eligibility and effort predictions, potentially sharing a model representation. Team 2 will implement the ML component using PyTorch. This decision does not fix a neural architecture or prescribe a dataset.
 
-The folder structure supports both. It does not prescribe a trained model, a threshold or a neural architecture.
+## Confirmed routing policy
 
-## Learning the effort selector
+Select the fast or deep profile using effort selection. A fast result that fails checks may escalate once to the deep profile.
 
-Prefer a task-dependent target: the least expensive profile that meets the required quality target.
+Missing data may require retrieval or clarification. Authentication errors and rate limits are operational failures, not proof of high reasoning complexity.
 
-Run representative transcript prefixes and state snapshots through both configured profiles. Compare outputs with reviewed reference proposals and record semantic correctness, validation outcomes, cost and latency. Both profiles can fail.
-
-A learned selector should be evaluated on held-out meetings. A subjective human “complexity” score alone may not predict whether the deep model improves the output. See [RouteLLM](https://arxiv.org/abs/2406.18665) for research on learned routing between stronger and weaker models.
-
-Proposed escalation reasons include unresolved cross-turn contradictions or a fast result failing semantic checks. Missing data may require retrieval or clarification. Authentication errors and rate limits are operational failures, not proof of high reasoning complexity.
+Use the deep/high-effort profile for final reconciliation. Thresholds, context limits and operational budgets are configurable.
 
 ## Prompt and RAG ownership
 
 Team 2 owns role instructions, extraction prompts, retrieved context and source-grounded interpretation. Team 3 exposes current projects, members, tasks and schedules through query interfaces.
 
-For structured current data, start with direct filtered queries. Add semantic retrieval for historical text/documents when needed. RAG context and training datasets have different purposes.
+Use direct filtered queries for structured current data. Historical text uses source-linked keyword/time/entity retrieval with a SQLite FTS5 adapter in the MVP. Semantic retrieval is an optional adapter upgrade driven by evaluation. RAG context and training datasets have different purposes.
 
 ## Function calling
 
@@ -48,6 +42,6 @@ Reserved locations:
 - `application/`: bounded model/tool loop and processing policy.
 - `adapters/llm/providers/`: provider-specific message mapping.
 
-Normal model-driven tools should read context or create proposals. Applying changes to committed records belongs to Team 3's validated command flow.
+Accepted integration: model-driven tools read context or create canonical proposals. Normalize provider name/arguments to the [output contract](../../../../docs/contracts/PROPOSALS.md). Team 3 validates and applies user-approved changes. No direct provider tool may bypass that flow.
 
-Define limits for tool rounds, retries, timeouts and duplicate call IDs before implementing execution. Output shape validation does not guarantee factual correctness.
+Tool-round limits, retries and timeouts are configurable. Execution must handle duplicate call IDs. Output shape validation does not guarantee factual correctness.

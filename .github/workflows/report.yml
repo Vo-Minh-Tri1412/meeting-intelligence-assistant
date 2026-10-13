@@ -1,0 +1,34 @@
+name: Report preview
+
+on:
+  pull_request:
+    paths:
+      - "docs/W2-Concept/**"
+      - ".github/workflows/report.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/W2-Concept/**"
+      - ".github/workflows/report.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LaTeX
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk texlive-xetex texlive-latex-extra texlive-fonts-recommended fonts-texgyre texlive-science
+      - name: Compile the shared report
+        working-directory: docs/W2-Concept
+        run: latexmk -jobname=project-report -interaction=nonstopmode -halt-on-error main.tex
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meeting-intelligence-report
+          path: docs/W2-Concept/output/pdf/project-report.pdf
+          retention-days: 7

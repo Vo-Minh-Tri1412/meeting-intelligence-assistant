@@ -1,0 +1,40 @@
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1mm,y=1mm,
+  block/.style={rounded corners=1.5mm,draw=Navy!30,fill=Panel,
+    align=center,inner sep=2mm,minimum height=17mm,
+    font=\sffamily\fontsize{9}{11}\selectfont,text=Navy},
+  decision/.style={diamond,aspect=2.5,draw=Teal,fill=Teal!9,
+    align=center,inner sep=0.7mm,minimum width=44mm,minimum height=19mm,
+    font=\sffamily\fontsize{9}{11}\selectfont,text=Navy},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  tag/.style={font=\sffamily\fontsize{8}{9.5}\selectfont,
+    fill=white,inner sep=0.8mm,text=Muted}]
+  \node[block,text width=83mm,minimum height=14mm] (input) at (82,0)
+    {\textbf{New finalized transcript changes}\\Preserve text and revisions in the ledger};
+  \node[decision] (gate) at (82,-21) {\textbf{Call LLM?}\\ML eligibility};
+  \node[block,text width=39mm,fill=Mint!22] (retain) at (22,-21)
+    {\textbf{Retain without a call}\\Advance classification only\\Keep context pending};
+  \node[block,text width=83mm,fill=Teal!9] (context) at (82,-43)
+    {\textbf{Prepare a versioned context snapshot}\\Relevant state + drafts + pending text + evidence};
+  \node[decision] (effort) at (82,-65) {\textbf{Effort profile?}\\Separate prediction};
+  \node[block,text width=50mm,fill=Mint!22,minimum height=20mm] (fast) at (30,-87)
+    {\textbf{Fast LLM --- low effort}\\Ordinary incremental updates\\Registered tools as needed};
+  \node[block,text width=50mm,fill=Gold!15,minimum height=20mm] (deep) at (134,-87)
+    {\textbf{Deep LLM --- high effort}\\Difficult revisions / references\\Registered tools as needed};
+  \node[block,text width=86mm,minimum height=20mm] (checks) at (82,-112)
+    {\textbf{Normalize and check result / freshness}\\Accept proposals, questions or valid no change\\Record consumed-input checkpoint on acceptance};
+
+  \draw[flow] (input.south) -- (gate.north);
+  \draw[flow] (gate.west) -- node[tag,above] {No} (retain.east);
+  \draw[flow] (gate.south) -- node[tag,right] {Yes} (context.north);
+  \draw[flow] (context.south) -- (effort.north);
+  \draw[flow] (effort.west) -| node[tag,pos=0.3,above] {Low} (fast.north);
+  \draw[flow] (effort.east) -| node[tag,pos=0.3,above] {High} (deep.north);
+  \draw[flow] (fast.south) -- (30,-100) -| (checks.north);
+  \draw[flow] (deep.south) -- (134,-100) -| (checks.north);
+  \draw[flow,dashed,draw=Teal] (checks.east) --
+    (169,-112) -- (169,-87) -- (deep.east);
+  \node[tag,text=Teal,text width=37mm,align=center] at (150,-119)
+    {Fast output/meaning fails:\\escalate once};
+\end{tikzpicture}%
+}

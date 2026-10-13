@@ -1,6 +1,6 @@
 # State and context strategy
 
-**Status:** proposed architecture. No session-state engine is implemented in this foundation.
+**Status:** accepted context policy. Team 3 owns SQLite persistence for the MVP. No session-state engine is implemented. See the [shared state authority](../../../../docs/architecture/STATE.md).
 
 ## Four distinct kinds of state
 
@@ -13,7 +13,7 @@
 
 Workflow stages such as waiting, preparing context, calling a model, validating or retrying are not additional ML labels.
 
-## Proposed live context
+## Confirmed live context
 
 Each model request should contain:
 1. A frozen view of relevant committed workspace data and current drafts.
@@ -39,7 +39,7 @@ Example:
 
 New arrivals alone should not invalidate a result. If a consumed source was corrected, or required workspace/draft assumptions changed, reject or reprocess the stale result. The implementation must make this distinction explicitly.
 
-Do not advance checkpoints for failed, stale or rejected extraction. Define separately whether a skipped segment advances the classification cursor. Preserve its content for later context retrieval.
+Do not advance checkpoints for failed, stale or rejected extraction. A finalized no-call decision advances the classification cursor, but does not advance the successful-processing checkpoint. Preserve its content for later context retrieval.
 
 ## Context budget
 
@@ -57,6 +57,10 @@ For long meetings, use source-linked partial reviews and a final reconciliation.
 
 Final review should produce a diff: recovered, changed, cancelled, unsupported and unresolved proposals. Team 3 validates any changes before committing them. Previously confirmed records must not be silently overwritten.
 
-## Questions to resolve before implementation
+## Persistence and implementation details
 
-Persistence format; source dependency tracking; batching boundaries; ASR retractions; restart/reconnect recovery; checkpoint transaction semantics; and when users can confirm proposals.
+Team 3 persists the ledger, cursors, snapshots and proposals in SQLite for the MVP. State ports keep Team 2 independent of SQL drivers. Structured context uses filtered queries; older text uses source-linked keyword/time/entity retrieval and an FTS5-backed search adapter.
+
+Users may approve proposals during the meeting or at the end. Source dependency tracking, batching limits, restart/reconnect recovery and checkpoint transactions must implement the confirmed behavior above. They are implementation tasks, not a reason to mark the entire context strategy as provisional.
+
+Finalized-segment splitting, merging and retraction are outside transcript v0.1.
