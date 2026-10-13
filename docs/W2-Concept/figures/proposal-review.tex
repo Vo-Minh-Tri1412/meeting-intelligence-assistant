@@ -1,0 +1,21 @@
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1mm,y=1mm,
+  block/.style={rounded corners=1.5mm,draw=Navy!30,fill=Panel,
+    text width=30mm,minimum height=17mm,align=center,inner sep=1.5mm,
+    font=\sffamily\fontsize{9}{11}\selectfont,text=Navy},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  tag/.style={font=\sffamily\fontsize{8}{9.5}\selectfont,
+    fill=white,inner sep=0.8mm,text=Muted}]
+  \node[block,fill=Teal!9] (draft) at (17,0) {\textbf{Draft proposal}\\Fields + sources};
+  \node[block,fill=Gold!13] (review) at (60,0) {\textbf{User review}\\Approve / edit / reject};
+  \node[block] (checks) at (103,0) {\textbf{Workspace checks}\\Versions + identities\\Dates + conflicts};
+  \node[block,fill=Mint!22] (saved) at (146,0) {\textbf{Committed change}\\Save + history\\Update state and UI};
+  \draw[flow] (draft.east) -- (review.west);
+  \draw[flow] (review.east) -- node[tag,above] {Approve} (checks.west);
+  \draw[flow] (checks.east) -- node[tag,above] {Valid} (saved.west);
+  \draw[flow,dashed,draw=Teal] (checks.south) -- (103,-20) -| (review.south);
+  \node[tag,text=Teal] at (82,-20) {Conflict / invalid};
+  \draw[flow,dashed,draw=Teal] (review.south) -- (60,-29) -| (draft.south);
+  \node[tag,text=Teal] at (38,-29) {Edit / clarify};
+\end{tikzpicture}%
+}

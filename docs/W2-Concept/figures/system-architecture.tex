@@ -1,0 +1,51 @@
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1mm,y=1mm,
+  block/.style={rounded corners=1.5mm,draw=Navy!30,fill=Panel,
+    minimum height=20mm,align=center,inner sep=2mm,
+    font=\sffamily\fontsize{9}{11}\selectfont,text=Navy},
+  leftblock/.style={block,text width=50mm},
+  rightblock/.style={block,text width=55mm},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  feedback/.style={flow,dashed,draw=Teal},
+  tag/.style={font=\sffamily\fontsize{8}{9.5}\selectfont,
+    fill=white,inner sep=0.8mm,text=Muted}]
+  \node[block,text width=90mm,minimum height=15mm,fill=Gold!13] (ui) at (82,0)
+    {\textbf{Meeting web UI --- Team 3}\\Live audio, transcript, drafts and approved outcomes};
+  \node[leftblock,fill=Mint!22] (asr) at (32,-24)
+    {\textbf{Audio / ASR --- Team 1}\\Live audio to partial/final\\transcript segments};
+  \node[rightblock] (ledger) at (126,-24)
+    {\textbf{Transcript ledger --- Team 3}\\Time, speaker, text\\and source revisions};
+  \node[leftblock,fill=Teal!9] (ml) at (32,-51)
+    {\textbf{ML routing --- Team 2}\\Call eligibility + effort\\No-call content is retained};
+  \node[rightblock,fill=Teal!9] (context) at (126,-51)
+    {\textbf{Context --- Team 2}\\State + drafts + pending text\\Recent dialogue + retrieval};
+  \node[leftblock,fill=Teal!9] (llm) at (32,-78)
+    {\textbf{LLM / tools --- Team 2}\\Fast or deep model\\Read tools + interpretation};
+  \node[rightblock,fill=Teal!9] (proposal) at (126,-78)
+    {\textbf{Shared intelligence result}\\Proposals / clarification\\or valid no change};
+  \node[rightblock] (review) at (126,-105)
+    {\textbf{Review / checks --- Team 3}\\Stored drafts + user review\\Approval + validation};
+  \node[leftblock] (workspace) at (32,-105)
+    {\textbf{Saved workspace --- Team 3}\\Projects, tasks and calendar\\Approved changes + history};
+
+  \draw[flow] (ui.south) -- (82,-11) -| (asr.north);
+  \draw[flow] (asr.east) -- (ledger.west);
+  \draw[flow] (ledger.south) -- (126,-38) -| (ml.north);
+  \draw[flow] (ledger.south) -- (context.north);
+  \draw[flow] (ml.south) -- node[tag,right] {Call} (llm.north);
+  \draw[flow] (context.west) -- (78,-51) -- (78,-65) --
+    (59,-65) -- (llm.north east);
+  \node[tag,rotate=90] at (78,-58) {Context};
+  \draw[flow] (llm.east) -- node[tag,above] {Normalize} (proposal.west);
+  \draw[flow] (proposal.south) -- (review.north);
+  \draw[flow] (review.west) -- node[tag,above] {Approved + valid} (workspace.east);
+  \draw[feedback] (workspace.south) -- (32,-122) --
+    (161,-122) -- (161,-51) -- (context.east);
+  \draw[dashed,draw=Teal,line width=0.8pt] (review.east) -- (161,-105);
+  \fill[Teal] (161,-105) circle (0.6mm);
+  \node[tag,text=Teal] at (94,-122) {Committed records and stored drafts};
+  \draw[feedback] (review.east) -- (168,-105) -- (168,0) -- (ui.east);
+  \draw[dashed,draw=Teal,line width=0.8pt] (ledger.east) -- (168,-24);
+  \node[tag,text=Teal,rotate=90] at (168,-38) {Live display and user interaction};
+\end{tikzpicture}%
+}
