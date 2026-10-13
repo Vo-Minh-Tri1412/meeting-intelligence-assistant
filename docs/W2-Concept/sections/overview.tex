@@ -1,0 +1,113 @@
+\section{Project Overview}
+\label{sec:overview}
+
+\subsection{Problem and scope}
+The \emph{Meeting Intelligence Assistant}\footnote{The shared overview was drafted with AI
+assistance for team review.} helps student project teams turn spoken meeting
+discussions into reviewed tasks and calendar updates. Plans can change across several turns,
+and owners or dates may remain unclear. The goal is to preserve the meaning of the discussion
+while keeping users in control of what is saved.
+
+The system combines automatic speech recognition (ASR), machine learning (ML), a large language
+model (LLM) and a workspace application. Its input is live audio; its outputs are proposals,
+clarification requests and user-approved workspace records. This concept follows the course
+requirement to frame a problem, decompose it and explain the computational process \cite{coursebrief}.
+
+The MVP covers eight representative use cases:
+\begin{enumerate}[label=\textbf{UC\arabic*.},leftmargin=15mm,itemsep=1pt]
+  \item Start a meeting with live audio input.
+  \item Read a transcript with time and speaker information.
+  \item Identify tasks, responsible members and deadlines.
+  \item Identify proposed meetings and calendar events.
+  \item Revise or cancel plans as the discussion changes.
+  \item Review, edit, approve or reject suggested changes.
+  \item Resolve missing information and reported schedule conflicts.
+  \item Review meeting outcomes and the history of approved changes.
+\end{enumerate}
+Video-conference hosting and external calendar synchronization are outside the initial scope.
+Module designs, implementations and evaluation will be documented by their owners in Sections 2--4.
+
+\subsection{Team organization}
+Six members work in three pairs. Each pair owns one module, while the team reviews shared
+interfaces and integration together. Assignments describe responsibility; individual completion
+reports will record actual work in the corresponding module sections.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}p{15mm}p{63mm}Y@{}}
+\toprule
+\textbf{Team} & \textbf{Members and student IDs} & \textbf{Responsibility} \\
+\midrule
+1 & \MemberQuan\ (\MemberQuanID)\newline
+    \MemberTai\ (\MemberTaiID)
+  & Audio processing and ASR; produce the transcript. \\
+2 & \MemberTri\ (\MemberTriID)\newline
+    \MemberThien\ (\MemberThienID)
+  & Transcript interpretation, ML routing and LLM-generated proposals. \\
+3 & \MemberLong\ (\MemberLongID)\newline
+    \MemberThanh\ (\MemberThanhID)
+  & Workspace records, calendar/task handling, web UI and integration. \\
+\bottomrule
+\end{tabularx}
+\caption{Responsibility for the three project modules.}
+\end{table}
+
+\clearpage
+\subsection{System structure and shared boundaries}
+Figure~\ref{fig:system} shows the three module boundaries. The audio module produces transcript
+content with time and speaker labels. The intelligence module interprets that transcript and
+returns structured proposals. The application presents proposals for review and manages saved
+tasks, schedules and their history. Existing project records provide context for interpretation.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tikzpicture}[x=1mm,y=1mm,
+  block/.style={rounded corners=1.5mm,draw=Navy!30,fill=Panel,
+    text width=41mm,minimum height=20mm,align=center,inner sep=2mm,
+    font=\sffamily\small,text=Navy},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy}]
+  \node[block] (asr) at (0,0) {\textbf{Audio and ASR}\\Live audio to transcript\\Team 1};
+  \node[block] (intelligence) at (56,0)
+    {\textbf{ML and LLM}\\Transcript to proposals\\Team 2};
+  \node[block] (workspace) at (112,0)
+    {\textbf{Workspace and web}\\Review, save and display\\Team 3};
+  \draw[flow] (asr) -- (intelligence);
+  \draw[flow] (intelligence) -- (workspace);
+  \draw[-{Stealth[length=1.8mm]},dashed,draw=Teal,line width=0.7pt]
+    (workspace.south) -- ++(0,-12mm) -| (intelligence.south);
+  \node[font=\sffamily\scriptsize,text=Teal,fill=white,inner sep=1mm]
+    at (84,-28) {Existing workspace records};
+\end{tikzpicture}
+}
+\caption{Overall data flow. Proposed changes require user approval before becoming saved records.}
+\label{fig:system}
+\end{figure}
+
+These boundaries let each pair develop its module independently. The shared overview defines
+what modules exchange; their internal representations, models and processing rules belong to
+their own sections.
+
+\subsection{Computational Thinking at system level}
+\paragraph{Problem abstraction.}
+The discussion is represented by transcript text, speakers and times. Its useful outcomes are
+represented as tasks, owners, dates and proposed changes. A spoken suggestion and an approved
+workspace record have different meanings.
+
+\paragraph{Decomposition.}
+The problem is divided into speech transcription, language interpretation and workspace
+management. Each module has a defined input and output, allowing it to be implemented and
+checked separately before integration.
+
+\paragraph{Pattern recognition.}
+Recurring discussion structures include assigning work, specifying dates, changing earlier
+plans and confirming decisions. These patterns help organize the problem; their interpretation
+depends on the surrounding conversation.
+
+\paragraph{Algorithm design.}
+The system-level procedure connects the modules and defines its decision branches.
+Transcript content is assessed for assistant processing; content not selected is retained
+for later context. Ambiguous requests require clarification. Proposed changes are presented for user
+review, and only approved changes that pass application checks are saved. A final meeting review
+reconciles proposed outcomes with the discussion. Detailed algorithms are developed in Sections 2--4.

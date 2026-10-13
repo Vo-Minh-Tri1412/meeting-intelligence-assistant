@@ -15,12 +15,15 @@ A Computational Thinking project organized into three teams of two people.
 
 ## Read first
 
-- [Architecture and folder boundaries](docs/ARCHITECTURE.md)
-- [Confirmed decisions and open questions](docs/DECISIONS.md)
-- [Required transcript data](docs/TRANSCRIPT_CONTRACT.md)
-- [State, checkpoints and context](docs/STATE_AND_CONTEXT.md)
-- [Two-model routing, effort and function calling](docs/LLM_ROUTING.md)
-- [Development and Git workflow](docs/DEVELOPMENT.md)
+[Documentation map](docs/README.md) · [Team members](docs/TEAM.md) · [Shared DVC data](docs/data/DATA_MANAGEMENT.md)
+
+- [Architecture and folder boundaries](docs/architecture/SYSTEM.md)
+- [Accepted decisions](docs/decisions/PROJECT.md)
+- [Required transcript data](docs/contracts/TRANSCRIPT.md)
+- [Canonical proposals](docs/contracts/PROPOSALS.md)
+- [State, checkpoints and context](packages/intelligence/docs/context/STATE_AND_CONTEXT.md)
+- [Two-model routing, effort and function calling](packages/intelligence/docs/llm/ROUTING.md)
+- [Development and Git workflow](docs/development/WORKFLOW.md)
 
 ## Set up
 
@@ -52,6 +55,8 @@ uv run python scripts/export_contracts.py --check
 npm --prefix apps/web run contracts:check
 npm --prefix apps/web run build
 ```
+
+Team 2 uses PyTorch through an optional ML/GPU environment; the web starter is React/TypeScript/Vite. SQLite is the accepted single-backend MVP database, not an implemented adapter.
 
 Use `.env` to configure the two distinct LLM profiles: fast/low effort and deep/high effort. Provider and model IDs remain unselected; no external inference happens in this foundation.
 

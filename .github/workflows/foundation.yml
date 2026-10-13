@@ -25,7 +25,19 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest
       - run: uv run ruff check .
+      - run: uv run python scripts/check_git_data.py
       - run: uv run python scripts/export_contracts.py --check
       - run: npm --prefix apps/web ci
       - run: npm --prefix apps/web run contracts:check
       - run: npm --prefix apps/web run build
+
+  data-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - run: uv sync --locked --group data
+      - run: uv run --locked --group data python scripts/verify_dvc.py

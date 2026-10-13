@@ -1,0 +1,59 @@
+\usepackage{fontspec}
+\usepackage{etoolbox}
+\setmainfont{TeX Gyre Pagella}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}[Scale=MatchLowercase]
+\usepackage[english]{babel}
+\usepackage[margin=23mm,headheight=15pt,headsep=9mm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{booktabs,tabularx,array}
+\usepackage{enumitem}
+\usepackage{algorithm,algpseudocode}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\definecolor{Navy}{HTML}{142D4E}
+\definecolor{Teal}{HTML}{087F8C}
+\definecolor{Mint}{HTML}{86D4C6}
+\definecolor{Gold}{HTML}{E7B65A}
+\definecolor{Muted}{HTML}{617386}
+\definecolor{Rule}{HTML}{D9E1E8}
+\definecolor{Panel}{HTML}{F3F6F9}
+\hypersetup{hypertexnames=false,colorlinks=true,linkcolor=Navy,citecolor=Teal,urlcolor=Teal,
+  pdftitle={Meeting Intelligence Assistant: Group Concept and Design Report},
+  pdfauthor={Meeting Intelligence Assistant Project Team},pdfsubject={Computational Thinking group project report}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{2em}
+\linespread{1.12}
+\setlist{itemsep=3pt,topsep=4pt}
+\renewcommand{\arraystretch}{1.2}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\titleformat{\section}{\sffamily\Large\bfseries\color{Navy}}
+  {\textcolor{Teal}{\thesection}}{0.8em}{}
+\titleformat{\subsection}{\sffamily\large\bfseries\color{Navy}}
+  {\thesubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{20pt}{9pt}
+\titlespacing*{\subsection}{0pt}{13pt}{6pt}
+\setcounter{tocdepth}{2}
+\captionsetup{font=small,labelfont={sf,bf},labelsep=period}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\footnotesize\color{Muted}\ProjectTitle}
+\fancyhead[R]{\sffamily\footnotesize\color{Muted}Concept and Design}
+\fancyfoot[L]{\sffamily\scriptsize\color{Muted}\CourseCode\quad\CourseTitle}
+\fancyfoot[R]{\sffamily\scriptsize\color{Muted}\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\footrulewidth}{0pt}
+\lstset{basicstyle=\ttfamily\footnotesize,backgroundcolor=\color{Panel},
+  frame=single,rulecolor=\color{Rule},breaklines=true,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,numbers=left,
+  numberstyle=\tiny\color{Muted},xleftmargin=5mm,framexleftmargin=4mm}
