@@ -1,6 +1,6 @@
 # Accepted project decisions
 
-Updated: 2026-10-13. The project owner selected PyTorch and authorized resolution of the remaining
+Updated: 2026-10-14. The project owner selected PyTorch and authorized resolution of the remaining
 architecture choices. The choices below form the current baseline. Feature implementation remains
 a separate task.
 
@@ -69,7 +69,8 @@ architecture update while keeping shared interfaces stable.
   recordings and runtime databases stay outside Git. Reviewed fictional fixtures are allowed.
 - OAuth clients/tokens remain local. Each member authorizes its own account with folder access.
 - Shared docs live under docs; module docs live beside their package. The English LaTeX report
-  is shared by all six members: a written common overview and three empty module sections.
+  is shared by all six members: a written common overview and an ML/LLM CT design section.
+  Audio/ASR and workspace module sections remain empty for their owners.
 
 ## Configuration and delegated implementation choices
 

@@ -1,0 +1,57 @@
+\subsection{Algorithm design: routing and retrieval}
+The decision rule separates eligibility from effort:
+\begin{equation}
+\operatorname{route}(x)=
+\begin{cases}
+\mathrm{skip},&p^c<\tau_c,\\
+\mathrm{fast},&p^c\geq\tau_c,\ p^d<\tau_d,\\
+\mathrm{deep},&p^c\geq\tau_c,\ p^d\geq\tau_d.
+\end{cases}
+\label{eq:route}
+\end{equation}
+Skipping preserves transcript context. A fast response with an output/semantic failure may
+escalate once; missing facts require retrieval or clarification. Deep effort is a prediction
+about the selected model pair, not a synonym for long sentences.
+
+\paragraph{Thresholds express a trade-off.}
+With calibrated $p^c$, false-call cost $C_{\mathrm{FP}}$, missed-call cost $C_{\mathrm{FN}}$
+and zero cost for correct decisions, expected risks are
+\begin{equation}
+R(\mathrm{skip})=p^cC_{\mathrm{FN}},\qquad
+R(\mathrm{call})=(1-p^c)C_{\mathrm{FP}} .
+\end{equation}
+For positive costs, calling minimizes risk when
+$p^c\geq C_{\mathrm{FP}}/(C_{\mathrm{FP}}+C_{\mathrm{FN}})$.
+This simplified derivation explains why $\tau_c$ need not be $0.5$.
+Choose thresholds on validation data; a sigmoid score is not automatically calibrated.
+Effort labels require a consistent rubric or paired fast/deep comparisons against reference
+outputs with equivalent, sufficient context.
+The router's dense forward computation costs $O(rd)$ and uses $rd+3r+2$ parameters,
+giving a resource bound for vocabulary and hidden-width choices.
+
+\paragraph{Retrieval is an explicit search problem.}
+Read current structured records through filtered queries. For older text, use the agreed FTS5
+retrieval adapter with valid project/source revisions. Its BM25 term-scoring structure is
+\begin{equation}
+S(q,D)=\sum_j I_j
+\frac{f(q_j,D)(k_1+1)}
+     {f(q_j,D)+k_1(1-b+b|D|/\mathrm{avgdl})}.
+\label{eq:bm25}
+\end{equation}
+$f$ counts query-phrase occurrences, $|D|$ is document length and $\mathrm{avgdl}$ the mean length.
+For $N_R$ documents and $n_j$ containing phrase $j$, the IDF weight is
+$\ln((N_R-n_j+0.5)/(n_j+0.5))$; FTS5 replaces nonpositive weights with $10^{-6}$.
+Its defaults are $k_1=1.2$, $b=0.75$ and the returned score is $-S$, so lower scores rank first
+\cite{fts5,fts5source}. Frequency saturates instead of growing without bound.
+For $I_j=2$ and average document length, frequencies $1$ and $4$ give scores $2$ and about $3.385$.
+
+\paragraph{Context construction has a budget.}
+Serialize instructions $I$, relevant saved state $S$, drafts $D$, pending changes $\Delta$,
+recent dialogue $W$, retrieved evidence $R$ and tool schemas $T$:
+\begin{equation}
+C=\operatorname{Serialize}(I,S,D,\Delta,W,R,T),\qquad
+\operatorname{tokens}(C)+B_{\mathrm{out}}\leq B_{\mathrm{model}}.
+\end{equation}
+The tokenizer belongs to the selected LLM. If necessary, consume a source-linked prefix/batch
+of pending changes, leaving the rest pending. Retrieval-augmented generation (RAG) conditions
+the LLM's output on this selected evidence.

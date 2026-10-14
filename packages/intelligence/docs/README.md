@@ -11,4 +11,4 @@ This module includes both the self-trained ML component and LLM processing.
 Shared [transcript](../../../docs/contracts/TRANSCRIPT.md),
 [proposals](../../../docs/contracts/PROPOSALS.md), [decisions](../../../docs/decisions/PROJECT.md)
 and [DVC](../../../docs/data/DATA_MANAGEMENT.md) remain outside this module.
-Do not duplicate those contracts in local notes. The shared LaTeX report has a common overview; the ML + LLM section remains empty for this pair.
+Do not duplicate those contracts in local notes. The shared LaTeX [ML + LLM section](../../../docs/W2-Concept/sections/ml_llm.tex) contains six pages of CT and mathematical design. Its worked TF-IDF/MLP baseline explains representation, losses and gradients without changing the accepted two-output interface.
