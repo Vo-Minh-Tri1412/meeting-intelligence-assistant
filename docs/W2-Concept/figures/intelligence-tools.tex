@@ -1,0 +1,24 @@
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1mm,y=1mm,
+  block/.style={rounded corners=1.5mm,draw=Navy!30,fill=Panel,
+    minimum height=18mm,align=center,inner sep=1.5mm,
+    font=\sffamily\fontsize{9.5}{11.5}\selectfont,text=Navy},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  tag/.style={font=\sffamily\fontsize{8}{10}\selectfont,
+    fill=white,inner sep=0.6mm,text=Teal}]
+  \node[block,text width=42mm,fill=Teal!9] (llm) at (24,0)
+    {\textbf{Selected LLM}\\Name + arguments};
+  \node[block,text width=49mm] (host) at (85,0)
+    {\textbf{Host validation}\\Registry + schema\\Round/call-ID limits};
+  \node[block,text width=42mm,fill=Mint!22] (reads) at (146,0)
+    {\textbf{Registered reads}\\State and evidence};
+  \node[block,text width=66mm,minimum height=15mm,fill=Gold!15] (proposal) at (85,-28)
+    {\textbf{Canonical proposals / questions}\\Sources, missing fields and snapshot};
+  \draw[flow] (llm.east) -- (host.west);
+  \draw[flow] (host.east) -- (reads.west);
+  \draw[flow,dashed,draw=Teal] (reads.north) -- (146,17) --
+    (24,17) -- (llm.north);
+  \node[tag] at (85,17) {Read result: next model step, within the round limit};
+  \draw[flow] (host.south) -- node[tag,right] {Propose} (proposal.north);
+\end{tikzpicture}%
+}

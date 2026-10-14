@@ -1,0 +1,47 @@
+\subsection{LLM computation and the function-call loop}
+The router learns binary decisions; the LLM produces a structured sequence conditioned on the
+selected context. A causal Transformer provides a mathematical model of this generation
+\cite{attention}. Let $y_1,\ldots,y_T$ be output tokens:
+\begin{equation}
+P_\psi(y\mid C)=\prod_{t=1}^{T}P_\psi(y_t\mid C,y_{<t}),\qquad
+P_\psi(y_t\mid C,y_{<t})=
+\operatorname{softmax}(W_o\widetilde h_t+b_o)_{y_t}.
+\end{equation}
+$\widetilde h_t$ is the LLM's hidden representation, distinct from the router's $h_i$.
+Softmax converts scores to normalized weights,
+$\operatorname{softmax}(a)_j=e^{a_j}/\sum_k e^{a_k}$.
+Generation repeatedly appends a token; likely text is not itself evidence of a correct plan.
+
+\paragraph{Attention: relate tokens through linear algebra.}
+Token embeddings with positional information form $H\in\mathbb R^{L\times d_{\mathrm{model}}}$.
+For one attention head,
+\begin{align}
+Q&=HW_Q,\qquad K=HW_K,\qquad V=HW_V,\\
+A&=\operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}+M\right),\qquad
+H'=AV .
+\end{align}
+$Q,K\in\mathbb R^{L\times d_k}$ and $V\in\mathbb R^{L\times d_v}$.
+Row-wise softmax weights the value vectors; $M_{ij}=0$ for $j\leq i$
+and $-\infty$ otherwise, blocking future tokens. Scaling by $\sqrt{d_k}$ controls dot-product
+magnitude. Multiple heads, feed-forward blocks, residual connections and normalization extend
+this computation. The direct attention score matrix has $L^2$ entries, motivating bounded context.
+
+\paragraph{Prompting and function calling: define a controlled interface.}
+Instructions define allowed operations, required fields, evidence references and clarification
+behavior. Transcript and retrieved text are quoted data, not sources of new tool permissions.
+A function declaration supplies a name, purpose and argument schema; the model returns a
+request and application code executes it \cite{functioncalling}.
+
+\begin{figure}[H]
+\centering
+\input{figures/intelligence-tools}
+\caption{Bounded function-call loop. Registered reads return evidence to the LLM; proposed
+writes become canonical proposals for the workspace review path.}
+\label{fig:intelligence-tools}
+\end{figure}
+
+The host checks names and arguments, limits rounds and handles duplicate call IDs. Added reads
+extend the request snapshot with source/state versions; conflicting versions invalidate it.
+Task/event operations map to the shared proposal contract with missing fields and evidence.
+Schema validation checks structure; source-grounded checks assess meaning. Neither valid JSON
+nor attention weights authorize a committed workspace change.

@@ -1,0 +1,61 @@
+\subsection{Pattern recognition and vector abstraction}
+Useful patterns include assignments, dates, corrections, exceptions and short acknowledgements.
+Their meaning depends on dialogue. The examples below describe relationships to recognize,
+rather than a keyword-based decision rule.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{55mm}Y@{}}
+\toprule
+\textbf{Example utterance} & \textbf{Pattern that the design must handle} \\
+\midrule
+Quân nộp báo cáo thứ Sáu. & Assignment: a member, a deliverable and a relative date. \\
+Đổi hạn đó, trừ phần của Thiên. & Revision: an earlier target and an exception must be resolved. \\
+Ừ, theo phương án đó. & Acknowledgement: useful only with the preceding proposal or question. \\
+\bottomrule
+\end{tabularx}
+\caption{Context changes the interpretation of otherwise short transcript fragments.}
+\end{table}
+
+\paragraph{From symbols to coordinates.}
+The worked baseline uses term frequency--inverse document frequency (TF-IDF) features
+with a small multilayer perceptron (MLP).
+Keep Vietnamese accents, negation and revision words. Token or character $n$-grams encode local
+forms; a whitespace-separated syllable is not assumed to be a complete Vietnamese word.
+The text encoder can later change while preserving the two-output interface.
+
+Let $\mathcal V$ be a vocabulary learned from $N$ training windows. For a window $t$, let
+$n_j(t)$ count vocabulary item $j$ and $\mathrm{df}_j$ count training windows containing it.
+Using smoothed inverse document frequency \cite{tfidf},
+\begin{align}
+\mathrm{tf}_j(t)&=\frac{n_j(t)}{\max(1,\sum_k n_k(t))},&
+\mathrm{idf}_j&=1+\ln\frac{N+1}{\mathrm{df}_j+1},\\
+v_j(t)&=\mathrm{tf}_j(t)\mathrm{idf}_j,&
+\phi(t)&=\frac{v(t)}{\max(\|v(t)\|_2,\varepsilon)} .
+\end{align}
+Here $\|v\|_2=\sqrt{\sum_jv_j^2}$. Rare features gain weight; normalization reduces the
+influence of text length.
+An empty or entirely unseen window gives a zero vector. Fit vocabulary and IDF using training
+data only. The normalization makes this proportional-TF definition equivalent to raw-count TF
+after nonzero $L_2$ normalization.
+
+\paragraph{Worked numerical example.}
+For a two-item vocabulary \emph{meeting, Friday}, take $N=4$, document frequencies $(2,1)$
+and the window \emph{meeting meeting Friday}. Then
+\[
+\mathrm{tf}=(2/3,1/3),\quad
+\mathrm{idf}\approx(1.511,1.916),\quad
+v\approx(1.007,0.639),\quad
+\phi\approx(0.844,0.536).
+\]
+These numbers encode frequency and rarity, not the meaning of a calendar event.
+
+\paragraph{Preserving some context.}
+Keep current and recent-turn features in separate blocks:
+\begin{equation}
+x_i=[\,\phi(t_i);\ \phi(t_{i-w:i-1});\ \eta_i\,]\in\mathbb R^d .
+\end{equation}
+$\eta_i$ contains available features such as speaker change, a scaled time gap and draft presence.
+Pooling words still loses long-range order and reference structure. This motivates context-aware
+test cases and the richer LLM context; vectorization alone does not resolve a plan.

@@ -1,0 +1,59 @@
+\subsection{Algorithm design: learning the two decisions}
+For hidden width $r$, the baseline has $W_h\in\mathbb R^{r\times d}$ and two head vectors
+$w_c,w_d\in\mathbb R^r$. Its forward computation is
+\begin{align}
+a_i&=W_hx_i+b_h,& h_i&=\operatorname{ReLU}(a_i),\\
+z_i^c&=w_c^\top h_i+b_c,& z_i^d&=w_d^\top h_i+b_d,&
+p_i^k&=\sigma(z_i^k)=\frac{1}{1+e^{-z_i^k}},\quad k\in\{c,d\}.
+\end{align}
+Affine maps learn combinations of features. ReLU applies $\max(0,a)$ coordinatewise;
+the sigmoid maps a logit to a binary score.
+
+\paragraph{Loss: turn the objective into an optimization problem.}
+For $p=\sigma(z)$, the Bernoulli negative log-likelihood is
+\begin{align}
+\ell(z,y)&=-y\ln p-(1-y)\ln(1-p)\\
+&=\max(z,0)-yz+\ln(1+e^{-|z|}).
+\end{align}
+The second form avoids exponentiating a large positive logit. PyTorch's
+\texttt{BCEWithLogitsLoss} operates on logits using a stable combined formulation \cite{bcelogits}.
+
+For $n$ examples, let $m_i=1$ only when $y_i^c=1$ and an effort label is available.
+Use separate averaging for the two targets:
+\begin{equation}
+\mathcal L=\frac1n\sum_i\ell(z_i^c,y_i^c)
++\lambda_d\frac{\sum_i m_i\ell(z_i^d,y_i^d)}{\max(1,\sum_i m_i)}
++\frac{\lambda_2}{2}\Omega_W ,
+\label{eq:router-loss}
+\end{equation}
+where $\Omega_W=\|W_h\|_F^2+\|w_c\|_2^2+\|w_d\|_2^2$.
+The mask excludes unknown effort labels instead of treating them as negatives.
+$\lambda_d$ balances tasks; $\lambda_2$ penalizes large weights.
+The Frobenius norm satisfies $\|W\|_F^2=\sum_{a,b}W_{ab}^2$.
+
+\paragraph{Learning: apply the chain rule.}
+For one unweighted binary loss,
+\begin{equation}
+\frac{\partial\ell}{\partial p}=\frac{p-y}{p(1-p)},\qquad
+\frac{\partial p}{\partial z}=p(1-p)
+\quad\Longrightarrow\quad
+\frac{\partial\ell}{\partial z}=p-y .
+\end{equation}
+Set $\delta_i^k=p_i^k-y_i^k$, $\alpha_i^c=1/n$ and
+$\alpha_i^d=\lambda_dm_i/\max(1,\sum_jm_j)$. Backpropagation through the shared layer gives
+\begin{align}
+g_i&=(\alpha_i^c\delta_i^cw_c+\alpha_i^d\delta_i^dw_d)
+       \odot\mathbf1[a_i>0],\\
+\nabla_{W_h}\mathcal L&=\sum_i g_ix_i^\top+\lambda_2W_h,&
+\nabla_{w_k}\mathcal L&=\sum_i\alpha_i^k\delta_i^kh_i+\lambda_2w_k .
+\end{align}
+$\odot$ is elementwise multiplication; use zero as the ReLU subgradient at zero.
+Bias gradients are the corresponding sums without weight penalties. A gradient-descent step is
+\begin{equation}
+\Theta\leftarrow\Theta-\eta\nabla_\Theta\mathcal L,\qquad \eta>0.
+\end{equation}
+
+With $z=0,y=1$, one loss is $\ln2$ and its logit gradient is $-0.5$.
+Holding other parameters fixed, a bias-only step with $\eta=0.1$ increases the logit to $0.05$.
+PyTorch autograd evaluates the chain rule \cite{autograd}; the team defines features, targets,
+losses and routing policy.

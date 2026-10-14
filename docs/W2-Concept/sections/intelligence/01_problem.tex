@@ -1,0 +1,44 @@
+\subsection{Problem abstraction and decomposition}
+\textbf{Owners:} \MemberTri\ (\MemberTriID) and \MemberThien\ (\MemberThienID).
+
+This module transforms meeting language into source-linked task and event proposals.
+Its central problem is deciding \emph{when language requires processing} and \emph{how to
+interpret it in context}. The learned router selects whether to call an LLM and which effort
+profile to use; the LLM resolves proposed operations and their fields.
+
+\paragraph{Abstraction: speech becomes a versioned observation.}
+A transcript segment is represented as
+\begin{equation}
+s_j=(\mathrm{id}_j,r_j,t_j,u_j,a_j,b_j,f_j),
+\end{equation}
+where $r_j$ is its revision, $t_j$ its text, $u_j$ its speaker label, $a_j,b_j$ its audio offsets
+and $f_j$ its finalization flag. Meeting ID, wall-clock origin and timezone are separate metadata.
+The analysis unit is a finalized change \emph{with nearby dialogue}, not necessarily one sentence.
+
+The model input is a feature vector $x_i$ built from this observation and available context.
+Two outputs replace a large action taxonomy:
+\begin{equation}
+F_\Theta(x_i)=(p_i^c,p_i^d),\qquad y_i^c,y_i^d\in\{0,1\}.
+\end{equation}
+$y_i^c$ means assistant processing is needed. $y_i^d$ means deep processing is needed for an
+eligible case under the selected fast/deep model pair. An effort label is used only when that
+judgment is available. These targets differ: an explicit scheduling instruction may be easy,
+while a revision involving earlier exceptions may need deeper interpretation.
+
+\begin{figure}[H]
+\centering
+\input{figures/intelligence-heads}
+\caption{Numerical decomposition of a transparent router baseline: one representation,
+two decision heads. The LLM performs operation extraction after selection.}
+\label{fig:intelligence-heads}
+\end{figure}
+
+\paragraph{Decomposition: five smaller problems.}
+First, preserve observations and assemble dialogue windows. Second, map language to numbers
+and learn the call/effort scores. Third, construct a bounded context from drafts, saved state
+and retrieved evidence. Fourth, run the selected LLM with a controlled tool loop. Fifth,
+normalize its result and check source/state dependencies before publishing proposals or questions.
+
+The output covers create/update/cancel operations for tasks and events, with targets, changed
+fields, source revisions and missing requirements. Valid no-change results are allowed.
+Team 3 handles calendar conflicts and commits; this module handles interpretation.

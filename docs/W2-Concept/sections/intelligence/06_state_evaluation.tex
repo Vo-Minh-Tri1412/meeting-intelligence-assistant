@@ -1,0 +1,59 @@
+\subsection{Stateful interpretation and evaluation}
+\paragraph{Abstraction: the request has dependencies.}
+Let $c$ be the accepted-processing checkpoint. Build context from the latest finalized changes
+in a bounded covered portion after $c$, together with relevant prior evidence. A request snapshot
+$\Omega$ records consumed segment revisions $V_{\mathrm{used}}$ and the required saved/draft versions.
+Its freshness condition is
+\begin{equation}
+\operatorname{fresh}(\Omega)\iff
+\bigl[\forall(j,r)\in V_{\mathrm{used}},\ \operatorname{revision}(j)=r\bigr]
+\ \land\ \bigl[\text{required state versions still match}\bigr].
+\end{equation}
+New, unconsumed speech alone does not falsify this condition; a correction to a consumed source can.
+Classification progress and successful interpretation progress therefore need different cursors.
+
+\begin{algorithm}[H]
+\caption{One live interpretation cycle}
+\label{alg:intelligence-cycle}
+\small
+\begin{algorithmic}[1]
+\Require Finalized change $e$, retained ledger, checkpoint $c$, current state
+\State $x\gets\Call{Features}{e,\mathrm{recent},\mathrm{state}}$
+\State $(p^c,p^d)\gets F_\Theta(x)$; record classification progress
+\If{$p^c<\tau_c$}
+  \State \Return keep context pending; leave $c$ unchanged
+\EndIf
+\State $(C,\Omega,c_{\mathrm{covered}})\gets\Call{BoundedContext}{c}$
+\State $m\gets\mathrm{fast}$ if $p^d<\tau_d$, otherwise $\mathrm{deep}$
+\State $(o,\Omega)\gets\Call{RunBoundedTools}{m,C,\Omega}$
+\State Escalate fast output/semantic failure once; clarify missing evidence
+\If{$o$ fails validation or $\neg\operatorname{fresh}(\Omega)$}
+  \State \Return retain pending input for recovery/reprocessing
+\EndIf
+\State Persist accepted $o$ and $c_{\mathrm{covered}}$ together through the state port
+\State \Return canonical proposals/questions/no-change with source references
+\end{algorithmic}
+\end{algorithm}
+
+$c_{\mathrm{covered}}$ covers only the consumed portion; it cannot jump over eligible changes left
+unprocessed by the context budget. Accepting an interpretation into draft state is separate from
+a user's approval to save it. Relative dates use utterance time: meeting audio origin plus the
+segment's start offset, with the meeting timezone.
+
+\paragraph{Evaluation: test the abstraction and decision boundaries.}
+Split examples by meeting before fitting features. Annotate call labels with dialogue;
+annotate effort only where judged. Tune losses/thresholds on validation data, then use a held-out
+test set. For gating, report confusion counts and
+\begin{equation}
+P=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}},\qquad
+R=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}},\qquad
+F_\beta=\frac{(1+\beta^2)PR}{\beta^2P+R}.
+\end{equation}
+Choose $\beta>1$ to emphasize recall when missed instructions matter. Evaluate effort separately,
+and test the full stream, including skipped turns. Measure proposal field correctness, source
+support, clarification quality, latency and calls per meeting. Compare current-text versus
+context-window features, and fast-only versus routed LLM processing.
+
+At closure, finalized ASR output and current state go to deep reconciliation using full or
+source-linked bounded context. Recovered/revised/cancelled proposals pass the same validation
+and review path. This checks the complete discussion without silently replacing approved plans.
