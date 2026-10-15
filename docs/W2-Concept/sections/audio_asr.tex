@@ -246,7 +246,7 @@ subject to the operational constraints:
 \text{RTF}(m) < 0.5 \qquad \text{and} \qquad L_{\text{e2e}}(m) < 800\,\text{ms}
 \end{equation}
 
-Table~\ref{tab:audio_rubric} lists proposed evaluation measures and initial target values. The targets must be reviewed against available hardware, data, and latency requirements before being treated as acceptance criteria.
+Table~\ref{tab:proposed_targets} lists proposed evaluation measures and initial target values. The targets must be reviewed against available hardware, data, and latency requirements before being treated as acceptance criteria.
 
 \begin{table}[H]
 \centering
@@ -282,7 +282,7 @@ Table~\ref{tab:audio_rubric} lists proposed evaluation measures and initial targ
 \bottomrule
 \end{tabularx}
 \caption{Proposed measures and initial targets for future Module 2 evaluation; no candidate has been tested in this report.}
-\label{tab:audio_rubric}
+\label{tab:proposed_targets}
 \end{table}
 
 % ============================================================================
@@ -293,34 +293,18 @@ Table~\ref{tab:audio_rubric} lists proposed evaluation measures and initial targ
 As a possible Hexagonal Architecture layout, the module could be organized inside \texttt{packages/\allowbreak audio} as follows:
 
 \begin{lstlisting}
-packages/audio/src/meeting_audio/
-|-- domain/                        # Pure business logic & value objects
-|   |-- audio_slice.py             # AudioSlice immutable dataclass
-|   |-- word_result.py             # Token-level ASR output dataclass
-|   |-- speaker_result.py          # Diarization output dataclass
-|   |-- segment_state.py           # Lifecycle Enum (TENTATIVE, INTERIM, FINALIZED)
-|   `-- pipeline_config.py         # Window size, stride, stability thresholds
-|-- ports/                         # Abstract boundary interfaces (ABC)
-|   |-- speech_recognizer.py       # SpeechRecognizerPort
-|   |-- speaker_diarizer.py        # SpeakerDiarizerPort
-|   `-- audio_source.py            # AudioSourcePort (WebRTC input contract)
-|-- application/                   # Pipeline orchestration & concurrency logic
-|   |-- ring_buffer.py             # Circular ring buffer implementation
-|   |-- sliding_window.py          # Sliding window slicer with overlap
-|   |-- reconciliation_fsm.py      # Anti-flicker finite state machine
-|   |-- contract_serializer.py     # TranscriptSegment serializer (Schema v0.1.0)
-|   `-- streaming_pipeline.py      # Master pipeline coordinator
-`-- adapters/                      # Concrete model integrations
-    |-- asr/
-    |   |-- faster_whisper.py      # CUDA-accelerated primary adapter
-    |   `-- whisper_cpp.py         # CPU-only fallback adapter
-    `-- diarization/
-        |-- pyannote_adapter.py    # Deep neural diarizer adapter
-        `-- silero_vad_adapter.py  # Lightweight CPU-friendly VAD adapter
+packages/audio/
+|-- domain/       AudioSlice, WordResult, SpeakerResult, SegmentState
+|-- ports/        AudioSourcePort, SpeechRecognizerPort, SpeakerDiarizerPort
+|-- application/  RingBuffer, SlidingWindow, ReconciliationFSM, Serializer
+`-- adapters/     ASR: Faster-Whisper / whisper.cpp
+                 Diarization: pyannote.audio / VAD
 \end{lstlisting}
 
 \paragraph{Dynamic Hardware Decoupling.}
 A proposed adapter factory can inspect CUDA availability and select a compatible backend. Candidate CPU fallbacks include \texttt{whisper\_cpp} for ASR and a lightweight VAD/diarization adapter. The fallback behavior and compatibility with the project's environment-isolation requirements would need to be implemented and evaluated.
+
+Candidate ASR adapters include Faster-Whisper, a CTranslate2-based implementation of Whisper; a diarization adapter could use \texttt{pyannote.audio} components \cite{whisper,fasterwhisper,pyannoteaudio}. These are options for evaluation, not selected or tested dependencies.
 
 % ============================================================================
 \subsection{Deep ASR Engine and Token Alignment}
@@ -330,47 +314,66 @@ A proposed adapter factory can inspect CUDA availability and select a compatible
 \textit{This subsection develops the proposed Layer~2 design owned by \textbf{\MemberQuan} (\MemberQuanID). It extends the chunk-level interface with timestamped recognition, speaker intervals, and an alignment step. The techniques below are design candidates, not implemented features or measured findings.}
 
 \paragraph{Recognition and alignment representation.}
-For an audio chunk beginning at global time $t_0$, let the encoder produce frame representations $H=(h_1,\ldots,h_T)$ and the decoder produce tokens $Y=(y_1,\ldots,y_U)$. A decoder cross-attention head assigns weights $A^{(l,h)}_{i,t}$ from output token $y_i$ to encoder frame $h_t$. One candidate token-to-frame score averages selected layers $\mathcal{L}$ and heads $\mathcal{H}$, then normalizes each token row:
+For a chunk starting at global time $t_0$, let the encoder produce frames $H=(h_1,\ldots,h_T)$ and the decoder tokens $Y=(y_1,\ldots,y_U)$. Whisper-style cross-attention weights $A^{(l,h)}_{i,t}$ connect token $y_i$ to frame $h_t$ \cite{whisper}. Averaging selected layers $\mathcal{L}$ and heads $\mathcal{H}$, then normalizing each token row, gives a candidate score:
 \begin{equation}
  \bar A_{i,t}=\frac{1}{|\mathcal{L}||\mathcal{H}|}\sum_{l\in\mathcal{L}}\sum_{h\in\mathcal{H}} A^{(l,h)}_{i,t},\qquad
  P_{i,t}=\frac{\bar A_{i,t}}{\sum_{\tau=1}^{T}\bar A_{i,\tau}+\epsilon}.
  \label{eq:audio_attention}
 \end{equation}
-Because attention is only a proxy for alignment, the design treats it as a candidate source of timing evidence. A monotonic Dynamic Time Warping (DTW) path can align the ordered token sequence with acoustic frames using cost $c(i,t)=-\log(P_{i,t}+\epsilon)$ and recurrence
+Attention is only a proxy for alignment, so it serves as candidate timing evidence. A monotonic Dynamic Time Warping (DTW) path can align tokens and frames using cost $c(i,t)=-\log(P_{i,t}+\epsilon)$ and recurrence \cite{sakoechiba}
 \begin{equation}
  D(i,t)=c(i,t)+\min\{D(i-1,t-1),D(i-1,t),D(i,t-1)\},\quad D(1,1)=c(1,1).
  \label{eq:audio_dtw}
 \end{equation}
-Backtracking yields a monotonic frame path. The first and last frames assigned to token $i$ provide candidate local boundaries; for effective encoder frame stride $r$ samples, these map to meeting time as $t_0 + (r (t-1))/f_s$. The model-specific offset and stride must be read from the selected ASR adapter and checked before use. This produces token-level timestamp estimates, not guaranteed phonetic boundaries.
+Backtracking yields a monotonic frame path; the first and last frames for token $i$ define candidate boundaries. With encoder stride $r$ samples and sample rate $f_s$, frame $t$ maps to meeting time $t_0+r(t-1)/f_s$. The adapter must supply its actual offset and stride. These are estimates, not guaranteed phonetic boundaries. WhisperX provides a comparison point using forced phoneme alignment for word timing \cite{whisperx}.
 
 \paragraph{Decoder vocabulary handling.}
-Meeting names and technical terms can be difficult to recognize. A proposed decoder adapter may compare its baseline token scores $z_t(v)$ with a context-biased alternative $z'_t(v)=z_t(v)+\beta b_t(v)$, where $b_t(v)$ is nonzero only for tokens that continue a supplied vocabulary phrase and $\beta$ is a tunable bias. The bias should remain soft: hard constraints could force an incorrect phrase when acoustic evidence disagrees. Vocabulary sources, bias strength, and effects on recognition quality require later evaluation.
+Meeting names and technical terms can be difficult to recognize. A decoder adapter may add a tunable soft bias, $z'_t(v)=z_t(v)+\beta b_t(v)$, to baseline token scores $z_t(v)$, where $b_t(v)$ is nonzero for tokens continuing a supplied vocabulary phrase. Soft bias avoids forcing a phrase against acoustic evidence; its sources and strength require evaluation.
 
 \paragraph{Speaker attribution and chunk reconciliation.}
-The diarization adapter is proposed to return speaker activity intervals and, where supported, speaker embeddings $\mathbf{e}_j$. Cosine similarity
+The diarization adapter may return speaker activity intervals and, where supported, embeddings $\mathbf{e}_j$ \cite{pyannoteaudio}. Cosine similarity
 \[
  \operatorname{cos\_sim}(\mathbf{u},\mathbf{v})=\frac{\mathbf{u}\cdot\mathbf{v}}{\lVert\mathbf{u}\rVert\,\lVert\mathbf{v}\rVert}
 \]
-can provide evidence for comparing segments, but it is sensitive to noise, emotion, channel conditions, and speech duration. A word is associated with the speaker interval that overlaps its estimated time span under a declared rule; uncertain or overlapping cases retain an unknown/ambiguous speaker value for downstream review. The overlap between adjacent chunks supplies context for reconciling repeated words using their global timestamps, rather than assigning one speaker to an entire chunk.
+can help compare segments, though noise, emotion, channel, and duration affect it. Associate a word with the speaker interval overlapping its estimated span; preserve an unknown/ambiguous value when overlap is uncertain. Adjacent-chunk overlap supports reconciling repeated words by global time instead of assigning one speaker to a whole chunk.
+
+\paragraph{Proposed token-alignment algorithm.}
+Algorithm~\ref{alg:token_alignment} sketches the proposed DTW step after token scores are available. The resulting intervals are associated with speakers, reconciled across adjacent chunks, and serialized under the shared transcript contract.
+
+\begin{algorithm}[H]
+\small
+\caption{Proposed Token-Level DTW Alignment}
+\label{alg:token_alignment}
+\begin{algorithmic}[1]
+\Require Scores $P_{i,t}$, token/frame counts $U,T$, frame stride $r$, sample rate $f_s$, chunk offset $t_0$.
+\Ensure Candidate global time interval $[a_i,b_i]$ for each token $y_i$.
+\State $C(i,t)\gets-\log(P_{i,t}+\epsilon)$; initialize $D(1,1)=C(1,1)$ and unreachable borders to $+\infty$.
+\For{$i=1$ to $U$}
+  \For{$t=1$ to $T$}
+    \If{$(i,t)\ne(1,1)$}
+      \State $D(i,t) \gets C(i,t)+\min\{D(i-1,t-1),D(i-1,t),D(i,t-1)\}$
+    \EndIf
+  \EndFor
+\EndFor
+\State Backtrack the minimum-cost path from $D(U,T)$.
+\For{each token $y_i$}
+  \State Set $a_i,b_i$ from its first/last path frames, mapped by $t_0+r(t-1)/f_s$.
+\EndFor
+\State \Return candidate intervals $[a_i,b_i]$
+\end{algorithmic}
+\end{algorithm}
 
 \paragraph{Proposed Layer 2 procedure.}
-\begin{enumerate}[label=\textbf{L2-\arabic*.},leftmargin=15mm,itemsep=2pt]
-  \item Receive a bounded chunk together with its sample rate, global start offset, and overlap metadata.
-  \item Run ASR and speaker analysis concurrently when the adapters and available compute permit it.
-  \item Produce token or segment times; if cross-attention is exposed, derive a candidate monotonic alignment and map frame positions to the meeting timeline.
-  \item Associate words with speaker intervals, preserving uncertainty when evidence is insufficient.
-  \item Reconcile duplicate text in adjacent chunk overlaps and emit versioned transcript segments using the shared contract.
-\end{enumerate}
-This design gives Layer~1 responsibility for bounded audio flow and Layer~2 responsibility for speech interpretation. Their shared time axis and chunk metadata connect the two layers without making the ASR model responsible for buffer management.
+The module receives chunks with sample rate, global offset, and overlap metadata; runs ASR and speaker analysis concurrently where practical; preserves speaker uncertainty; and publishes reconciled, versioned segments. Layer~1 manages bounded audio flow, while Layer~2 interprets speech; shared time and chunk metadata connect them without coupling model inference to buffer management.
 % ============================================================================
 \subsection{Member Responsibilities and Proposed Work Plan}
 \label{subsec:audio_completion}
 
 \paragraph{Nguyen Tan Tai (25127493) - Layer 1.}
-\textbf{Proposed focus:} bounded audio ingestion, context-aware windowing, asynchronous dispatch, transcript revision lifecycle, and comparison of black-box ASR/diarization adapters. The ring buffer, overlap policy, reconciliation state machine, and flush procedure in this section are design proposals for this scope.
+\textbf{Proposed focus:} bounded audio ingestion, context-aware windowing, asynchronous dispatch, transcript revisions, and black-box ASR/diarization adapter comparison. The ring buffer, overlap policy, reconciliation state machine, and flush procedure are design proposals.
 
 \paragraph{Nguyen Minh Quan (25127124) - Layer 2.}
-\textbf{Proposed focus:} ASR decoding behavior, timestamp alignment, vocabulary handling, and the interface between recognition output and speaker intervals. The attention-based DTW formulation and speaker-assignment rules above are candidate approaches for later implementation and evaluation.
+\textbf{Proposed focus:} ASR decoding, timestamp alignment, vocabulary handling, and the recognition/speaker interface. The attention-based DTW and speaker-assignment rules are candidates for later implementation and evaluation.
 
 \paragraph{Shared follow-up work.}
-The pair can next specify the chunk and transcript contracts, select representative Vietnamese meeting audio, implement the stream and inference adapters, and evaluate functional correctness, word error rate, diarization error, latency, and memory use. Thresholds in Table~\ref{tab:audio_rubric} are proposed targets only. No implementation, test, benchmark, or measured result is claimed in this concept draft.
+Next, the pair can specify chunk/transcript contracts, select Vietnamese meeting audio, implement stream and inference adapters, and measure correctness, WER, DER, latency, and memory against the proposed targets in Table~\ref{tab:proposed_targets}. This concept draft reports no implementation, tests, benchmarks, or measured results.
