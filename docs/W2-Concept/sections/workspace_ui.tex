@@ -1,6 +1,177 @@
 \section{Workspace and Web Application Module}
 \label{sec:workspace}
-% Intentionally empty.
-% Owners: Nguyen Hoang Long (25127411), To Phuc Thanh (25127499).
-% Later: data/application/UI design, deterministic rules, integration, tests,
-% actual results and individual completion reports for this pair.
+
+\subsection{Module Scope and Review-First Principle}
+\label{subsec:workspace_scope}
+
+The \textit{Workspace and Web Application Module} (Module~3) owns the system boundary after a
+proposal has been generated and the screens through which users inspect and control the
+application. Its central design principle is \textbf{review before commitment}: the intelligence
+engine may propose an action, but it must not silently change a task, calendar event, project or
+member record. Every proposed change is presented with its evidence, validated against the
+current workspace state, and committed only after an explicit user decision.
+
+The module stores the transcript ledger, processing cursors and checkpoints, proposal drafts,
+committed workspace records and their history. It also checks membership, revisions, required
+dates, duplicate identifiers and calendar conflicts. The web application exposes the live
+transcript, proposal review, task, calendar and history views. Figure~\ref{fig:workspace_flow}
+shows the proposed boundary between the three project modules.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{
+\begin{tikzpicture}[x=1mm,y=1mm,
+  box/.style={rounded corners=1.5mm,draw=Navy!40,fill=Panel,text width=29mm,
+              minimum height=14mm,align=center,inner sep=1.5mm,font=\sffamily\scriptsize,text=Navy},
+  decision/.style={diamond,aspect=2.0,draw=Gold!70!Navy,fill=Gold!18,text width=22mm,
+                   minimum height=12mm,align=center,inner sep=1mm,font=\sffamily\scriptsize,text=Navy},
+  store/.style={cylinder,shape border rotate=90,aspect=0.28,draw=Teal!55,fill=white,
+                text width=26mm,minimum height=14mm,align=center,inner sep=1.5mm,
+                font=\sffamily\scriptsize,text=Navy},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  back/.style={-{Stealth[length=2mm]},line width=0.7pt,draw=Teal,dashed}]
+  \node[box] (asr) at (0,20) {\textbf{Team 1}\\Transcript segments};
+  \node[store] (ledger) at (38,20) {\textbf{Transcript}\\ledger};
+  \node[box] (ai) at (76,20) {\textbf{Team 2}\\Proposals};
+  \node[store] (drafts) at (114,20) {\textbf{Drafts}\\and evidence};
+  \node[decision] (review) at (151,20) {User\\review};
+  \node[box] (validate) at (188,32) {\textbf{Validate}\\rules and versions};
+  \node[store] (workspace) at (226,32) {\textbf{Committed}\\workspace};
+  \node[store] (history) at (226,8) {\textbf{History}\\and audit};
+
+  \draw[flow] (asr) -- (ledger);
+  \draw[flow] (ledger) -- (ai);
+  \draw[flow] (ai) -- (drafts);
+  \draw[flow] (drafts) -- (review);
+  \draw[flow] (review.east) -- ++(7,0) |- node[pos=0.25,above,font=\sffamily\tiny]{approve} (validate.west);
+  \draw[flow] (validate) -- (workspace);
+  \draw[flow] (workspace) -- (history);
+  \draw[back] (validate.south) -- ++(0,-8) -| node[pos=0.25,below,font=\sffamily\tiny]{conflict or invalid} (review.south);
+  \draw[back] (workspace.north) -- ++(0,8) -| (ai.north);
+\end{tikzpicture}
+}
+\caption{Review-first flow from transcript evidence to committed workspace state.}
+\label{fig:workspace_flow}
+\end{figure}
+
+\subsection{Computational Thinking: Decomposition and Abstraction}
+\label{subsec:workspace_decomp}
+
+The module decomposes the post-proposal problem into four cooperating responsibilities:
+\begin{enumerate}[label=\textbf{W\arabic*.},leftmargin=15mm,itemsep=2pt]
+  \item \textbf{Ledger and state:} Persist transcript revisions, classification cursors,
+    processing checkpoints, drafts, committed records and immutable history entries.
+  \item \textbf{Deterministic validation:} Check member references, source revisions, required
+    fields, dates, duplicate identifiers, stale versions and overlapping calendar intervals.
+  \item \textbf{Review interaction:} Show evidence-linked proposals and unresolved fields without
+    guessing missing owners or dates; require explicit decisions for conflicts.
+  \item \textbf{Idempotent application:} Treat a proposal identifier as the idempotency key so a
+    repeated approval returns the previous result instead of applying the same change twice.
+\end{enumerate}
+
+An evidence-linked proposal can be abstracted as
+\begin{equation}
+  p = (id, op, F, E, s, v, r),
+\label{eq:workspace_proposal}
+\end{equation}
+where $id$ is the unique proposal identifier, $op$ is the requested operation, $F$ is its
+partially filled field set, $E$ is a set of transcript evidence references, $s$ is the proposal
+status, $v$ is the workspace version on which it was based and $r$ is the application result.
+The lifecycle is
+\[
+  \texttt{draft}
+  \longrightarrow
+  \{\texttt{approved},\texttt{rejected}\}
+  \longrightarrow
+  \{\texttt{applied},\texttt{failed}\}.
+\]
+An approval is accepted only when the source version is still valid and all deterministic rules
+pass. Reverting a change creates a new history entry rather than deleting the original entry.
+
+\subsection{Workspace Data Model}
+\label{subsec:workspace_data}
+
+The single-backend MVP uses PostgreSQL, for example through Supabase, behind application
+ports. The storage adapter owns transactions, foreign-key checks and version comparisons; UI
+components do not implement business rules. Table~\ref{tab:workspace_entities} summarizes the
+minimum records needed by the review flow.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}p{27mm}p{28mm}Y@{}}
+\toprule
+\textbf{Entity} & \textbf{Key fields} & \textbf{Purpose} \\
+\midrule
+\texttt{meeting}
+  & \texttt{id}, \texttt{started\_at}, \texttt{timezone}, \texttt{status},
+    \texttt{classification\_cursor}, \texttt{processing\_checkpoint}
+  & Owns the transcript lifecycle and resumable processing state. \\
+\texttt{segment}
+  & \texttt{id}, \texttt{revision}, \texttt{speaker\_label}, \texttt{member\_id},
+    \texttt{start\_sec}, \texttt{text}, \texttt{finalized}
+  & Stores timestamped transcript evidence and later corrections. \\
+\texttt{proposal}
+  & \texttt{id}, \texttt{operation}, \texttt{fields}, \texttt{status},
+    \texttt{based\_on\_version}
+  & Represents an AI suggestion and makes approval retries idempotent. \\
+\texttt{task}, \texttt{event}
+  & \texttt{id}, \texttt{title}, owner or time fields, \texttt{version}
+  & Stores committed workspace outcomes and detects stale updates. \\
+\texttt{change\_log}
+  & \texttt{id}, \texttt{proposal\_id}, \texttt{outcome}, \texttt{at}
+  & Records who applied, rejected, failed or reverted a proposal. \\
+\bottomrule
+\end{tabularx}
+\caption{Minimum workspace entities for evidence, validation and auditability.}
+\label{tab:workspace_entities}
+\end{table}
+
+\subsection{Review Experience and MVP Screens}
+\label{subsec:workspace_screens}
+
+The proposed MVP contains five connected views:
+\begin{enumerate}[label=\textbf{S\arabic*.},leftmargin=15mm,itemsep=2pt]
+  \item \textbf{Live meeting:} Three panes show the transcript, evidence-linked proposal cards
+    and a status bar for listening, fast processing or deep processing.
+  \item \textbf{Review queue:} Drafts are grouped by meeting and provide approve, edit and
+    reject actions. Missing owners or dates appear as highlighted fields to fill, never as
+    guessed values.
+  \item \textbf{Closure review:} The final reconciliation is shown as a difference list with
+    unresolved questions before the meeting is closed.
+  \item \textbf{Workspace:} Tasks are shown as a board or list and calendar events can be
+    filtered by project member. A conflict dialog identifies the overlapping event and requires
+    explicit acceptance.
+  \item \textbf{History:} Each decision shows who approved it, when it was applied, which
+    proposal produced it and which transcript quote supplied its evidence.
+\end{enumerate}
+
+Additional interaction rules make the workflow safer without hiding complexity. A speaker
+mapping step can confirm, for example, ``Speaker 2 = \MemberThanh?'' once per meeting. A
+revision or cancellation is displayed as an old-plan--new-plan diff. The approve action is
+idempotent: a double click or network retry returns the prior result associated with the same
+proposal identifier.
+
+\subsection{Implementation Plan and Validation}
+\label{subsec:workspace_plan}
+
+The suggested implementation stack is React with Vite and TypeScript for the web client,
+PostgreSQL for durable state, WebSocket messages for live updates and React Query for draft and
+workspace state. Conflict, duplicate and version rules remain plain server-side application
+code so they can be tested independently of the interface. The proposed build order is:
+\begin{enumerate}[label=\textbf{P\arabic*.},leftmargin=15mm,itemsep=2pt]
+  \item Define the schema, transcript ledger and proposal state machine.
+  \item Implement validation rules and unit tests for the acceptance scenarios in the shared
+    overview.
+  \item Build the review queue with controlled fake proposals.
+  \item Connect the live meeting view to ASR and LLM output.
+  \item Add closure review and history, then evaluate optional visual polish.
+\end{enumerate}
+
+The three-dimensional status orb is therefore optional: it may pulse with audio level and use
+different colours for fast, deep and review-required states, but no application logic depends on
+it. Notifications for newly assigned tasks and external calendar export are also deferred until
+the review flow is reliable. The remaining integration questions are the exact proposal JSON
+contract from Module~2, whether transcript updates use WebSocket or polling, and whether members
+are entered manually per project. These choices should be settled before the live view is wired
+to production data.

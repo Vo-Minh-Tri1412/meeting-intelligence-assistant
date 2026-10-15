@@ -8,7 +8,7 @@ It contains a common overview and three module sections.
 | 1: Project overview | sections/overview.tex | Shared review | Problem, teams and detailed system design |
 | 2: Audio and ASR | sections/audio_asr.tex | Nguyễn Minh Quân, Nguyễn Tấn Tài | Empty |
 | 3: ML and LLM | sections/ml_llm.tex | Võ Minh Trí, Trần Hải Thiên | Six-page CT and mathematical design |
-| 4: Workspace and web application | sections/workspace_ui.tex | Nguyễn Hoàng Long, Tô Phúc Thành | Empty |
+| 4: Workspace and web application | sections/workspace_ui.tex | Nguyễn Hoàng Long, Tô Phúc Thành | Draft concept and review-first design |
 
 Each pair edits its own file and can add subsections/files as needed.
 Module sections should eventually explain the four Computational Thinking steps, implementation
