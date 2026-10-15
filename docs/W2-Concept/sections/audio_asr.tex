@@ -4,33 +4,33 @@
 \subsection{Module Scope and Division of Responsibilities}
 \label{subsec:audio_scope}
 
-The \textit{Audio and ASR Module} (Module~2) operates as the real-time perceptual gateway for the \textit{Meeting Intelligence Assistant}. It continuously ingests uncompressed single-channel Pulse-Code Modulation (PCM) audio from the WebRTC gateway (Module~1), transforms the temporal acoustic stream into punctuated and speaker-attributed text, and broadcasts versioned transcript records concurrently to the user interface (Module~1) and the downstream intelligence engine (Module~3).
+The \textit{Audio and ASR Module} (Module~2) is proposed as the real-time perceptual gateway for the \textit{Meeting Intelligence Assistant}. It is designed to ingest uncompressed single-channel Pulse-Code Modulation (PCM) audio from the WebRTC gateway (Module~1), would transform the temporal acoustic stream into punctuated and speaker-attributed text, and publish versioned transcript records concurrently to the user interface (Module~1) and the downstream intelligence engine (Module~3).
 
-To adhere to the project's strict effort-bounding ceiling ($\sim$300 hours per pair) while delivering production-grade reliability, Team~1 divides the technical scope into two complementary, non-overlapping architectural directions as detailed in Table~\ref{tab:audio_division}.
+This concept separates continuous audio handling from speech interpretation while keeping their interface explicit. The two layers can be developed independently and connected through timestamped audio chunks. Table~\ref{tab:audio_division} summarizes the proposed responsibilities shared by the two module members.
 
 \begin{table}[H]
 \centering
 \small
 \begin{tabularx}{\linewidth}{@{}p{32mm}p{38mm}YY@{}}
 \toprule
-\textbf{Member} & \textbf{Architectural Direction} & \textbf{Core Investment} & \textbf{Sacrificed Scope} \\
+\textbf{Member} & \textbf{Proposed Scope} & \textbf{Proposed Focus} & \textbf{Design Boundary} \\
 \midrule
 \MemberTai\newline(\MemberTaiID)
-  & \textbf{Direction C:}\newline Real-Time Streaming and Windowing
-  & Non-blocking circular Ring Buffer, sliding window slicing, anti-flicker Finite State Machine (FSM), multi-worker concurrency, and Pareto model benchmarking.
-  & Treats ASR and Diarization models as \textbf{black-box} pretrained components; avoids internal tensor decoding loops or neural weight re-training. \\
+  & \textbf{Layer 1:}\newline Real-Time Streaming and Windowing
+  & Non-blocking circular Ring Buffer, sliding window slicing, anti-flicker Finite State Machine (FSM), multi-worker concurrency, and a proposed comparison of candidate models.
+  & Treats ASR and Diarization models as \textbf{black-box} pretrained components; uses pretrained ASR and diarization components as replaceable adapters. \\
 \addlinespace
 \MemberQuan\newline(\MemberQuanID)
-  & \textbf{Direction A:}\newline Deep ASR Engine and Alignment
-  & Decoder logits processors, cross-attention Dynamic Time Warping (DTW) extraction for exact token-level timestamp alignment.
-  & Omits custom Diarization (relies on pretrained libraries); omits real-time stream orchestration (operates in batch/pseudo-stream harness). \\
+  & \textbf{Layer 2:}\newline Deep ASR Engine and Alignment
+  & Decoder logits processors, candidate cross-attention and Dynamic Time Warping (DTW) methods for estimated token-level timestamps.
+  & Focuses on ASR internals and alignment; diarization is treated as an external component, while streaming orchestration belongs to Layer 1. \\
 \bottomrule
 \end{tabularx}
 \caption{Decoupled division of responsibilities within Module 2.}
 \label{tab:audio_division}
 \end{table}
 
-The technical design presented in Sections~\ref{subsec:audio_math}--\ref{subsec:audio_hexagonal} represents the architecture, formulation, and empirical evaluation established by \textbf{\MemberTai} for Direction~C. Section~\ref{subsec:audio_quan} provides the dedicated structural boundary and placeholder for \textbf{\MemberQuan}'s contributions under Direction~A.
+The sections below combine the shared streaming design proposed by \textbf{\MemberTai} with the ASR, alignment, and speaker-attribution design proposed by \textbf{\MemberQuan}. Parameters and model-selection thresholds are candidates for later evaluation; this report presents no implementation or test results.
 
 % ============================================================================
 \subsection{Computational Thinking: Mathematical Formulation and Abstraction}
@@ -51,7 +51,7 @@ S_k = \bigl(X_k, t_k^{\text{start}}, t_k^{\text{end}}\bigr), \quad X_k \in \math
 where $W = 2.0$\,s denotes the total window duration, $S = 1.5$\,s represents the stride interval, and $\Delta = W - S = 0.5$\,s is the temporal overlap engineered to preserve phoneme continuity across window boundaries.
 
 \paragraph{Causal Stream Mapping Operator.}
-The central computational objective of Direction~C is to design a causal, non-blocking operator $\mathcal{T}$ that transforms sequential audio slices into ordered, versioned transcript observations:
+The central computational objective of Layer~1 is to design a causal, non-blocking operator $\mathcal{T}$ that transforms sequential audio slices into ordered, versioned transcript observations:
 \begin{equation}
 \mathcal{T}: S_k \longmapsto s_j = (id_j, r_j, t_j, u_j, a_j, b_j, f_j)
 \label{eq:audio_operator}
@@ -59,12 +59,12 @@ The central computational objective of Direction~C is to design a causal, non-bl
 where $id_j$ is a globally unique segment identifier, $r_j \in \mathbb{N}_{\ge 1}$ is the monotonically increasing revision index for corrections, $t_j \in \Sigma^*$ is the transcribed textual string, $u_j \in \mathcal{U} \cup \{\bot\}$ denotes the attributed speaker label, $a_j, b_j \in \mathbb{R}_{\ge 0}$ represent absolute temporal boundary offsets from the meeting origin in milliseconds, and $f_j \in \{\mathbf{false}, \mathbf{true}\}$ indicates finalization state.
 
 \paragraph{Deterministic Temporal Coordinate Transformation.}
-Because the local ASR inference engine emits word tokens $w \in \mathcal{W}_{\text{tokens}}$ with relative timestamps $[t_{\text{rel}}^{\text{start}}(w), t_{\text{rel}}^{\text{end}}(w)]$ localized within slice $S_k$, the pipeline projects them deterministically onto the global meeting timeline:
+In the proposed pipeline, an ASR adapter would return word tokens $w \in \mathcal{W}_{\text{tokens}}$ with relative timestamps $[t_{\text{rel}}^{\text{start}}(w), t_{\text{rel}}^{\text{end}}(w)]$ localized within slice $S_k$, the pipeline projects them deterministically onto the global meeting timeline:
 \begin{equation}
 a_j = t_k^{\text{start}} + \min_{w \in \mathcal{W}_{\text{tokens}}} t_{\text{rel}}^{\text{start}}(w), \qquad
 b_j = t_k^{\text{start}} + \max_{w \in \mathcal{W}_{\text{tokens}}} t_{\text{rel}}^{\text{end}}(w)
 \end{equation}
-This linear projection guarantees absolute coordinate alignment, preventing temporal drift across multi-hour meeting sessions.
+This linear projection defines how local estimates would map to the meeting timeline; its accuracy depends on the model timestamps and chunk offsets.
 
 % ============================================================================
 \subsection{Decomposition and Streaming Pipeline Topology}
@@ -77,7 +77,7 @@ The streaming audio processing pipeline is decomposed into five decoupled comput
   \item \textbf{Sliding Window Slicing:} Generates fixed-stride overlapping slices $S_k$ while monitoring sample availability to prevent underrun.
   \item \textbf{Concurrent Inference Dispatch:} Dispatches $S_k$ concurrently to the speech recognition port (\texttt{SpeechRecognizerPort}) and speaker diarization port (\texttt{SpeakerDiarizerPort}) using asynchronous worker pools.
   \item \textbf{Reconciliation FSM and Anti-Flicker Gate:} Reconciles decoupled tokens and speaker embeddings, suppressing transient acoustic label jitter via a state machine with confirmation threshold $N=3$.
-  \item \textbf{Contract Serialization and Lifecycle Flush:} Serializes segments strictly complying with \texttt{TranscriptSegment} schema v0.1.0, enforcing sequence monotonicity and zero-padded tail flushing on meeting closure.
+  \item \textbf{Contract Serialization and Lifecycle Flush:} Would serialize segments according to \texttt{TranscriptSegment} schema v0.1.0, with proposed monotonic sequencing and a defined tail-flush policy on meeting closure.
 \end{enumerate}
 
 \begin{figure}[H]
@@ -124,7 +124,7 @@ The streaming audio processing pipeline is decomposed into five decoupled comput
 \label{subsec:audio_patterns}
 % ============================================================================
 
-Natural conversational audio exhibits distinctive physical and acoustic phenomena. Table~\ref{tab:audio_patterns} outlines four critical patterns identified in Vietnamese meeting speech and our systematic algorithmic solutions.
+Natural conversational audio exhibits distinctive physical and acoustic phenomena. Table~\ref{tab:audio_patterns} outlines four critical patterns anticipated in Vietnamese meeting speech and candidate design responses.
 
 \begin{table}[H]
 \centering
@@ -143,11 +143,11 @@ Natural conversational audio exhibits distinctive physical and acoustic phenomen
 \addlinespace
 \textbf{Overlapping Speech}
   & Multiple participants speaking simultaneously during debates or turn handovers.
-  & Dominant speaker attribution via acoustic energy ranking; emits temporally ordered consecutive segments to maintain downstream contract simplicity. \\
+  & A candidate policy for overlapping speech is to retain overlapping speaker intervals where supported; otherwise, record uncertainty rather than assume one speaker. \\
 \addlinespace
 \textbf{Window Scale Trade-Off}
   & Short windows ($<1.0$\,s) degrade acoustic context; long windows ($>3.0$\,s) induce latency drift.
-  & Tuned sliding window envelope ($1.5\,\text{s} \le W \le 2.5\,\text{s}$) achieving minimal WER within sub-second interactive latency. \\
+  & Compare candidate window lengths (for example, 1.5--2.5 s) against latency and recognition quality; no optimal range is claimed before measurement. \\
 \bottomrule
 \end{tabularx}
 \caption{Acoustic patterns and corresponding architectural mitigations in Module 2.}
@@ -160,10 +160,10 @@ Natural conversational audio exhibits distinctive physical and acoustic phenomen
 % ============================================================================
 
 \paragraph{Port-Adapter Decoupling.}
-Following Hexagonal Architecture principles, all machine learning inference is fully isolated behind abstract base classes:
+The proposed Hexagonal Architecture would isolate model inference behind abstract base classes:
 \begin{itemize}[noitemsep]
-  \item \texttt{SpeechRecognizerPort}: Defines \texttt{transcribe(slice: AudioSlice) -> List[WordResult]}.
-  \item \texttt{SpeakerDiarizerPort}: Defines \texttt{diarize(slice: AudioSlice) -> SpeakerResult}.
+  \item \texttt{SpeechRecognizerPort}: Converts an audio chunk to recognized word records.
+  \item \texttt{SpeakerDiarizerPort}: Returns speaker intervals and available identity evidence.
   \item \texttt{AudioSourcePort}: Defines the asynchronous ingestion interface from the WebRTC gateway.
 \end{itemize}
 
@@ -172,11 +172,13 @@ To prevent UI text flickering while allowing immediate downstream consumption, a
 \begin{equation}
 \mathcal{Q} = \{\text{TENTATIVE}, \text{INTERIM}, \text{FINALIZED}\}
 \end{equation}
-Newly detected words enter as \texttt{TENTATIVE} (emitted for instant client captions). As sliding windows reinforce token probability, the segment transitions to \texttt{INTERIM} with an incremented revision number. Once confirmed by the stability counter ($c_s \ge N$) or silence boundary, it transitions to \texttt{FINALIZED} ($f_j = \mathbf{true}$), establishing an immutable boundary that downstream RAG engines ingest.
+In the proposed lifecycle, new words enter as \texttt{TENTATIVE}. Later windows may revise the segment as \texttt{INTERIM}; a stability rule or silence boundary can mark it \texttt{FINALIZED}. The exact transition and revision rules remain to be implemented and evaluated.
 
-\paragraph{Data Boundary Contract Compliance.}
-The pipeline emits serialized records adhering strictly to the agreed project schema v0.1.0:
+\paragraph{Proposed Data Boundary Contract.}
+The proposed pipeline output follows the shared project schema v0.1.0:
 
+\begingroup
+\lstset{basicstyle=\ttfamily\scriptsize}
 \begin{lstlisting}
 {
   "schema_version": "0.1.0",
@@ -191,68 +193,51 @@ The pipeline emits serialized records adhering strictly to the agreed project sc
   "is_final": true
 }
 \end{lstlisting}
+\endgroup
 
 % ============================================================================
 \subsection{Algorithm Design: Streaming Reconciliation and Meeting Closure Cycle}
 \label{subsec:audio_algorithm}
 % ============================================================================
 
-Algorithm~\ref{alg:audio_reconciliation} formalizes the real-time reconciliation cycle and the terminal meeting flush procedure.
+Algorithm~\ref{alg:audio_reconciliation} sketches a proposed reconciliation cycle and terminal meeting flush procedure.
 
 \begin{algorithm}[H]
-\caption{Real-Time Streaming Audio Reconciliation and Meeting Closure Cycle}
+\small
+\caption{Proposed Streaming Audio Reconciliation and Meeting Closure}
 \label{alg:audio_reconciliation}
 \begin{algorithmic}[1]
-\Require Audio stream chunk $B$, active segment $s$, sequence counter $seq$, stability counter $c_s$, threshold $N=3$, window size $W$, stride $S$, sample rate $f_s$.
-\Ensure Monotonic stream of validated \texttt{TranscriptSegment} records.
-\Statex
-\Procedure{ProcessStreamingChunk}{$B, s, seq, c_s$}
-    \State $\Call{RingBuffer.Write}{B}$
-    \While{$\Call{RingBuffer.AvailableSampleCount}{} \ge W \cdot f_s$}
-        \State $S_k \gets \Call{RingBuffer.ReadWindow}{W, S}$
-        \State $(W_{\text{tokens}}, D_{\text{spk}}) \gets \mathbf{await}\;\textproc{asyncio.gather}(\textproc{ASRWorker}(S_k), \textproc{DiarWorker}(S_k))$
-        \If{$D_{\text{spk}}.\text{speaker\_id} = s.\text{speaker\_id}$}
-            \State $c_s \gets c_s + 1$
-            \State $s.\text{text} \gets \Call{MergeTokens}{s.\text{text}, W_{\text{tokens}}}$
-            \If{$c_s \ge N$ \textbf{and not} $s.\text{is\_final}$}
-                \State $s.\text{is\_final} \gets \mathbf{true}$
-                \State $\Call{EmitContract}{s}$ \Comment{Finalized segment emitted; irreversible boundary}
-            \Else
-                \State $s.\text{revision} \gets s.\text{revision} + 1$
-                \State $\Call{EmitContract}{s}$ \Comment{Interim update: sequence preserved, revision incremented}
-            \EndIf
-        \Else
-            \If{$s.\text{is\_final}$}
-                \State $seq \gets seq + 1$
-                \State $s \gets \Call{InitializeSegment}{\text{UUID}(), seq, \text{rev}=1, D_{\text{spk}}.\text{speaker\_id}, \mathbf{false}}$
-                \State $c_s \gets 1$
-                \State $\Call{EmitContract}{s}$ \Comment{Initial tentative turn for newly active speaker}
-            \Else
-                \State \Comment{Suppress transient acoustic jitter; retain active speaker pending confirmation}
-            \EndIf
-        \EndIf
-    \EndWhile
-\EndProcedure
-\Statex
-\Procedure{FlushOnMeetingClosure}{$s$} \Comment{Invoked upon meeting termination signal}
-    \If{$\Call{RingBuffer.AvailableSampleCount}{} > 0$}
-        \State $S_{\text{tail}} \gets \Call{RingBuffer.ReadTailWithZeroPad}{W \cdot f_s}$
-        \State $(W_{\text{tail}}, D_{\text{tail}}) \gets \mathbf{await}\;\textproc{asyncio.gather}(\textproc{ASRWorker}(S_{\text{tail}}), \textproc{DiarWorker}(S_{\text{tail}}))$
-        \State $s.\text{text} \gets \Call{MergeTokens}{s.\text{text}, W_{\text{tail}}}$
+\Require Incoming audio chunk $B$, window parameters $W,S$, sample rate $f_s$, stability threshold $N$.
+\Ensure Versioned transcript segments following the shared contract.
+\Procedure{ProcessChunk}{$B$}
+  \State Append $B$ to the bounded ring buffer.
+  \While{at least $W f_s$ samples are available}
+    \State Read overlapping window $S_k$ and preserve its global time offset.
+    \State Run ASR and diarization adapters concurrently on $S_k$.
+    \State Align words and speaker intervals; reconcile text in the overlap region.
+    \State Update the active segment, its revision, and speaker-stability counter.
+    \If{the proposed finalization rule is satisfied}
+      \State Mark the segment final and emit its versioned record.
+    \Else
+      \State Emit a provisional record with the next revision.
     \EndIf
-    \State $s.\text{is\_final} \gets \mathbf{true}$
-    \State $\Call{EmitContract}{s}$ \Comment{Force-finalize the terminal in-flight segment}
-    \State $\Call{SignalFlushComplete}{}$
+  \EndWhile
+\EndProcedure
+\Procedure{CloseMeeting}{$s$}
+  \If{unprocessed tail audio remains}
+    \State Process the tail using the declared padding and timestamp policy.
+  \EndIf
+  \State Finalize any remaining segment and signal that flushing is complete.
 \EndProcedure
 \end{algorithmic}
 \end{algorithm}
 
 % ============================================================================
-\subsection{Empirical Benchmarking and Model Selection}
+\subsection{Proposed Evaluation Plan and Model Selection}
 \label{subsec:audio_benchmark}
 % ============================================================================
 
-Under Direction~C's black-box evaluation strategy, model selection is conducted via a multi-objective Pareto optimization framework over curated candidate models $\mathcal{M}$:
+Under Layer~1's black-box evaluation approach, candidate ASR and diarization adapters can be compared using a multi-objective Pareto analysis over a curated model set $\mathcal{M}$. The expression below is a proposed selection rule, not a measured result:
 \begin{equation}
 m^* = \arg\min_{m \in \mathcal{M}} \Bigl( \text{WER}(m) + \text{DER}(m) + \lambda \cdot \frac{\text{VRAM}(m)}{\text{VRAM}_{\max}} \Bigr)
 \end{equation}
@@ -261,51 +246,51 @@ subject to the operational constraints:
 \text{RTF}(m) < 0.5 \qquad \text{and} \qquad L_{\text{e2e}}(m) < 800\,\text{ms}
 \end{equation}
 
-Table~\ref{tab:audio_rubric} details the quantitative acceptance rubric applied to all candidates.
+Table~\ref{tab:audio_rubric} lists proposed evaluation measures and initial target values. The targets must be reviewed against available hardware, data, and latency requirements before being treated as acceptance criteria.
 
 \begin{table}[H]
 \centering
 \small
 \begin{tabularx}{\linewidth}{@{}p{34mm}lcp{32mm}Y@{}}
 \toprule
-\textbf{Metric} & \textbf{Measurement} & \textbf{Unit} & \textbf{Acceptance Threshold} & \textbf{Engineering Rationale} \\
+\textbf{Metric} & \textbf{Measurement} & \textbf{Unit} & \textbf{Proposed Target} & \textbf{Engineering Rationale} \\
 \midrule
 \textbf{Real-Time Factor (RTF)}
   & $\frac{T_{\text{proc}}}{T_{\text{audio}}}$ & Ratio
-  & $< 0.5$ (Mandatory)
-  & $2\times$ processing headroom eliminates cumulative buffer latency drift. \\
+  & $< 0.5$ (candidate)
+  & A target below 0.5 would leave processing headroom, subject to the selected hardware and workload. \\
 \addlinespace
 \textbf{End-to-End Latency}
   & $T_{\text{emit}} - T_{\text{capture}}$ & ms
-  & $< 800$\,ms (Mandatory)
-  & Interactive ceiling for real-time speech captioning. \\
+  & $< 800$\,ms (candidate)
+  & Initial latency target for interactive captions; validate with the end-to-end pipeline. \\
 \addlinespace
 \textbf{VRAM Footprint}
   & Peak memory & MB
   & $< 4\,096$\,MB
-  & Enables deployment on commodity mid-range developer GPUs. \\
+  & Initial memory budget for the hardware available to the team. \\
 \addlinespace
 \textbf{Word Error Rate (WER)}
   & $\frac{S+D+I}{N}$ & \%
   & $< 15\%$ (Vietnamese)
-  & High transcription fidelity for downstream LLM routing. \\
+  & Initial quality target for transcript use by the downstream module. \\
 \addlinespace
 \textbf{Diarization Error (DER)}
   & Misattributed speech & \%
   & $< 20\%$
-  & Prevents speaker confusion in collaborative action items. \\
+  & Initial diarization target to reduce speaker confusion in downstream actions. \\
 \bottomrule
 \end{tabularx}
-\caption{Quantitative evaluation rubric and thresholds for Module 2 model selection.}
+\caption{Proposed measures and initial targets for future Module 2 evaluation; no candidate has been tested in this report.}
 \label{tab:audio_rubric}
 \end{table}
 
 % ============================================================================
-\subsection{Repository Organization and Dynamic Hardware Decoupling}
+\subsection{Proposed Repository Structure and Hardware Decoupling}
 \label{subsec:audio_hexagonal}
 % ============================================================================
 
-In accordance with Hexagonal Architecture conventions, the implementation is structured inside \texttt{packages/audio} as follows:
+As a possible Hexagonal Architecture layout, the module could be organized inside \texttt{packages/\allowbreak audio} as follows:
 
 \begin{lstlisting}
 packages/audio/src/meeting_audio/
@@ -335,66 +320,57 @@ packages/audio/src/meeting_audio/
 \end{lstlisting}
 
 \paragraph{Dynamic Hardware Decoupling.}
-To fulfill Project Decision 14 (environment isolation and zero-crash test execution), the adapter factory dynamically inspects CUDA availability. When CUDA is unavailable or VRAM is constrained, the runtime gracefully falls back to \texttt{whisper\_cpp} and \texttt{silero\_vad\_adapter}, ensuring full functional test execution on non-GPU continuous integration (CI) servers.
+A proposed adapter factory can inspect CUDA availability and select a compatible backend. Candidate CPU fallbacks include \texttt{whisper\_cpp} for ASR and a lightweight VAD/diarization adapter. The fallback behavior and compatibility with the project's environment-isolation requirements would need to be implemented and evaluated.
 
 % ============================================================================
 \subsection{Deep ASR Engine and Token Alignment}
 \label{subsec:audio_quan}
 % ============================================================================
 
-\textit{This subsection represents the dedicated structural boundary for the contributions of \textbf{\MemberQuan} (\MemberQuanID) under \textbf{Direction~A: Deep ASR Engine and Alignment}.}
+\textit{This subsection develops the proposed Layer~2 design owned by \textbf{\MemberQuan} (\MemberQuanID). It extends the chunk-level interface with timestamped recognition, speaker intervals, and an alignment step. The techniques below are design candidates, not implemented features or measured findings.}
 
-\paragraph{Overview and Technical Focus.}
-While Direction~C encapsulates model inference behind non-blocking asynchronous ports, Direction~A investigates deep model-level capabilities:
-\begin{itemize}[noitemsep]
-  \item \textbf{Cross-Attention Alignment and DTW:} Extracting decoder cross-attention weight matrices to perform Dynamic Time Warping (DTW), yielding sub-phoneme, token-level timestamp alignment.
-  \item \textbf{Decoder Logits Processing:} Implementing custom beam-search logits processors to constrain domain vocabulary for meeting nomenclature and Vietnamese terminology.
-  \item \textbf{Acoustic Modeling for Vietnamese Speech:} Evaluating acoustic phonetics, tonal contour variations, and domain adaptation on conversational Vietnamese speech corpora.
-\end{itemize}
+\paragraph{Recognition and alignment representation.}
+For an audio chunk beginning at global time $t_0$, let the encoder produce frame representations $H=(h_1,\ldots,h_T)$ and the decoder produce tokens $Y=(y_1,\ldots,y_U)$. A decoder cross-attention head assigns weights $A^{(l,h)}_{i,t}$ from output token $y_i$ to encoder frame $h_t$. One candidate token-to-frame score averages selected layers $\mathcal{L}$ and heads $\mathcal{H}$, then normalizes each token row:
+\begin{equation}
+ \bar A_{i,t}=\frac{1}{|\mathcal{L}||\mathcal{H}|}\sum_{l\in\mathcal{L}}\sum_{h\in\mathcal{H}} A^{(l,h)}_{i,t},\qquad
+ P_{i,t}=\frac{\bar A_{i,t}}{\sum_{\tau=1}^{T}\bar A_{i,\tau}+\epsilon}.
+ \label{eq:audio_attention}
+\end{equation}
+Because attention is only a proxy for alignment, the design treats it as a candidate source of timing evidence. A monotonic Dynamic Time Warping (DTW) path can align the ordered token sequence with acoustic frames using cost $c(i,t)=-\log(P_{i,t}+\epsilon)$ and recurrence
+\begin{equation}
+ D(i,t)=c(i,t)+\min\{D(i-1,t-1),D(i-1,t),D(i,t-1)\},\quad D(1,1)=c(1,1).
+ \label{eq:audio_dtw}
+\end{equation}
+Backtracking yields a monotonic frame path. The first and last frames assigned to token $i$ provide candidate local boundaries; for effective encoder frame stride $r$ samples, these map to meeting time as $t_0 + (r (t-1))/f_s$. The model-specific offset and stride must be read from the selected ASR adapter and checked before use. This produces token-level timestamp estimates, not guaranteed phonetic boundaries.
 
-\begin{quote}
-\sffamily\small\color{Muted}
-\textbf{[Contributor Note for \MemberQuan]:} Please insert your detailed mathematical formulation, decoder cross-attention equations, dynamic time warping alignment algorithms, and experimental results in this subsection.
-\end{quote}
+\paragraph{Decoder vocabulary handling.}
+Meeting names and technical terms can be difficult to recognize. A proposed decoder adapter may compare its baseline token scores $z_t(v)$ with a context-biased alternative $z'_t(v)=z_t(v)+\beta b_t(v)$, where $b_t(v)$ is nonzero only for tokens that continue a supplied vocabulary phrase and $\beta$ is a tunable bias. The bias should remain soft: hard constraints could force an incorrect phrase when acoustic evidence disagrees. Vocabulary sources, bias strength, and effects on recognition quality require later evaluation.
 
-% ============================================================================
-\subsection{Individual Completion Reports for Module 2}
-\label{subsec:audio_completion}
-% ============================================================================
+\paragraph{Speaker attribution and chunk reconciliation.}
+The diarization adapter is proposed to return speaker activity intervals and, where supported, speaker embeddings $\mathbf{e}_j$. Cosine similarity
+\[
+ \operatorname{cos\_sim}(\mathbf{u},\mathbf{v})=\frac{\mathbf{u}\cdot\mathbf{v}}{\lVert\mathbf{u}\rVert\,\lVert\mathbf{v}\rVert}
+\]
+can provide evidence for comparing segments, but it is sensitive to noise, emotion, channel conditions, and speech duration. A word is associated with the speaker interval that overlaps its estimated time span under a declared rule; uncertain or overlapping cases retain an unknown/ambiguous speaker value for downstream review. The overlap between adjacent chunks supplies context for reconciling repeated words using their global timestamps, rather than assigning one speaker to an entire chunk.
 
-\subsubsection{Individual Completion Report: Nguyen Tan Tai (25127493)}
-\label{subsubsec:completion_tai}
-
-\paragraph{Assigned Role and Architectural Scope.}
-Under the effort-bounding rubric, \textbf{\MemberTai} owned \textbf{Direction~C: Real-Time Streaming and Windowing} combined with \textbf{Empirical Black-Box Benchmarking (Approach~2)}.
-
-\paragraph{Completed Milestone Deliverables (Week 2):}
-\begin{enumerate}[label=\textbf{D\arabic*.},leftmargin=12mm,itemsep=1pt]
-  \item \textbf{Boundary Formulation:} Established formal mathematical definitions for the discrete audio signal $x[n]$, temporal slice $S_k$, causal operator $\mathcal{T}$, and linear coordinate conversion ($a_j, b_j$).
-  \item \textbf{Computational Thinking Specification:} Formulated the 5-stage decomposition, 4 acoustic pattern mitigations, 3 abstraction layers, and Algorithm~\ref{alg:audio_reconciliation} featuring terminal closure flushing.
-  \item \textbf{Concurrency and Anti-Flicker Architecture:} Designed the non-blocking circular Ring Buffer with backpressure telemetry, asynchronous multi-worker dispatch via \texttt{asyncio.gather()}, and the 3-state FSM with $N=3$ confirmation threshold.
-  \item \textbf{Pareto Benchmark Protocol:} Formalized the multi-objective loss function and acceptance rubric (RTF $< 0.5$, Latency $< 800$\,ms, VRAM $< 4$\,GB, WER $< 15\%$, DER $< 20\%$).
-  \item \textbf{Hexagonal Scaffolding and Dynamic Decoupling:} Laid out the \texttt{packages/audio} package hierarchy with explicit domain/port/adapter boundaries and dynamic CPU fallback adapters adhering to Project Decision 14.
-  \item \textbf{Contract Verification:} Verified strict conformance with the agreed \texttt{TranscriptSegment} schema v0.1.0.
+\paragraph{Proposed Layer 2 procedure.}
+\begin{enumerate}[label=\textbf{L2-\arabic*.},leftmargin=15mm,itemsep=2pt]
+  \item Receive a bounded chunk together with its sample rate, global start offset, and overlap metadata.
+  \item Run ASR and speaker analysis concurrently when the adapters and available compute permit it.
+  \item Produce token or segment times; if cross-attention is exposed, derive a candidate monotonic alignment and map frame positions to the meeting timeline.
+  \item Associate words with speaker intervals, preserving uncertainty when evidence is insufficient.
+  \item Reconcile duplicate text in adjacent chunk overlaps and emit versioned transcript segments using the shared contract.
 \end{enumerate}
+This design gives Layer~1 responsibility for bounded audio flow and Layer~2 responsibility for speech interpretation. Their shared time axis and chunk metadata connect the two layers without making the ASR model responsible for buffer management.
+% ============================================================================
+\subsection{Member Responsibilities and Proposed Work Plan}
+\label{subsec:audio_completion}
 
-\paragraph{Time Investment and Workload Log (Week 2):}
-Recorded $\sim$25 focused engineering hours covering architectural modeling, LaTeX formulation, contract validation, and hexagonal scaffolding.
+\paragraph{Nguyen Tan Tai (25127493) - Layer 1.}
+\textbf{Proposed focus:} bounded audio ingestion, context-aware windowing, asynchronous dispatch, transcript revision lifecycle, and comparison of black-box ASR/diarization adapters. The ring buffer, overlap policy, reconciliation state machine, and flush procedure in this section are design proposals for this scope.
 
-\paragraph{Milestone Action Plan (Weeks 3--4):}
-\begin{itemize}[noitemsep]
-  \item Implement unit tests for \texttt{RingBuffer} and \texttt{SlidingWindow} in \texttt{packages/audio/tests/unit/}.
-  \item Execute automated Pareto benchmark scripts against curated Vietnamese meeting benchmarks.
-  \item Conduct live end-to-end integration with the FastAPI WebRTC streaming gateway.
-\end{itemize}
+\paragraph{Nguyen Minh Quan (25127124) - Layer 2.}
+\textbf{Proposed focus:} ASR decoding behavior, timestamp alignment, vocabulary handling, and the interface between recognition output and speaker intervals. The attention-based DTW formulation and speaker-assignment rules above are candidate approaches for later implementation and evaluation.
 
-\subsubsection{Individual Completion Report: Nguyen Minh Quan (25127124)}
-\label{subsubsec:completion_quan}
-
-\paragraph{Assigned Role and Architectural Scope.}
-\textbf{\MemberQuan} owns \textbf{Direction~A: Deep ASR Engine and Alignment}, focusing on internal attention decoding mechanisms, token-level alignment, and phonetic modeling.
-
-\begin{quote}
-\sffamily\small\color{Muted}
-\textbf{[Contributor Note for \MemberQuan]:} Please record your Week~2 completed milestone deliverables, logged engineering hours, and Weeks 3--4 roadmap items here.
-\end{quote}
+\paragraph{Shared follow-up work.}
+The pair can next specify the chunk and transcript contracts, select representative Vietnamese meeting audio, implement the stream and inference adapters, and evaluate functional correctness, word error rate, diarization error, latency, and memory use. Thresholds in Table~\ref{tab:audio_rubric} are proposed targets only. No implementation, test, benchmark, or measured result is claimed in this concept draft.
