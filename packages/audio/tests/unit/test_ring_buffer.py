@@ -1,9 +1,9 @@
-"""Unit tests for RingBuffer — non-blocking circular audio buffer."""
+"""Unit tests for thread-safe circular RingBuffer with backpressure and tail drain."""
 
 import numpy as np
 import pytest
 
-from meeting_audio.domain.ring_buffer import RingBuffer
+from meeting_audio.application.ring_buffer import BufferUnderrunError, RingBuffer
 
 
 class TestRingBufferCreation:
@@ -13,151 +13,197 @@ class TestRingBufferCreation:
         buf = RingBuffer(capacity=16000, sample_rate=16000)
         assert buf.capacity == 16000
         assert buf.sample_rate == 16000
+        assert buf.available_samples == 0
         assert len(buf) == 0
 
-    def test_reject_zero_capacity(self) -> None:
+    def test_create_with_duration_s(self) -> None:
+        buf = RingBuffer(sample_rate=16000, duration_s=30.0)
+        assert buf.capacity == 16000 * 30
+        assert buf.available_samples == 0
+
+    def test_reject_zero_or_negative_capacity(self) -> None:
         with pytest.raises(ValueError, match="capacity must be strictly positive"):
             RingBuffer(capacity=0, sample_rate=16000)
-
-    def test_reject_negative_capacity(self) -> None:
         with pytest.raises(ValueError, match="capacity must be strictly positive"):
             RingBuffer(capacity=-100, sample_rate=16000)
 
-    def test_reject_zero_sample_rate(self) -> None:
+    def test_reject_invalid_sample_rate(self) -> None:
         with pytest.raises(ValueError, match="sample_rate must be strictly positive"):
             RingBuffer(capacity=16000, sample_rate=0)
+        with pytest.raises(ValueError, match="sample_rate must be strictly positive"):
+            RingBuffer(capacity=16000, sample_rate=-16000)
 
 
-class TestRingBufferWrite:
-    """Tests for writing audio samples to the buffer."""
+class TestRingBufferLinearWriteRead:
+    """Tests for linear sequential writing and reading."""
 
-    def test_write_single_chunk(self) -> None:
-        buf = RingBuffer(capacity=16000, sample_rate=16000)
-        chunk = np.ones(100, dtype=np.float32)
-        buf.write(chunk)
-        assert len(buf) == 100
-
-    def test_write_multiple_chunks(self) -> None:
-        buf = RingBuffer(capacity=16000, sample_rate=16000)
-        chunk = np.ones(100, dtype=np.float32)
-        buf.write(chunk)
-        buf.write(chunk)
-        assert len(buf) == 200
-
-    def test_write_fills_to_capacity(self) -> None:
-        buf = RingBuffer(capacity=200, sample_rate=16000)
-        chunk = np.ones(200, dtype=np.float32)
-        buf.write(chunk)
-        assert len(buf) == 200
-
-    def test_write_wraps_around_circular(self) -> None:
-        """When buffer overflows, oldest data is overwritten (circular behavior)."""
-        buf = RingBuffer(capacity=100, sample_rate=16000)
-        first = np.full(80, 1.0, dtype=np.float32)
-        second = np.full(50, 2.0, dtype=np.float32)
-        buf.write(first)
-        buf.write(second)
-        # Buffer should hold the newest 100 samples: last 30 of first + all 50 of second
-        assert len(buf) == 100
-
-    def test_write_overflows_sets_flag(self) -> None:
-        """Overflow is tracked for backpressure logging."""
-        buf = RingBuffer(capacity=100, sample_rate=16000)
-        chunk = np.ones(150, dtype=np.float32)
-        dropped = buf.write(chunk)
-        assert dropped == 50
-
-    def test_write_no_overflow_returns_zero(self) -> None:
-        buf = RingBuffer(capacity=100, sample_rate=16000)
-        chunk = np.ones(50, dtype=np.float32)
-        dropped = buf.write(chunk)
-        assert dropped == 0
-
-    def test_write_empty_chunk(self) -> None:
-        buf = RingBuffer(capacity=100, sample_rate=16000)
-        chunk = np.zeros(0, dtype=np.float32)
-        dropped = buf.write(chunk)
-        assert dropped == 0
-        assert len(buf) == 0
-
-
-class TestRingBufferRead:
-    """Tests for reading audio data from the buffer."""
-
-    def test_read_all(self) -> None:
+    def test_write_and_read_sequential(self) -> None:
         buf = RingBuffer(capacity=1000, sample_rate=16000)
         data = np.arange(100, dtype=np.float32)
-        buf.write(data)
+        dropped = buf.write(data)
+        assert dropped == 0
+        assert buf.available_samples == 100
+        assert buf.write_pointer == 100
+        assert buf.read_pointer == 0
+
         result = buf.read(100)
         np.testing.assert_array_equal(result, data)
+        assert buf.available_samples == 0
+        assert buf.read_pointer == 100
 
-    def test_read_partial(self) -> None:
-        buf = RingBuffer(capacity=1000, sample_rate=16000)
-        data = np.arange(100, dtype=np.float32)
-        buf.write(data)
-        result = buf.read(50)
-        np.testing.assert_array_equal(result, data[-50:])
-
-    def test_read_more_than_available_returns_available(self) -> None:
+    def test_read_without_advance(self) -> None:
         buf = RingBuffer(capacity=1000, sample_rate=16000)
         data = np.arange(50, dtype=np.float32)
         buf.write(data)
-        result = buf.read(100)
-        np.testing.assert_array_equal(result, data)
 
-    def test_read_from_empty_buffer(self) -> None:
+        # Read without advancing
+        peeked = buf.read(50, advance=False)
+        np.testing.assert_array_equal(peeked, data)
+        assert buf.available_samples == 50
+        assert buf.read_pointer == 0
+
+        # Read with advance
+        consumed = buf.read(50, advance=True)
+        np.testing.assert_array_equal(consumed, data)
+        assert buf.available_samples == 0
+        assert buf.read_pointer == 50
+
+    def test_peek_and_advance_read(self) -> None:
         buf = RingBuffer(capacity=1000, sample_rate=16000)
-        result = buf.read(100)
-        assert len(result) == 0
+        data = np.arange(100, dtype=np.float32)
+        buf.write(data)
 
-    def test_read_preserves_order_after_wrap(self) -> None:
-        """After circular wrap, read should return data in chronological order."""
+        peeked = buf.peek(30, offset=10)
+        np.testing.assert_array_equal(peeked, data[10:40])
+        assert buf.available_samples == 100
+
+        buf.advance_read(20)
+        assert buf.available_samples == 80
+        assert buf.read_pointer == 20
+
+
+class TestRingBufferUnderrun:
+    """Tests for underrun detection when reading beyond available samples."""
+
+    def test_read_more_than_available_raises_underrun(self) -> None:
+        buf = RingBuffer(capacity=1000, sample_rate=16000)
+        buf.write(np.ones(50, dtype=np.float32))
+
+        with pytest.raises(BufferUnderrunError, match="Requested 100 samples but only 50 available"):
+            buf.read(100)
+
+    def test_read_from_empty_buffer_raises_underrun(self) -> None:
+        buf = RingBuffer(capacity=1000, sample_rate=16000)
+        with pytest.raises(BufferUnderrunError):
+            buf.read(1)
+
+    def test_peek_beyond_available_raises_underrun(self) -> None:
+        buf = RingBuffer(capacity=1000, sample_rate=16000)
+        buf.write(np.ones(50, dtype=np.float32))
+
+        with pytest.raises(BufferUnderrunError):
+            buf.peek(30, offset=30)  # 30 + 30 = 60 > 50
+
+    def test_advance_read_beyond_available_raises_underrun(self) -> None:
+        buf = RingBuffer(capacity=1000, sample_rate=16000)
+        buf.write(np.ones(50, dtype=np.float32))
+
+        with pytest.raises(BufferUnderrunError):
+            buf.advance_read(51)
+
+
+class TestRingBufferWraparoundAndOverrun:
+    """Tests for circular wraparound and backpressure overrun callbacks."""
+
+    def test_wraparound_maintains_chronological_order(self) -> None:
         buf = RingBuffer(capacity=100, sample_rate=16000)
-        # Write 80 samples
-        first = np.arange(80, dtype=np.float32)
-        buf.write(first)
-        # Write another 50 — causes wrap, overwriting first 30
-        second = np.arange(80, 130, dtype=np.float32)
-        buf.write(second)
-        result = buf.read(100)
-        expected = np.arange(30, 130, dtype=np.float32)
+        # Write 80, read 60 (20 remain)
+        buf.write(np.arange(80, dtype=np.float32))
+        first_read = buf.read(60)
+        np.testing.assert_array_equal(first_read, np.arange(60, dtype=np.float32))
+        assert buf.available_samples == 20
+
+        # Write 50: wraps around buffer end (80 + 50 = 130 % 100)
+        buf.write(np.arange(80, 130, dtype=np.float32))
+        assert buf.available_samples == 70
+
+        # Read all 70
+        result = buf.read(70)
+        expected = np.arange(60, 130, dtype=np.float32)
         np.testing.assert_array_equal(result, expected)
 
+    def test_overrun_triggers_backpressure_callback(self) -> None:
+        dropped_records: list[int] = []
 
-class TestRingBufferWritePosition:
-    """Tests for the write_position property tracking total samples written."""
+        def callback(dropped: int) -> None:
+            dropped_records.append(dropped)
 
-    def test_initial_write_position_is_zero(self) -> None:
+        buf = RingBuffer(capacity=100, sample_rate=16000, on_backpressure=callback)
+        buf.write(np.ones(80, dtype=np.float32))
+        assert len(dropped_records) == 0
+
+        # Writing 50 when 80 available -> total 130 -> 30 dropped
+        dropped = buf.write(np.full(50, 2.0, dtype=np.float32))
+        assert dropped == 30
+        assert dropped_records == [30]
+        assert buf.available_samples == 100
+        # read_pointer was advanced by 30 to drop oldest unread samples
+        assert buf.read_pointer == 30
+        assert buf.write_pointer == 130
+
+    def test_massive_chunk_exceeds_entire_capacity(self) -> None:
+        buf = RingBuffer(capacity=50, sample_rate=16000)
+        dropped = buf.write(np.arange(150, dtype=np.float32))
+        assert dropped == 100
+        assert buf.available_samples == 50
+        result = buf.read(50)
+        np.testing.assert_array_equal(result, np.arange(100, 150, dtype=np.float32))
+
+
+class TestRingBufferZeroPaddedDrain:
+    """Tests for zero-padded tail drain upon meeting closure."""
+
+    def test_drain_all_available_without_padding(self) -> None:
         buf = RingBuffer(capacity=1000, sample_rate=16000)
-        assert buf.write_position == 0
+        data = np.arange(75, dtype=np.float32)
+        buf.write(data)
 
-    def test_write_position_increments(self) -> None:
+        drained = buf.drain(zero_pad=False)
+        np.testing.assert_array_equal(drained, data)
+        assert buf.available_samples == 0
+        assert buf.read_pointer == buf.write_pointer
+
+    def test_drain_zero_padded_to_window(self) -> None:
         buf = RingBuffer(capacity=1000, sample_rate=16000)
-        buf.write(np.ones(100, dtype=np.float32))
-        assert buf.write_position == 100
-        buf.write(np.ones(200, dtype=np.float32))
-        assert buf.write_position == 300
+        data = np.arange(1, 41, dtype=np.float32)  # 40 samples
+        buf.write(data)
 
-    def test_write_position_continues_past_capacity(self) -> None:
-        """write_position is the total number of samples ever written, not clamped to capacity."""
-        buf = RingBuffer(capacity=100, sample_rate=16000)
-        buf.write(np.ones(150, dtype=np.float32))
-        assert buf.write_position == 150
+        # Drain padded up to 100 samples
+        drained = buf.drain(min_samples=100, zero_pad=True)
+        assert len(drained) == 100
+        np.testing.assert_array_equal(drained[:40], data)
+        np.testing.assert_array_equal(drained[40:], np.zeros(60, dtype=np.float32))
+        assert buf.available_samples == 0
+
+    def test_drain_empty_buffer_with_zero_pad(self) -> None:
+        buf = RingBuffer(capacity=1000, sample_rate=16000)
+        drained = buf.drain(min_samples=50, zero_pad=True)
+        assert len(drained) == 50
+        np.testing.assert_array_equal(drained, np.zeros(50, dtype=np.float32))
+
+    def test_drain_empty_buffer_without_pad(self) -> None:
+        buf = RingBuffer(capacity=1000, sample_rate=16000)
+        drained = buf.drain(zero_pad=False)
+        assert len(drained) == 0
 
 
 class TestRingBufferReset:
     """Tests for buffer reset."""
 
-    def test_reset_clears_data(self) -> None:
+    def test_reset_clears_state(self) -> None:
         buf = RingBuffer(capacity=1000, sample_rate=16000)
         buf.write(np.ones(500, dtype=np.float32))
         buf.reset()
-        assert len(buf) == 0
-        assert buf.write_position == 0
-
-    def test_read_after_reset_is_empty(self) -> None:
-        buf = RingBuffer(capacity=1000, sample_rate=16000)
-        buf.write(np.ones(500, dtype=np.float32))
-        buf.reset()
-        result = buf.read(100)
-        assert len(result) == 0
+        assert buf.available_samples == 0
+        assert buf.write_pointer == 0
+        assert buf.read_pointer == 0
