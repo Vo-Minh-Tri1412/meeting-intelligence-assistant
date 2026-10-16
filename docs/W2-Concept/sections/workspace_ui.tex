@@ -130,8 +130,13 @@ minimum records needed by the review flow.
 \subsection{Review Experience and MVP Screens}
 \label{subsec:workspace_screens}
 
-The proposed MVP contains five connected views:
-\begin{enumerate}[label=\textbf{S\arabic*.},leftmargin=15mm,itemsep=2pt]
+The proposed MVP contains six connected views:
+\begin{enumerate}[label=\textbf{S\arabic*.},leftmargin=15mm,itemsep=2pt,start=0]
+  \item \textbf{Meeting entry:} The user creates a new meeting session by providing a name and
+    selecting a project, then either uploads a pre-recorded audio or video file
+    or starts a live recording directly in the browser. The uploaded file is stored
+    under \texttt{runtime/uploads/\{meeting\_id\}/} and the meeting record is created with
+    status \texttt{uploaded}. The client then navigates to the live meeting view for that session.
   \item \textbf{Live meeting:} Three panes show the transcript, evidence-linked proposal cards
     and a status bar for listening, fast processing or deep processing.
   \item \textbf{Review queue:} Drafts are grouped by meeting and provide approve, edit and
@@ -163,6 +168,8 @@ code so they can be tested independently of the interface. The proposed build or
   \item Define the schema, transcript ledger and proposal state machine.
   \item Implement validation rules and unit tests for the acceptance scenarios in the shared
     overview.
+  \item Build the meeting entry view: project selection, file upload via multipart,
+   and live recording.
   \item Build the review queue with controlled fake proposals.
   \item Connect the live meeting view to ASR and LLM output.
   \item Add closure review and history, then evaluate optional visual polish.
