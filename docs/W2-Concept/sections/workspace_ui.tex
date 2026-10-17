@@ -14,8 +14,10 @@ current workspace state, and committed only after an explicit user decision.
 The module stores the transcript ledger, processing cursors and checkpoints, proposal drafts,
 committed workspace records and their history. It also checks membership, revisions, required
 dates, duplicate identifiers and calendar conflicts. The web application exposes the live
-transcript, proposal review, task, calendar and history views. Figure~\ref{fig:workspace_flow}
-shows the proposed boundary between the three project modules.
+transcript, optional browser-based video call session, proposal review, task, calendar and
+history views, and writes a temporary recovery snapshot to a local \texttt{.tmp} file so an
+in-progress session can be reopened after a crash without losing the live working state.
+Figure~\ref{fig:workspace_flow} shows the proposed boundary between the three project modules.
 
 \begin{figure}[H]
 \centering
@@ -133,12 +135,16 @@ minimum records needed by the review flow.
 The proposed MVP contains six connected views:
 \begin{enumerate}[label=\textbf{S\arabic*.},leftmargin=15mm,itemsep=2pt,start=0]
   \item \textbf{Meeting entry:} The user creates a new meeting session by providing a name and
-    selecting a project, then either uploads a pre-recorded audio or video file
-    or starts a live recording directly in the browser. The uploaded file is stored
+    selecting a project, then either uploads a pre-recorded audio or video file, starts a live
+    browser-based audio/video capture session, or joins a short browser call where the local
+    microphone and camera feed are streamed for meeting capture. The uploaded file is stored
     under \texttt{runtime/uploads/\{meeting\_id\}/} and the meeting record is created with
     status \texttt{uploaded}. The client then navigates to the live meeting view for that session.
-  \item \textbf{Live meeting:} Three panes show the transcript, evidence-linked proposal cards
-    and a status bar for listening, fast processing or deep processing.
+  \item \textbf{Live meeting:} Three panes show the transcript, live video/audio call status,
+    evidence-linked proposal cards and a status bar for listening, fast processing or deep
+    processing. The MVP also records a lightweight attendance log of participants who join or
+    leave the browser call so the meeting record can later show who was present during the
+    captured discussion.
   \item \textbf{Review queue:} Drafts are grouped by meeting and provide approve, edit and
     reject actions. Missing owners or dates appear as highlighted fields to fill, never as
     guessed values.
@@ -151,6 +157,15 @@ The proposed MVP contains six connected views:
     proposal produced it and which transcript quote supplied its evidence.
 \end{enumerate}
 
+Beyond the core review workflow, the MVP also supports a lightweight project management panel.
+A project owner can create a project tracker, invite members, and maintain a shared roster of
+participants. The system records how often each individual joins meetings inside the app,
+aggregates call participation over time, estimates each member's contribution to the project on
+that basis, and presents a When2Meet-style availability table so the team can see suitable
+meeting slots and collective workload. The same panel can surface suggested project actions,
+including who should lead a task or which scheduling decision is most consistent with the team's
+recent contribution and availability pattern.
+
 Additional interaction rules make the workflow safer without hiding complexity. A speaker
 mapping step can confirm, for example, ``Speaker 2 = \MemberThanh?'' once per meeting. A
 revision or cancellation is displayed as an old-plan--new-plan diff. The approve action is
@@ -161,15 +176,17 @@ proposal identifier.
 \label{subsec:workspace_plan}
 
 The suggested implementation stack is React with Vite and TypeScript for the web client,
-PostgreSQL for durable state, WebSocket messages for live updates and React Query for draft and
-workspace state. Conflict, duplicate and version rules remain plain server-side application
-code so they can be tested independently of the interface. The proposed build order is:
+PostgreSQL for durable state, WebSocket messages for live updates, a local \texttt{.tmp}
+recovery snapshot for interrupted sessions, and React Query for draft and workspace state.
+Conflict, duplicate and version rules remain plain server-side application code so they can be
+tested independently of the interface. The proposed build order is:
 \begin{enumerate}[label=\textbf{P\arabic*.},leftmargin=15mm,itemsep=2pt]
-  \item Define the schema, transcript ledger and proposal state machine.
+  \item Define the schema, transcript ledger, proposal state machine and crash-recovery snapshot
+    format for the local \texttt{.tmp} session file.
   \item Implement validation rules and unit tests for the acceptance scenarios in the shared
     overview.
   \item Build the meeting entry view: project selection, file upload via multipart,
-   and live recording.
+    live recording, browser call initiation and recovery-state restore.
   \item Build the review queue with controlled fake proposals.
   \item Connect the live meeting view to ASR and LLM output.
   \item Add closure review and history, then evaluate optional visual polish.
@@ -179,6 +196,6 @@ The three-dimensional status orb is therefore optional: it may pulse with audio 
 different colours for fast, deep and review-required states, but no application logic depends on
 it. Notifications for newly assigned tasks and external calendar export are also deferred until
 the review flow is reliable. The remaining integration questions are the exact proposal JSON
-contract from Module~2, whether transcript updates use WebSocket or polling, and whether members
-are entered manually per project. These choices should be settled before the live view is wired
-to production data.
+contract from Module~2, the browser-call session lifecycle, and whether members are entered
+manually per project. These choices should be settled before the live view is wired to
+production data.
