@@ -254,63 +254,50 @@ An adapter factory inspects CUDA availability and selects a compatible backend. 
 
 % ============================================================================
 \subsection{Deep ASR Engine and Token Alignment}
-\label{subsec:audio_quan}
-% ============================================================================
+This subsection develops the proposed Layer 2 design owned by Nguyễn Minh Quân (25127124). It extends the chunk-level interface with timestamped recognition, speaker intervals, and an alignment step. The techniques below are design candidates, not implemented features or measured findings.
 
-\textit{This subsection develops the proposed Layer~2 design owned by \textbf{\MemberQuan} (\MemberQuanID). It extends the chunk-level interface with timestamped recognition, speaker intervals, and an alignment step. The techniques below are design candidates, not implemented features or measured findings.}
+\textbf{Feature extraction and acoustic representation.} Before inference, the raw 16 kHz PCM audio is transformed into a log-Mel spectrogram. This transformation relies on the Short-Time Fourier Transform (STFT): the continuous signal is divided into overlapping frames using a windowing function (such as a Hann or Hamming window) to minimize spectral leakage at the boundaries. A Fast Fourier Transform (FFT) is then applied to extract the frequency spectrum of each frame. Finally, these frequencies are mapped to the Mel scale to emulate human auditory perception and compressed logarithmically, providing a robust feature matrix for the neural network.
 
-\paragraph{Recognition and alignment representation.}
-For a chunk starting at global time $t_0$, let the encoder produce frames $H=(h_1,\ldots,h_T)$ and the decoder tokens $Y=(y_1,\ldots,y_U)$. Whisper-style cross-attention weights $A^{(l,h)}_{i,t}$ connect token $y_i$ to frame $h_t$ \cite{whisper}. Averaging selected layers $\mathcal{L}$ and heads $\mathcal{H}$, then normalizing each token row, gives a candidate score:
-\begin{equation}
- \bar A_{i,t}=\frac{1}{|\mathcal{L}||\mathcal{H}|}\sum_{l\in\mathcal{L}}\sum_{h\in\mathcal{H}} A^{(l,h)}_{i,t},\qquad
- P_{i,t}=\frac{\bar A_{i,t}}{\sum_{\tau=1}^{T}\bar A_{i,\tau}+\epsilon}.
- \label{eq:audio_attention}
-\end{equation}
-Attention is only a proxy for alignment, so it serves as candidate timing evidence. A monotonic Dynamic Time Warping (DTW) path can align tokens and frames using cost $c(i,t)=-\log(P_{i,t}+\epsilon)$ and recurrence \cite{sakoechiba}
-\begin{equation}
- D(i,t)=c(i,t)+\min\{D(i-1,t-1),D(i-1,t),D(i,t-1)\},\quad D(1,1)=c(1,1).
- \label{eq:audio_dtw}
-\end{equation}
-Backtracking yields a monotonic frame path; the first and last frames for token $i$ define candidate boundaries. With encoder stride $r$ samples and sample rate $f_s$, frame $t$ maps to meeting time $t_0+r(t-1)/f_s$. The adapter must supply its actual offset and stride. These are estimates, not guaranteed phonetic boundaries. WhisperX provides a comparison point using forced phoneme alignment for word timing \cite{whisperx}.
+\textbf{Acoustic modeling and decoding mechanisms.} The log-Mel spectrogram serves as the input to the acoustic model. While many traditional and streaming ASR systems use Long Short-Term Memory (LSTM) networks with Connectionist Temporal Classification (CTC), or Recurrent Neural Network Transducer (RNN-T) architectures, the selected pretrained Whisper model uses a Transformer encoder--decoder \cite{lstm,ctc,rnnt,whisper}. During inference, beam search expands multiple partial token sequences, accumulates their scores, and retains the highest-scoring hypotheses at each step. A conventional decoder may combine acoustic evidence and a language-model prior; Whisper's autoregressive decoder already models token-sequence context, and the adapter will use its supported decoding options rather than assume an independently weighted external language model \cite{rabiner,whisper}.
 
-\paragraph{Decoder vocabulary handling.}
-Meeting names and technical terms can be difficult to recognize. A decoder adapter may add a tunable soft bias, $z'_t(v)=z_t(v)+\beta b_t(v)$, to baseline token scores $z_t(v)$, where $b_t(v)$ is nonzero for tokens continuing a supplied vocabulary phrase. Soft bias avoids forcing a phrase against acoustic evidence; its sources and strength require evaluation.
+\textbf{Recognition and alignment representation.} For a chunk starting at global time $t_0$, let the encoder produce frames $H = (h_1, \dots, h_T)$ and the decoder tokens $Y = (y_1, \dots, y_U)$. Whisper-style cross-attention weights $A_{i,t}^{(l,h)}$ connect token $y_i$ to frame $h_t$ \cite{whisper}. Averaging selected layers $\mathcal{L}$ and heads $\mathcal{H}$, then normalizing each token row, gives a candidate score:
+$$ \bar{A}_{i,t} = \frac{1}{|\mathcal{L}||\mathcal{H}|} \sum_{l \in \mathcal{L}} \sum_{h \in \mathcal{H}} A_{i,t}^{(l,h)}, \quad P_{i,t} = \frac{\bar{A}_{i,t}}{\sum_{\tau=1}^{T} \bar{A}_{i,\tau} + \epsilon} $$
 
-\paragraph{Speaker attribution and chunk reconciliation.}
-The diarization adapter may return speaker activity intervals and, where supported, embeddings $\mathbf{e}_j$ \cite{pyannoteaudio}. Cosine similarity
-\[
- \operatorname{cos\_sim}(\mathbf{u},\mathbf{v})=\frac{\mathbf{u}\cdot\mathbf{v}}{\lVert\mathbf{u}\rVert\,\lVert\mathbf{v}\rVert}
-\]
+Attention is only a proxy for alignment, so it serves as candidate timing evidence. A monotonic Dynamic Time Warping (DTW) path can align tokens and frames using cost $c(i, t) = -\log(P_{i,t} + \epsilon)$ and recurrence \cite{sakoechiba}:
+$$ D(i, t) = c(i, t) + \min\{D(i - 1, t - 1), D(i - 1, t), D(i, t - 1)\}, \quad D(1, 1) = c(1, 1) $$
+
+Backtracking yields a monotonic frame path; the first and last frames for token $i$ define candidate boundaries. With encoder stride $r$ samples and sample rate $f_s$, frame $t$ maps to meeting time $t_0 + r(t - 1)/f_s$. The adapter must supply its actual offset and stride. These are estimates, not guaranteed phonetic boundaries. WhisperX provides a comparison point using forced phoneme alignment for word timing \cite{whisperx}.
+
+\textbf{Decoder vocabulary handling.} Meeting names and technical terms can be difficult to recognize. A decoder adapter may add a tunable soft bias, $z'_t(v) = z_t(v) + \beta b_t(v)$, to baseline token scores $z_t(v)$, where $b_t(v)$ is nonzero for tokens continuing a supplied vocabulary phrase. Soft bias avoids forcing a phrase against acoustic evidence; its sources and strength require evaluation.
+
+\textbf{Speaker attribution and chunk reconciliation.} The diarization adapter may return speaker activity intervals and, where supported, embeddings $e_j$ \cite{pyannoteaudio}. Cosine similarity
+$$ \text{cos\_sim}(\mathbf{u}, \mathbf{v}) = \frac{\mathbf{u} \cdot \mathbf{v}}{\|\mathbf{u}\| \|\mathbf{v}\|} $$
 can help compare segments, though noise, emotion, channel, and duration affect it. Associate a word with the speaker interval overlapping its estimated span; preserve an unknown/ambiguous value when overlap is uncertain. Adjacent-chunk overlap supports reconciling repeated words by global time instead of assigning one speaker to a whole chunk.
 
-\paragraph{Proposed token-alignment algorithm.}
-Algorithm~\ref{alg:token_alignment} sketches the proposed DTW step after token scores are available. The resulting intervals are associated with speakers, reconciled across adjacent chunks, and serialized under the shared transcript contract.
+\textbf{Proposed token-alignment algorithm.} Algorithm \ref{alg:dtw} sketches the proposed DTW step after token scores are available. The resulting intervals are associated with speakers, reconciled across adjacent chunks, and serialized under the shared transcript contract.
 
-\begin{algorithm}[H]
-\small
-\caption{Proposed Token-Level DTW Alignment}
-\label{alg:token_alignment}
+\begin{algorithm}
+\caption{Proposed Token-Level DTW Alignment}\label{alg:dtw}
 \begin{algorithmic}[1]
-\Require Scores $P_{i,t}$, token/frame counts $U,T$, frame stride $r$, sample rate $f_s$, chunk offset $t_0$.
-\Ensure Candidate global time interval $[a_i,b_i]$ for each token $y_i$.
-\State $C(i,t)\gets-\log(P_{i,t}+\epsilon)$; initialize $D(1,1)=C(1,1)$ and unreachable borders to $+\infty$.
-\For{$i=1$ to $U$}
-  \For{$t=1$ to $T$}
-    \If{$(i,t)\ne(1,1)$}
-      \State $D(i,t) \gets C(i,t)+\min\{D(i-1,t-1),D(i-1,t),D(i,t-1)\}$
-    \EndIf
-  \EndFor
+\Require Scores $P_{i,t}$, token/frame counts $U, T$, frame stride $r$, sample rate $f_s$, chunk offset $t_0$.
+\Ensure Candidate global time interval $[a_i, b_i]$ for each token $y_i$.
+\State $C(i, t) \leftarrow -\log(P_{i,t} + \epsilon)$; initialize $D(1, 1) = C(1, 1)$ and unreachable borders to $+\infty$.
+\For{$i = 1$ to $U$}
+    \For{$t = 1$ to $T$}
+        \If{$(i, t) \neq (1, 1)$}
+            \State $D(i, t) \leftarrow C(i, t) + \min\{D(i - 1, t - 1), D(i - 1, t), D(i, t - 1)\}$
+        \EndIf
+    \EndFor
 \EndFor
-\State Backtrack the minimum-cost path from $D(U,T)$.
+\State Backtrack the minimum-cost path from $D(U, T)$.
 \For{each token $y_i$}
-  \State Set $a_i,b_i$ from its first/last path frames, mapped by $t_0+r(t-1)/f_s$.
+    \State Set $a_i, b_i$ from its first/last path frames, mapped by $t_0 + r(t - 1)/f_s$.
 \EndFor
-\State \Return candidate intervals $[a_i,b_i]$
+\State \Return candidate intervals $[a_i, b_i]$
 \end{algorithmic}
 \end{algorithm}
 
-\paragraph{Proposed Layer 2 procedure.}
-The module receives chunks with sample rate, global offset, and overlap metadata; runs ASR and speaker analysis concurrently where practical; preserves speaker uncertainty; and publishes reconciled, versioned segments. Layer~1 manages bounded audio flow, while Layer~2 interprets speech; shared time and chunk metadata connect them without coupling model inference to buffer management.
+\textbf{Proposed Layer 2 procedure.} The module receives chunks with sample rate, global offset, and overlap metadata; runs ASR and speaker analysis concurrently where practical; preserves speaker uncertainty; and publishes reconciled, versioned segments. Layer 1 manages bounded audio flow, while Layer 2 interprets speech; shared time and chunk metadata connect them without coupling model inference to buffer management.
 
 % ============================================================================
 \subsection{Member Responsibilities and Proposed Work Plan}
