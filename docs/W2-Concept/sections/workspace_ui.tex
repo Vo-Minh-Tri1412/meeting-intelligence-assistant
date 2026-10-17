@@ -15,9 +15,10 @@ The module stores the transcript ledger, processing cursors and checkpoints, pro
 committed workspace records and their history. It also checks membership, revisions, required
 dates, duplicate identifiers and calendar conflicts. The web application exposes the live
 transcript, optional browser-based video call session, proposal review, task, calendar and
-history views, and writes a temporary recovery snapshot to a local \texttt{.tmp} file so an
-in-progress session can be reopened after a crash without losing the live working state.
-Figure~\ref{fig:workspace_flow} shows the proposed boundary between the three project modules.
+history views, and keeps a recoverable local draft cache in IndexedDB so an interrupted session
+can be restored after a refresh or browser crash while the server remains the authoritative
+source of committed state. Figure~\ref{fig:workspace_flow} shows the proposed boundary between
+the three project modules.
 
 \begin{figure}[H]
 \centering
@@ -65,10 +66,13 @@ The module decomposes the post-proposal problem into four cooperating responsibi
     processing checkpoints, drafts, committed records and immutable history entries.
   \item \textbf{Deterministic validation:} Check member references, source revisions, required
     fields, dates, duplicate identifiers, stale versions and overlapping calendar intervals.
+    A stale record is rejected with a conflict response and a fresh reload of the newer state
+    instead of silently overwriting it.
   \item \textbf{Review interaction:} Show evidence-linked proposals and unresolved fields without
     guessing missing owners or dates; require explicit decisions for conflicts.
   \item \textbf{Idempotent application:} Treat a proposal identifier as the idempotency key so a
     repeated approval returns the previous result instead of applying the same change twice.
+    The database enforces this through a unique application result keyed by proposal identity.
 \end{enumerate}
 
 An evidence-linked proposal can be abstracted as
@@ -115,8 +119,9 @@ minimum records needed by the review flow.
   & Stores timestamped transcript evidence and later corrections. \\
 \texttt{proposal}
   & \texttt{id}, \texttt{operation}, \texttt{fields}, \texttt{status},
-    \texttt{based\_on\_version}
-  & Represents an AI suggestion and makes approval retries idempotent. \\
+    \texttt{based\_on\_version}, \texttt{application\_result}
+  & Represents an AI suggestion, keeps an idempotency key for approval retries, and stores the
+    committed outcome or conflict response. \\
 \texttt{task}, \texttt{event}
   & \texttt{id}, \texttt{title}, owner or time fields, \texttt{version}
   & Stores committed workspace outcomes and detects stale updates. \\
@@ -170,23 +175,29 @@ Additional interaction rules make the workflow safer without hiding complexity. 
 mapping step can confirm, for example, ``Speaker 2 = \MemberThanh?'' once per meeting. A
 revision or cancellation is displayed as an old-plan--new-plan diff. The approve action is
 idempotent: a double click or network retry returns the prior result associated with the same
-proposal identifier.
+proposal identifier. If a proposal is stale because the workspace changed in the meantime, the
+server returns a conflict response and the client refreshes the current record set before any new
+decision is made.
 
 \subsection{Implementation Plan and Validation}
 \label{subsec:workspace_plan}
 
 The suggested implementation stack is React with Vite and TypeScript for the web client,
-PostgreSQL for durable state, WebSocket messages for live updates, a local \texttt{.tmp}
-recovery snapshot for interrupted sessions, and React Query for draft and workspace state.
-Conflict, duplicate and version rules remain plain server-side application code so they can be
-tested independently of the interface. The proposed build order is:
+PostgreSQL for durable state, WebSocket messages for live updates, IndexedDB for local draft
+recovery, and React Query for draft and workspace state. For live browser calls, WebRTC handles
+peer-to-peer media transport while WebSocket carries signaling, transcript updates and
+attendance events. Conflict, duplicate and version rules remain plain server-side application
+code so they can be tested independently of the interface. All proposal mutations are executed
+inside a single database transaction so the workspace change, proposal status and audit entry are
+committed together and stale approvals are rejected before a write occurs.
+The proposed build order is:
 \begin{enumerate}[label=\textbf{P\arabic*.},leftmargin=15mm,itemsep=2pt]
-  \item Define the schema, transcript ledger, proposal state machine and crash-recovery snapshot
-    format for the local \texttt{.tmp} session file.
+  \item Define the schema, transcript ledger, proposal state machine and local recovery format for
+    IndexedDB-backed drafts and session restore.
   \item Implement validation rules and unit tests for the acceptance scenarios in the shared
     overview.
   \item Build the meeting entry view: project selection, file upload via multipart,
-    live recording, browser call initiation and recovery-state restore.
+    live recording, browser call initiation and recovery-state restore from the client cache.
   \item Build the review queue with controlled fake proposals.
   \item Connect the live meeting view to ASR and LLM output.
   \item Add closure review and history, then evaluate optional visual polish.
