@@ -1,13 +1,43 @@
-"""Foundation health endpoint. Meeting/product routes are intentionally unimplemented."""
+"""HTTP health and WebRTC signaling endpoints."""
+
+from collections import defaultdict
+from typing import DefaultDict
 
 from fastapi import FastAPI
+from fastapi import WebSocket
+from starlette.websockets import WebSocketDisconnect
 
 from meeting_api.settings import Settings
+
+
+class RoomManager:
+    def __init__(self) -> None:
+        self.rooms: DefaultDict[str, list[WebSocket]] = defaultdict(list)
+
+    async def connect(self, room_id: str, websocket: WebSocket) -> None:
+        await websocket.accept()
+        existing_clients = len(self.rooms[room_id])
+        self.rooms[room_id].append(websocket)
+        if existing_clients:
+            await self.broadcast(room_id, websocket, {"type": "peer-joined"})
+
+    def disconnect(self, room_id: str, websocket: WebSocket) -> None:
+        room = self.rooms.get(room_id, [])
+        if websocket in room:
+            room.remove(websocket)
+        if not room:
+            self.rooms.pop(room_id, None)
+
+    async def broadcast(self, room_id: str, sender: WebSocket, message: dict) -> None:
+        for client in list(self.rooms.get(room_id, [])):
+            if client is not sender:
+                await client.send_json(message)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     active_settings = settings if settings is not None else Settings()
     app = FastAPI(title="Meeting Intelligence Assistant", version="0.1.0")
+    rooms = RoomManager()
 
     @app.get("/api/health")
     def health() -> dict[str, str | bool]:
@@ -17,6 +47,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "llm_profiles_configured": active_settings.profiles_configured,
             "inference_implemented": False,
         }
+
+    @app.websocket("/api/ws/{room_id}")
+    async def signaling(websocket: WebSocket, room_id: str) -> None:
+        await rooms.connect(room_id, websocket)
+        await websocket.send_json({"type": "room-size", "size": len(rooms.rooms[room_id])})
+        try:
+            while True:
+                message = await websocket.receive_json()
+                if not isinstance(message, dict) or not isinstance(message.get("type"), str):
+                    await websocket.send_json({"type": "error", "message": "Invalid signaling message."})
+                    continue
+                await rooms.broadcast(room_id, websocket, message)
+        except (WebSocketDisconnect, RuntimeError):
+            rooms.disconnect(room_id, websocket)
+            await rooms.broadcast(room_id, websocket, {"type": "peer-left"})
 
     return app
 

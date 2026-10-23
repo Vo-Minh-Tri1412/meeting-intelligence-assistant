@@ -1,5 +1,18 @@
-# Web
+# Connect Me client
 
-This area follows the [architecture](../../docs/architecture/SYSTEM.md) and [development workflow](../../docs/development/WORKFLOW.md).
+This is the React frontend from `C:\Connect_Me-main\client`.
 
-Feature/research/runtime directories are placeholders. Only explicitly documented environment and contract tooling is implemented. Local datasets, model outputs and runtime information are not part of the shared repository.
+## Run
+
+Install dependencies and start the Vite development server:
+
+```powershell
+npm install
+npm run dev
+```
+
+The client runs on `http://localhost:3000` and connects to the Express
+backend at `http://localhost:8000`.
+
+The backend requires MongoDB and Redis using the configuration in
+`server/config`.
