@@ -81,6 +81,9 @@ class ReconciliationFSM:
 
         self._sequence_counter: int = 0
         self._active: _ActiveSegment | None = None
+        # Words of the most recently finalized segment, used to drop
+        # overlap-region repeats when the next segment starts.
+        self._committed_words: list[WordResult] = []
 
         # Jitter suppression state
         self._pending_speaker: str | None = None
@@ -95,29 +98,45 @@ class ReconciliationFSM:
         words: list[WordResult],
         speaker: SpeakerResult,
     ) -> SegmentSnapshot | None:
+        """Process a window and return only its most recent snapshot.
+
+        Kept for callers that need a single result. A confirmed speaker turn
+        produces two snapshots (finalized old + new); use :meth:`process_all`
+        to receive both.
+        """
+        events = self.process_all(words, speaker)
+        return events[-1] if events else None
+
+    def process_all(
+        self,
+        words: list[WordResult],
+        speaker: SpeakerResult,
+    ) -> list[SegmentSnapshot]:
         """Process a window's ASR + diarization results through the FSM.
 
-        Returns a SegmentSnapshot if there is something to emit, or None
-        if there is nothing to report (e.g. silence with no active segment).
+        Word timestamps must be on the global meeting timeline so that
+        overlapping windows can be deduplicated.
+
+        Returns every snapshot the window produces, in emission order:
+        empty for silence with no active segment, one snapshot for most
+        windows, and two (finalized old segment, then new segment) on a
+        confirmed speaker turn.
         """
         # --- Silence detection ---
         if not words:
-            return self._handle_silence()
+            finalized = self._handle_silence()
+            return [finalized] if finalized is not None else []
 
         # --- No active segment → create TENTATIVE ---
         if self._active is None:
-            return self._start_new_segment(words, speaker.speaker_id)
+            started = self._start_new_segment(words, speaker.speaker_id)
+            return [started] if started is not None else []
 
         # --- Speaker jitter suppression ---
-        speaker_changed = self._check_speaker_change(speaker.speaker_id)
-
-        if speaker_changed:
-            # Finalize old segment, start new one
-            self._finalize_active()
-            new_seg = self._start_new_segment(words, speaker.speaker_id)
-            # We return the new segment; the finalized one is implicit
-            # (in a real pipeline, both would be emitted to a queue)
-            return new_seg
+        if self._check_speaker_change(speaker.speaker_id):
+            finalized = self._finalize_active()
+            started = self._start_new_segment(words, speaker.speaker_id)
+            return [finalized] if started is None else [finalized, started]
 
         # --- Same speaker: update active segment (INTERIM) ---
         self._active.words = self.merge_tokens(self._active.words, words)
@@ -125,7 +144,7 @@ class ReconciliationFSM:
         if self._active.state == SegmentState.TENTATIVE:
             self._active.state = SegmentState.INTERIM
 
-        return self._snapshot(self._active)
+        return [self._snapshot(self._active)]
 
     def flush_on_meeting_closure(self) -> SegmentSnapshot | None:
         """Flush any remaining active segment as FINALIZED on meeting end."""
@@ -150,21 +169,18 @@ class ReconciliationFSM:
             return list(existing)
 
         merged = list(existing)
-
         for word in incoming:
-            # Check if this word is a duplicate of any existing word
-            is_duplicate = False
-            for ex in existing:
-                # Temporal overlap: words overlap if one starts before the other ends
-                overlap = (word.start_ms < ex.end_ms) and (word.end_ms > ex.start_ms)
-                if overlap and word.word == ex.word:
-                    is_duplicate = True
-                    break
-
-            if not is_duplicate:
+            if not ReconciliationFSM._is_duplicate(word, existing):
                 merged.append(word)
-
         return merged
+
+    @staticmethod
+    def _is_duplicate(word: WordResult, existing: list[WordResult]) -> bool:
+        """A word duplicates an existing one if the text matches and the spans overlap."""
+        return any(
+            word.word == ex.word and word.start_ms < ex.end_ms and word.end_ms > ex.start_ms
+            for ex in existing
+        )
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -174,8 +190,17 @@ class ReconciliationFSM:
         self,
         words: list[WordResult],
         speaker_id: str | None,
-    ) -> SegmentSnapshot:
-        """Create a new TENTATIVE segment."""
+    ) -> SegmentSnapshot | None:
+        """Create a new TENTATIVE segment from words not already finalized.
+
+        Overlapping windows repeat words from the previous window. Words that
+        duplicate the last finalized segment are dropped; if nothing new
+        remains, no segment is started and None is returned.
+        """
+        words = [w for w in words if not self._is_duplicate(w, self._committed_words)]
+        if not words:
+            return None
+
         self._sequence_counter += 1
         seg_id = f"{self._meeting_id}-seg-{self._sequence_counter}"
 
@@ -204,7 +229,11 @@ class ReconciliationFSM:
         """Transition active segment to FINALIZED and clear it."""
         assert self._active is not None
         self._active.state = SegmentState.FINALIZED
+        # The final version differs from the last emitted one (is_final flips),
+        # so the transcript contract requires a higher revision.
+        self._active.revision += 1
         snapshot = self._snapshot(self._active, is_final=True)
+        self._committed_words = list(self._active.words)
         self._active = None
         self._pending_speaker = None
         self._stability_counter = 0

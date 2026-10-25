@@ -339,3 +339,112 @@ class TestSequenceMonotonicity:
         seg = fsm.process(words=_words(("a", 0, 100)), speaker=_speaker("speaker-A"))
         assert seg is not None
         assert MEETING_ID in seg.segment_id
+
+
+# ---------------------------------------------------------------------------
+# Tests: Multi-event emission (process_all)
+# ---------------------------------------------------------------------------
+
+class TestProcessAllEmission:
+    """process_all must surface every snapshot a window produces, in order."""
+
+    def _confirm_speaker_change(self, fsm: ReconciliationFSM) -> list:
+        """Feed A once, then B until the N=3 threshold confirms the turn."""
+        speaker_a = _speaker("speaker-A")
+        speaker_b = _speaker("speaker-B")
+        fsm.process_all(words=_words(("a", 0, 100)), speaker=speaker_a)
+        fsm.process_all(words=_words(("b", 100, 200)), speaker=speaker_b)
+        fsm.process_all(words=_words(("c", 200, 300)), speaker=speaker_b)
+        return fsm.process_all(words=_words(("d", 300, 400)), speaker=speaker_b)
+
+    def test_speaker_change_emits_finalized_old_then_new(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID, config=PipelineConfig(stability_threshold=3))
+
+        events = self._confirm_speaker_change(fsm)
+
+        assert len(events) == 2
+        finalized, started = events
+        assert finalized.is_final is True
+        assert finalized.sequence == 1
+        assert finalized.speaker_id == "speaker-A"
+        assert started.is_final is False
+        assert started.sequence == 2
+        assert started.speaker_id == "speaker-B"
+
+    def test_process_returns_last_event_for_backward_compatibility(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID, config=PipelineConfig(stability_threshold=3))
+        speaker_b = _speaker("speaker-B")
+        fsm.process(words=_words(("a", 0, 100)), speaker=_speaker("speaker-A"))
+        fsm.process(words=_words(("b", 100, 200)), speaker=speaker_b)
+        fsm.process(words=_words(("c", 200, 300)), speaker=speaker_b)
+
+        seg = fsm.process(words=_words(("d", 300, 400)), speaker=speaker_b)
+
+        assert seg is not None
+        assert seg.sequence == 2
+
+    def test_silence_with_nothing_active_emits_nothing(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID)
+        assert fsm.process_all(words=[], speaker=_speaker("speaker-A")) == []
+
+
+# ---------------------------------------------------------------------------
+# Tests: Finalization is a new revision (transcript contract v0.1)
+# ---------------------------------------------------------------------------
+
+class TestFinalizationRevision:
+    """A final version differs from the last interim, so it needs a higher revision."""
+
+    def test_silence_finalization_bumps_revision(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID)
+        speaker_a = _speaker("speaker-A")
+        interim = fsm.process(words=_words(("hello", 0, 300)), speaker=speaker_a)
+
+        finalized = fsm.process(words=[], speaker=speaker_a)
+
+        assert interim is not None and finalized is not None
+        assert finalized.segment_id == interim.segment_id
+        assert finalized.revision == interim.revision + 1
+
+    def test_flush_finalization_bumps_revision(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID)
+        speaker_a = _speaker("speaker-A")
+        fsm.process(words=_words(("a", 0, 100)), speaker=speaker_a)
+        interim = fsm.process(words=_words(("b", 100, 200)), speaker=speaker_a)
+
+        flushed = fsm.flush_on_meeting_closure()
+
+        assert interim is not None and flushed is not None
+        assert flushed.revision == interim.revision + 1
+
+
+# ---------------------------------------------------------------------------
+# Tests: Overlap words are not duplicated across a speaker turn
+# ---------------------------------------------------------------------------
+
+class TestCommittedWordsNotDuplicated:
+    """Overlap-region words already finalized must not reappear in the next segment."""
+
+    def test_new_segment_drops_words_already_finalized(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID, config=PipelineConfig(stability_threshold=1))
+        fsm.process(words=_words(("a", 0, 100), ("b", 100, 200)), speaker=_speaker("speaker-A"))
+
+        # Next window overlaps: "b" is repeated, "c" is new, and the speaker turns.
+        events = fsm.process_all(
+            words=_words(("b", 100, 200), ("c", 200, 300)), speaker=_speaker("speaker-B")
+        )
+
+        finalized, started = events
+        assert finalized.text == "a b"
+        assert started.text == "c"
+        assert started.start_ms == 200
+
+    def test_turn_window_with_only_committed_words_starts_nothing(self) -> None:
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID, config=PipelineConfig(stability_threshold=1))
+        fsm.process(words=_words(("a", 0, 100)), speaker=_speaker("speaker-A"))
+
+        events = fsm.process_all(words=_words(("a", 0, 100)), speaker=_speaker("speaker-B"))
+
+        assert len(events) == 1
+        assert events[0].is_final is True
+        assert fsm.flush_on_meeting_closure() is None
