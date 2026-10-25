@@ -4,10 +4,13 @@ import { useNavigate } from "react-router-dom";
 import { signUpApiCall } from "../../service/apiCalls";
 import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
+import { useAuth } from "../conextAPI/authContext";
 
 const SignUpForm = () => {
   const navigate = useNavigate();
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const { loggedIn } = useAuth();
   const {
     register,
     handleSubmit,
@@ -16,11 +19,10 @@ const SignUpForm = () => {
   } = useForm();
 
   useEffect(() => {
-    let emailId = localStorage.getItem("username");
-    if (emailId) {
-      return navigate("/");
+    if (loggedIn) {
+      return navigate("/workspace", { replace: true });
     }
-  }, []);
+  }, [loggedIn, navigate]);
 
   const sendSignUpCredentials = async (formData) => {
     const data = {
@@ -28,12 +30,19 @@ const SignUpForm = () => {
       password: formData.password,
     };
     try {
-      let response = await signUpApiCall(data);
-      // let response = await axios.post(`${baseURL}/user/signup`, );
-      navigate(`/login`);
+      setError("");
+      setSubmitting(true);
+      await signUpApiCall(data);
+      navigate("/login", {
+        replace: true,
+        state: { message: "Account created. Log in with your new account." },
+      });
     } catch (error) {
-      console.log(error);
-      setError(error.response.data.msg);
+      setError(error.response?.data?.msg || (error.code === "ECONNABORTED"
+        ? "Signup timed out. Make sure the backend and database are running."
+        : "Unable to create your account. Check that the backend is running."));
+    } finally {
+      setSubmitting(false);
     }
   };
   return (
@@ -126,8 +135,8 @@ const SignUpForm = () => {
                 </p>
               )}
             </div>
-            <button className="btn w-2/4 self-center mb-6" type="submit">
-              SingUp!
+            <button className="btn w-2/4 self-center mb-6" type="submit" disabled={submitting}>
+              {submitting ? "Creating account..." : "Sign Up!"}
             </button>
           </form>
           <p className="text-base">

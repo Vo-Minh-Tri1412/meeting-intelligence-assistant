@@ -34,7 +34,9 @@ export const addCurrentCallInfo = async (userId, calleeEmailId, meetId) => {
 
   //Add cache
   let redisClient = await getRedisClient();
-  await redisClient.set(callAdd.value.emailId, meetId);
+  if (redisClient) {
+    await redisClient.set(callAdd.value.emailId, meetId);
+  }
 
   return callAdd;
 };
@@ -59,7 +61,9 @@ export const removeCurrentCallInfo = async (userId) => {
   );
 
   let redisClient = await getRedisClient();
-  await redisClient.DEL(`${user.emailId}`);
+  if (redisClient) {
+    await redisClient.del(`${user.emailId}`);
+  }
 
   return removeCall;
 };

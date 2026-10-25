@@ -4,7 +4,7 @@ import hash from "../utils/encryption.js"
 // import { getClient } from "../config/mongoConnection.js";
 
 
-export const storeMeetId =async(meetId, emailId, password)=>{
+export const storeMeetId =async(meetId, emailId, password, name = "")=>{
    //validation
     emailId = validEmail(emailId);
 
@@ -25,7 +25,8 @@ export const storeMeetId =async(meetId, emailId, password)=>{
     if(checkEmail == null){
         //create one
         const result = await meetsCollection.insertOne(
-            {meetId: meetId, 
+            {meetId: meetId,
+             name: name,
              password:password,
                 owner:{
                     emailId: emailId, 
@@ -42,12 +43,13 @@ export const storeMeetId =async(meetId, emailId, password)=>{
     }
     else{
         //if the meet information exist then update the meet id and password
-        let result = await meetsCollection.findOneAndUpdate({"owner.emailId": emailId},{$set: {meetId: meetId, password: password}}, {returnDocument: 'after'});
+        let result = await meetsCollection.findOneAndUpdate({"owner.emailId": emailId},{$set: {meetId: meetId, password: password, name: name}}, {returnDocument: 'after'});
 
         //if the query fails
         if(result.lastErrorObject.n === 0){
             throw `could not create meet`;
         }
+
     }
 
     //add meetid to the user;          
@@ -55,6 +57,15 @@ export const storeMeetId =async(meetId, emailId, password)=>{
 
     return meetId;
 }
+
+export const getMeetingsForUser = async (emailId) => {
+    const meetsCollection = await meets();
+    return meetsCollection.find({
+        $or: [{"owner.emailId": emailId}, {"user.emailId": emailId}]
+    }, {
+        projection: {password: 0}
+    }).sort({ _id: -1 }).limit(20).toArray();
+};
 
 export const getStoredMeetId = async(meetId)=>{
 

@@ -13,7 +13,9 @@ export const getUser = async (email) => {
   //databse query
   let user = await usersCollection.findOne({ emailId: email });
   if (user == null) {
-    throw `User not found`;
+    const notFoundError = new Error("User not found");
+    notFoundError.code = "USER_NOT_FOUND";
+    throw notFoundError;
   }
   //send result back to user
   user._id = user._id.toString();

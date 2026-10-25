@@ -2,9 +2,9 @@ import session from "express-session";
 import RedisStore from "connect-redis"
 import { getRedisClient } from "../config/redisConnect.js";
 const redisClient = await getRedisClient();
-let redisStore = new RedisStore({
-    client: redisClient,
-  })
+const redisStore = redisClient
+    ? new RedisStore({client: redisClient})
+    : undefined;
 const sessionMiddleware =session({
     store: redisStore,
     name: 'AuthCookie',

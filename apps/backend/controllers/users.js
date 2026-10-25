@@ -21,6 +21,10 @@ export const postLogin = async(req, res)=>{
     try {
         user = await getUser(email);
     } catch (error) {
+        if (error.code !== "USER_NOT_FOUND") {
+            console.error("Login database lookup failed:", error);
+            return res.status(503).json({msg:"The database is unavailable. Start MongoDB and try again."});
+        }
         return res.status(400).json({msg:"Email id or password is incorrect"});
     }
     //compare password
@@ -48,11 +52,13 @@ export const postSignup = async(req, res)=>{
 
     //fetch user
     try {
-        //user exist. Throw error
-        const user = await getUser(email);
-        return res.status(400).json({msg:"This Email Id is already registered"});
+        await getUser(email);
+        return res.status(409).json({msg:"This email is already registered. Please log in instead."});
     } catch (error) {
-        
+        if (error.code !== "USER_NOT_FOUND") {
+            console.error(error);
+            return res.status(503).json({msg:"The database is unavailable. Start MongoDB and try again."});
+        }
     }
     
     //Create user
@@ -60,10 +66,11 @@ export const postSignup = async(req, res)=>{
     try {
         createUser = await newAddUser(email, password); 
     } catch (error) {
-       return res.status(500).json({msg:error});
+       console.error("Signup database write failed:", error);
+       return res.status(503).json({msg:"The database is unavailable. Start MongoDB and try again."});
     }
 
-    return res.status(200).json({msg: "sign up successful"});
+    return res.status(201).json({msg: "sign up successful"});
 }
 
 export const getLogout =(req, res)=>{

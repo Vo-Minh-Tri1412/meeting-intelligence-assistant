@@ -3,19 +3,24 @@ import axios from "axios";
 const backend = axios.create({
   baseURL: "http://localhost:8000",
   withCredentials: true,
+  timeout: 8000,
 });
 
 const loginApiCall = async (data) => {
   let response = await backend.post("/user/login", data);
-  return;
+  return response;
 };
 const signUpApiCall = async (data) => {
   let response = await backend.post("/user/signup", data);
-  return;
+  return response;
 };
 
 const createMeetApiCall = async (data) => {
   let response = await backend.post("meeting/createMeet", data);
+  return response;
+};
+const workspaceApiCall = async () => {
+  let response = await backend.get("meeting/workspace");
   return response;
 };
 
@@ -57,6 +62,7 @@ export {
   historyApiCall,
   signUpApiCall,
   createMeetApiCall,
+  workspaceApiCall,
   joinMeetApiCall,
   ping,
   logoutApiCall,

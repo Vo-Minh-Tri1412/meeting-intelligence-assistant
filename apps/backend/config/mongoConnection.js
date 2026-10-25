@@ -6,7 +6,10 @@ let _db = undefined;
 
 const dbConnection = async () => {
   if (!_connection) {
-    _connection = await MongoClient.connect(mongoConfig.serverUrl);
+    _connection = await MongoClient.connect(mongoConfig.serverUrl, {
+      serverSelectionTimeoutMS: 1500,
+      connectTimeoutMS: 1500
+    });
     _db = _connection.db(mongoConfig.database);
   }
 

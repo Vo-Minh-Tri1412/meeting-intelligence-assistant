@@ -3,7 +3,7 @@ const ApiContext = createContext();
 
 const ApiProvider = ({ children }) => {
   const [loggedIn, setLoggedIn] = useState(
-    localStorage.getItem("userLoggedIn") || false
+    localStorage.getItem("userLoggedIn") === "true"
   );
   const logoutHandle = () => {
     localStorage.removeItem("userLoggedIn");

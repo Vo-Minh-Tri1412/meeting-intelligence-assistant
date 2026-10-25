@@ -3,35 +3,45 @@ import { useState } from "react";
 import { loginApiCall } from "../../service/apiCalls";
 import { useAuth } from "../conextAPI/authContext";
 import { useForm } from "react-hook-form";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 
 const LoginForm = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [error, setError] = useState("");
+  const [message, setMessage] = useState(location.state?.message || "");
+  const [submitting, setSubmitting] = useState(false);
   const { loginHandle } = useAuth();
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm();
+  const { loggedIn } = useAuth();
+
   useEffect(() => {
-    let emailId = localStorage.getItem("username");
-    if (emailId) {
-      return navigate("/");
+    if (loggedIn) {
+      navigate("/workspace", { replace: true });
     }
-  }, []);
+  }, [loggedIn, navigate]);
 
   const sendLoginCredentials = async (formData) => {
     try {
+      setError("");
+      setMessage("");
+      setSubmitting(true);
       const data = { emaildId: formData.emailId, password: formData.password };
-      let response = await loginApiCall(data);
-      console.log(response);
+      await loginApiCall(data);
       loginHandle();
       localStorage.setItem("username", formData.emailId);
-      navigate("/");
+      navigate("/workspace", { replace: true });
     } catch (error) {
-      setError(error.response.data.msg);
+      setError(error.response?.data?.msg || (error.code === "ECONNABORTED"
+        ? "Login timed out. Make sure the backend and database are running."
+        : "Unable to log in. Check that the backend is running."));
+    } finally {
+      setSubmitting(false);
     }
     return;
   };
@@ -102,8 +112,8 @@ const LoginForm = () => {
                 </p>
               )}
             </div>
-            <button className="btn w-2/4 self-center mb-6" type="submit">
-              Login!
+            <button className="btn w-2/4 self-center mb-6" type="submit" disabled={submitting}>
+              {submitting ? "Logging in..." : "Login!"}
             </button>
           </form>
           <p className="text-base">
@@ -118,6 +128,7 @@ const LoginForm = () => {
             to create one
           </p>
         </div>
+        {message && <p className="text-lime-500">{message}</p>}
         {error && <p className="text-orange-600">{error}</p>}
       </div>
     </div>

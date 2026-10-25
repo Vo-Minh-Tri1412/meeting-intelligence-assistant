@@ -51,6 +51,7 @@ io.on("connect", (socket) => {
   socket.join(emailId);
 
   socket.on("call-initiated-join-room", async () => {
+    if (!client) return;
     const meetId = await client.get(user.emailId);
     if (meetId) {
       socket.join(meetId);
@@ -59,6 +60,7 @@ io.on("connect", (socket) => {
   });
 
   socket.on("offer", async ({ data }) => {
+    if (!client) return;
     //from user@test.com
     const { offer } = data;
     const meetId = await client.get(user.emailId);
@@ -73,6 +75,7 @@ io.on("connect", (socket) => {
   });
 
   socket.on("answer", async (data) => {
+    if (!client) return;
     //from user@ex.com
     // console.log(data);
     const meetId = await client.get(user.emailId);
@@ -88,6 +91,7 @@ io.on("connect", (socket) => {
   });
 
   socket.on("icecandidate", async (data) => {
+    if (!client) return;
     const meetId = await client.get(user.emailId);
     if (meetId) {
       console.log("--------------------------------------------");
@@ -113,6 +117,7 @@ io.on("connect", (socket) => {
   });
 
   socket.on("reconnect", async () => {
+    if (!client) return;
     const meetId = await client.get(user.emailId);
     if (meetId) {
       socket.join(meetId);
