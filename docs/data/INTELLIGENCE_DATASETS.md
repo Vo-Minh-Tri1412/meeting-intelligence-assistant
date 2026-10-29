@@ -48,3 +48,35 @@ Drive authorization is separate from Gemini. `invalid_grant` requires renewing l
 OAuth before retrying the push. Local tracking/integrity checks remain usable. On Windows,
 a read-only site cache can use a writable `core.site_cache_dir` in `.dvc/config.local`.
 Credentials and machine-specific cache paths never belong in shared `.dvc/config`.
+
+## Candidates and reviewed labels
+
+```powershell
+uv run --locked --group data python scripts/prepare_router_data.py
+```
+
+This creates separate DVC-managed candidate directories under
+`data/annotations/intelligence/router_candidates/` for the three research-eligible sources.
+Existing directories are never overwritten. Only syllable-level PhoATIS is exported, so
+word-level variants are not counted twice. Fluent/disfluent rows share source-family groups.
+
+Candidate `call_llm`/`needs_deep` labels are null and `reviewed=false`. Original intent/slot/
+disfluency tags remain in `source_labels` for review; they are never input features. Synthetic
+cases stay quarantined. Complexity codes in those cases are not measured router effort labels.
+
+Review selected rows into a separate JSONL under
+`data/annotations/intelligence/router_reviewed/`. Keep candidates immutable. Version reviewed
+files with local-only DVC outputs (`push: false`) when they contain restricted source text.
+The label policy is in `packages/intelligence/docs/ml/README.md`.
+
+When labels are ready:
+
+```powershell
+uv run --locked --group data python scripts/prepare_router_data.py --reviewed data/annotations/intelligence/router_reviewed/records.jsonl
+```
+
+Preparation rejects unreviewed/unapproved data, duplicate IDs, group/text leakage across
+splits, invalid effort labels, incomplete splits and training targets missing either class.
+It writes split files plus a manifest linking their hashes to reviewed data, source receipts,
+registry and label policy. Its DVC output retains the strictest source sharing restriction.
+This command does not train. No reviewed labels or trained weights are fabricated by setup.
