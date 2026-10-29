@@ -2,7 +2,10 @@
 
 A Computational Thinking project organized into three teams of two people.
 
-**Status:** architecture and development environment foundation. The repository does not yet implement live ASR, a trained ML router, an LLM provider, RAG, tool execution, calendar updates, or the meeting UI. The API health endpoint and web shell are environment checks.
+**Status:** architecture and development environment foundation, plus a standalone
+[Gemini terminal agent](packages/intelligence/README.md) for module 2. Live ASR, a trained ML
+router, RAG, tool execution, calendar updates and assistant proposal-review UI are not implemented. The
+API health endpoint remains an environment check; API/web flows do not call this agent yet.
 
 ## Ownership
 
@@ -35,7 +38,8 @@ npm --prefix apps/web ci
 Copy-Item .env.example .env
 ```
 
-No model credentials are necessary to check the environment.
+No model credentials are necessary to check the environment. The standalone terminal agent
+requires `GEMINI_API_KEY` in `.env`; start it with `uv run --locked meeting-agent`.
 
 Run the API and web dev server in separate terminals:
 
@@ -56,8 +60,10 @@ npm --prefix apps/web run contracts:check
 npm --prefix apps/web run build
 ```
 
-Team 2 uses PyTorch through an optional ML/GPU environment; the web starter is React/TypeScript/Vite. SQLite is the accepted single-backend MVP database, not an implemented adapter.
+Team 2 uses PyTorch through an optional ML/GPU environment; the web app uses React/Vite. SQLite is the accepted single-backend MVP database, not an implemented adapter.
 
-Use `.env` to configure the two distinct LLM profiles: fast/low effort and deep/high effort. Provider and model IDs remain unselected; no external inference happens in this foundation.
+Use `.env` to configure the two distinct LLM profiles: fast/low effort and deep/high effort.
+The terminal starter supplies configurable Gemini defaults and selects a profile manually.
+Only running the agent makes external inference requests; API/web integration remains pending.
 
 Existing learning-book and course-reference materials remain local and are excluded from this repository. Empty directories use `.gitkeep` to preserve the architectural layout.

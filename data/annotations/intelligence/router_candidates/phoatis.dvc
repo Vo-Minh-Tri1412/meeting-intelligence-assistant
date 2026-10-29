@@ -1,0 +1,7 @@
+outs:
+- md5: 49d7e7ccefba164989a25faf2c1a726c.dir
+  size: 3475134
+  nfiles: 2
+  hash: md5
+  path: phoatis
+  push: false

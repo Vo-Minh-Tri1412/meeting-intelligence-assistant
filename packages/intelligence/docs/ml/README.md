@@ -19,7 +19,62 @@ For an isolated environment, run from the repository root in PowerShell:
 Select another wheel backend through a reviewed manifest/lock update if deployment hardware
 requires it. GPU-heavy inference is isolated in a worker process behind the agreed interfaces.
 
-Model architecture, text representation, dataset and training/evaluation parameters will be
-recorded when experiments are selected. They are not claimed as implemented or measured now.
-Version complete bundles (weights, tokenizer/vocabulary, preprocessing and label definitions)
-with root-level DVC; do not commit model payloads into Git.
+## Implemented baseline (not trained)
+
+`configs/router_baseline.toml` configures a character TF-IDF encoder and PyTorch MLP with
+a shared hidden layer and separate call/effort heads. Current utterance and dialogue/draft
+context occupy separate feature blocks, with context-presence flags. Character features
+preserve Vietnamese accents. Vocabulary/IDF are fitted on training rows only; source labels,
+dataset IDs and reviewer information never enter features.
+
+Both targets use binary cross entropy on logits. Effort loss is averaged over eligible rows
+with known labels; unknown effort is masked, never turned into a negative. The trainer uses
+AdamW, dropout, clipping, early stopping and configurable fixed thresholds. Model selection
+uses validation loss; test evaluation happens once after selection. Scores are not claimed
+to be calibrated, and these initial hyperparameters are not measured optima.
+
+This baseline can lose distant references. Richer encoders should follow validation evidence.
+See the [dataset registry](../../../../docs/data/INTELLIGENCE_DATASETS.md).
+
+## Router label policy v1
+
+- Features contain finalized text, recent dialogue and relevant draft state available at
+  decision time. Do not include future turns or reference answers.
+- `call_llm=1`: interpretation/clarification/proposal processing is needed now; `0`: retain
+  content without a call now. Original intent names are not router gold labels.
+- `needs_deep` is 0/1 only for `call_llm=1` when effort is known; otherwise null. API errors
+  are not positive effort labels.
+- Reviewed rows need `reviewed=true`, `reviewer`, `label_reason` and `label_policy=router-v1`.
+- Keep original source splits and group fluent/disfluent/paraphrase variants together.
+  Preparation rejects identical normalized inputs across different splits too.
+- Initial effort labels can use a documented human rubric; later validate it against paired
+  model runs and reviewed expected outputs. Record model/prompt versions because the meaning
+  of effort depends on the selected pair.
+
+All exported candidates currently have unknown router labels. Training refuses them until
+the team supplies reviewed examples. There is no silent auto-labeling step.
+
+## Commands
+
+The default environment remains independent of Torch. Use the isolated ML environment:
+
+```powershell
+$env:UV_PROJECT_ENVIRONMENT = ".venv-ml"
+uv sync --locked --all-packages --extra ml
+
+# Default is preflight only; no fitting, optimizer updates or artifact creation.
+uv run --locked --all-packages --extra ml python -m meeting_intelligence.ml.train --config configs/router_baseline.toml
+
+# Fictional forward/loss/serialization tests; no optimizer steps.
+uv run --locked --all-packages --extra ml pytest packages/intelligence/tests --tb=short
+Remove-Item Env:UV_PROJECT_ENVIRONMENT
+```
+
+Preflight reports missing reviewed/prepared data until it exists. A future explicitly
+authorized training invocation must append `--execute`; setup has not invoked that flag.
+Existing output directories are refused to preserve previous runs.
+
+The future bundle contains weights, fitted features, complete config, dimensions, data/config
+hashes, package versions, epoch history and validation/test metrics. Register the complete
+bundle in `artifacts/intelligence/` with DVC after that run and preserve source restrictions.
+`features.joblib` is Python serialization: load only bundles produced by trusted code.

@@ -1,0 +1,25 @@
+schema_version = "1.0"
+data_dir = "data/processed/intelligence/router_v1"
+output_dir = "artifacts/intelligence/router_baseline_v1"
+label_policy = "router-v1"
+seed = 42
+device = "auto"
+epochs = 20
+batch_size = 32
+learning_rate = 0.001
+weight_decay = 0.0001
+patience = 4
+effort_loss_weight = 1.0
+hidden_dim = 128
+dropout = 0.1
+max_features = 6000
+ngram_min = 2
+ngram_max = 5
+min_df = 2
+call_threshold = 0.5
+deep_threshold = 0.5
+
+# Label provenance: recalibrate effort labels when this model pair/prompt changes.
+fast_model = "gemini-3.5-flash-lite"
+deep_model = "gemini-3.8-flash"
+prompt_version = "meeting-chat-v1"
