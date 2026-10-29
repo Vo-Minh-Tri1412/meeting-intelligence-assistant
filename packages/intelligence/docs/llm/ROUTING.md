@@ -6,7 +6,10 @@ Use at least two distinct LLM models with different effort profiles:
 - **Fast / low effort:** normal incremental processing.
 - **Deep / high effort:** selected difficult cases, escalation and final reconciliation.
 
-Actual providers and model IDs have not been selected. Internal effort labels must be mapped to settings supported by each selected provider. Two different effort settings on one model alone do not satisfy the agreed two-model requirement.
+The standalone [Gemini starter](../../README.md) supplies configurable fast/deep defaults and
+maps effort to Gemini thinking levels. Profile selection is manual; automatic ML routing,
+escalation and final reconciliation remain unimplemented. Two different effort settings on
+one model alone do not satisfy the agreed two-model requirement.
 
 ## Call eligibility and effort are different predictions
 

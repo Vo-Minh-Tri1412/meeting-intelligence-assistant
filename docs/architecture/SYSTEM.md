@@ -18,7 +18,10 @@
 | `scripts/` | Environment and generation utilities |
 | `docs/` | Shared decisions, contracts, architecture and report source |
 
-The actual ML/ASR/LLM/application feature directories are reserved but empty.
+A standalone Gemini terminal conversation starter is implemented in `packages/intelligence`.
+An untrained PyTorch router baseline and DVC corpus tooling are also implemented. Live
+ML/ASR/retrieval/tool/workspace integration remains pending. See the
+[starter scope and commands](../../packages/intelligence/README.md).
 
 ## Package layers
 
