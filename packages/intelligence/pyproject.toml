@@ -2,7 +2,16 @@
 name = "meeting-intelligence"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["meeting-contracts"]
+dependencies = [
+    "google-genai>=2.34.0,<3",
+    "meeting-contracts",
+    "pydantic>=2.10,<3",
+    "pydantic-settings>=2.7,<3",
+    "tzdata>=2025.1",
+]
+
+[project.scripts]
+meeting-agent = "meeting_intelligence.cli:main"
 
 [project.optional-dependencies]
 ml = ["torch>=2.9,<3"]

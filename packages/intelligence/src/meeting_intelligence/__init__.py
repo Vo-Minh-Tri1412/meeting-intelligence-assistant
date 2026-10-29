@@ -1,1 +1,1 @@
-"""meeting-intelligence import namespace. Product implementation is pending."""
+"""Meeting interpretation: Gemini terminal starter and future ML/tool integration."""
