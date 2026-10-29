@@ -3,8 +3,7 @@
 from collections import defaultdict
 from typing import DefaultDict
 
-from fastapi import FastAPI
-from fastapi import WebSocket
+from fastapi import FastAPI, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from meeting_api.settings import Settings
