@@ -109,7 +109,7 @@ class WaveformBuffer:
         if self._chunks and self._chunks[0].start_sample < requested_sample:
             first = self._chunks[0]
             drop_count = requested_sample - first.start_sample
-            first.waveform = np.ascontiguousarray(first.waveform[drop_count:], dtype=np.float32)
+            first.waveform = np.ascontiguousarray(first.waveform[drop_count:], dtype=np.float32).copy()
             first.start_sample = requested_sample
         self._base_sample = requested_sample
 
