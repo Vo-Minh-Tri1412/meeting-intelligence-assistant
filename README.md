@@ -4,8 +4,8 @@ A Computational Thinking project organized into three teams of two people.
 
 **Status:** architecture and development environment foundation, plus a standalone
 [Gemini terminal agent](packages/intelligence/README.md) for module 2. Live ASR, a trained ML
-router, RAG, tool execution, calendar updates and the meeting UI are not implemented. The
-API health endpoint and web shell remain environment checks; they do not call the agent.
+router, RAG, tool execution, calendar updates and assistant proposal-review UI are not implemented. The
+API health endpoint remains an environment check; API/web flows do not call this agent yet.
 
 ## Ownership
 
@@ -60,7 +60,7 @@ npm --prefix apps/web run contracts:check
 npm --prefix apps/web run build
 ```
 
-Team 2 uses PyTorch through an optional ML/GPU environment; the web starter is React/TypeScript/Vite. SQLite is the accepted single-backend MVP database, not an implemented adapter.
+Team 2 uses PyTorch through an optional ML/GPU environment; the web app uses React/Vite. SQLite is the accepted single-backend MVP database, not an implemented adapter.
 
 Use `.env` to configure the two distinct LLM profiles: fast/low effort and deep/high effort.
 The terminal starter supplies configurable Gemini defaults and selects a profile manually.

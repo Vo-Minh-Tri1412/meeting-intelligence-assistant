@@ -21,7 +21,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "contracts:generate": "node ../../scripts/generate_web_contracts.mjs",
+    "contracts:check": "node ../../scripts/generate_web_contracts.mjs --check"
   },
   "eslintConfig": {
     "extends": [
@@ -43,6 +45,7 @@
   "devDependencies": {
     "autoprefixer": "^10.4.19",
     "daisyui": "^4.10.2",
+    "json-schema-to-typescript": "^15.0.4",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3"
   }
