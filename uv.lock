@@ -1245,10 +1245,14 @@ version = "0.1.0"
 source = { editable = "packages/audio" }
 dependencies = [
     { name = "meeting-contracts" },
+    { name = "numpy" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "meeting-contracts", editable = "packages/contracts" }]
+requires-dist = [
+    { name = "meeting-contracts", editable = "packages/contracts" },
+    { name = "numpy", specifier = ">=2,<3" },
+]
 
 [[package]]
 name = "meeting-contracts"
