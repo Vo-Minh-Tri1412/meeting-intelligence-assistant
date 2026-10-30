@@ -41,6 +41,11 @@ Copy-Item .env.example .env
 No model credentials are necessary to check the environment. The standalone terminal agent
 requires `GEMINI_API_KEY` in `.env`; start it with `uv run --locked meeting-agent`.
 
+The local [conversation annotation IDE](apps/labeler/README.md) labels transcript positions
+as `non / fast / deep`, distinguishes Human/AI provenance and creates local DVC snapshots.
+Start it with `uv run --locked --group data meeting-labeler --import-data` and open
+`http://127.0.0.1:8765`. No training is started by the IDE.
+
 Run the API and web dev server in separate terminals:
 
 ```powershell

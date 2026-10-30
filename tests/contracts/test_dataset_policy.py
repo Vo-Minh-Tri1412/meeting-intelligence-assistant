@@ -21,9 +21,12 @@ def test_restricted_dataset_pointers_explicitly_disable_push():
                 assert "push: false" in pointer.read_text(encoding="utf-8")
 
 
-def test_synthetic_without_a_license_is_excluded_from_training():
+def test_synthetic_local_use_does_not_change_publisher_or_remote_policy():
     registry = tomllib.loads((ROOT / "configs/datasets.toml").read_text(encoding="utf-8"))["datasets"]
     assert registry["synthetic_meeting_to_task"]["training_allowed"] is False
+    assert registry["synthetic_meeting_to_task"]["push_allowed"] is False
+    from meeting_intelligence.ml.source_policy import approved_training_sources
+    assert "synthetic_meeting_to_task" in approved_training_sources(ROOT, registry)
 
 
 def test_upstream_path_validation_blocks_escape(tmp_path):

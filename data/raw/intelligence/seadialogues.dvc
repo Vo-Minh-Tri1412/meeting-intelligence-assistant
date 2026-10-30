@@ -1,0 +1,7 @@
+outs:
+- md5: 27e841bc09da6f6db7bad3aed8693fd7.dir
+  size: 38044103
+  nfiles: 3
+  hash: md5
+  path: seadialogues
+  push: false

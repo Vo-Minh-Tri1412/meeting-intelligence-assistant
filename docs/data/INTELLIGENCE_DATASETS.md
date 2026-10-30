@@ -9,7 +9,9 @@ by adjacent `.dvc` pointers. No real examples belong in Git.
 | `massive_vi` | MASSIVE 1.1, Vietnamese only; 16,521 utterances | CC-BY-4.0; attribution required; shared remote allowed |
 | `phoatis` | Original PhoATIS; 5,871 utterances in each of two tokenizations | Research/education only, no redistribution; local DVC only |
 | `phoatis_disfluency` | 5,871 disfluent utterances in each of two tokenizations | Research/education only, no redistribution; local DVC only |
-| `synthetic_meeting_to_task` | 86 complete cases, transcripts and reference outputs | License unspecified; quarantined, training/upload disabled |
+| `synthetic_meeting_to_task` | 86 complete cases, transcripts and reference outputs | Publisher license unspecified; owner-authorized local annotation/training export through `configs/annotation.toml`; remote push disabled |
+| `qmsum` | 232 English meetings, original train/val/test splits | Pinned author repository, references excluded from model context; local DVC only |
+| `seadialogues` | 1,000 Vietnamese scenario families / 4,000 synthetic multi-turn variants | CC-BY-SA-4.0; family-level splits; local DVC only |
 | `viwoz` | Not acquired: no authoritative artifact URL verified | Paper existence does not imply a verified downloadable dataset |
 
 Upstream READMEs/licenses are retained. GitHub and Hugging Face revisions are pinned to full
@@ -62,7 +64,9 @@ word-level variants are not counted twice. Fluent/disfluent rows share source-fa
 
 Candidate `call_llm`/`needs_deep` labels are null and `reviewed=false`. Original intent/slot/
 disfluency tags remain in `source_labels` for review; they are never input features. Synthetic
-cases stay quarantined. Complexity codes in those cases are not measured router effort labels.
+cases enter the local [annotation studio](../../apps/labeler/README.md) under the owner's
+explicit private-use policy. This does not rewrite publisher-license metadata or permit
+remote redistribution. Complexity codes are not measured router effort labels.
 
 Review selected rows into a separate JSONL under
 `data/annotations/intelligence/router_reviewed/`. Keep candidates immutable. Version reviewed
@@ -80,3 +84,14 @@ splits, invalid effort labels, incomplete splits and training targets missing ei
 It writes split files plus a manifest linking their hashes to reviewed data, source receipts,
 registry and label policy. Its DVC output retains the strictest source sharing restriction.
 This command does not train. No reviewed labels or trained weights are fabricated by setup.
+
+## Contextual annotation studio
+
+The [local visual IDE](../../apps/labeler/README.md) indexes whole conversations from
+meeting-to-task, QMSum and Vietnamese SEADialogues. Select an end-of-span anchor and label
+`non / fast / deep`. Human/AI origins are distinct; human edits or confirmations change the
+current origin to Human while append-only history retains the original AI suggestion.
+
+Raw references, complete conversations and local labels remain separate. SQLite is mutable
+runtime state; only deliberate immutable exports are DVC-tracked with `push: false`.
+AI prompts and router exports include only the prefix available at the selected anchor.

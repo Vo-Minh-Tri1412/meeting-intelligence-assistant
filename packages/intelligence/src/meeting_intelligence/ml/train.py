@@ -15,6 +15,7 @@ from meeting_intelligence.ml.data import (
     validate_splits,
 )
 from meeting_intelligence.ml.metrics import binary_metrics
+from meeting_intelligence.ml.source_policy import approved_training_sources
 
 
 def preflight(config: TrainConfig) -> tuple[dict, dict]:
@@ -28,6 +29,9 @@ def preflight(config: TrainConfig) -> tuple[dict, dict]:
         raise ValueError("Prepared label policy differs from training config")
     if manifest["registry_sha256"] != file_sha256(registry_path):
         raise ValueError("Dataset registry changed; revalidate reviewed data as a new version")
+    policy_hash = manifest.get("annotation_policy_sha256")
+    if policy_hash and policy_hash != file_sha256(ROOT / "configs/annotation.toml"):
+        raise ValueError("Local-use policy changed; revalidate reviewed data")
     for name, digest in manifest["source_receipts"].items():
         entry = registry[name]
         if file_sha256(ROOT / entry["target"] / "receipt.json") != digest:
@@ -42,7 +46,7 @@ def preflight(config: TrainConfig) -> tuple[dict, dict]:
             raise ValueError(f"Wrong split declared inside {split}.jsonl")
     summary = validate_splits(
         [row for rows in splits.values() for row in rows],
-        {name for name, entry in registry.items() if entry["training_allowed"]},
+        approved_training_sources(ROOT, registry),
     )
     if (ROOT / config.output_dir).exists():
         raise ValueError("Output already exists; choose a new version to preserve previous artifacts")

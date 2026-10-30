@@ -52,3 +52,24 @@ license = "dataset license not verified; article license is not a dataset licens
 push_allowed = false
 training_allowed = false
 reason = "Paper verified; no authoritative downloadable dataset artifact verified."
+
+[datasets.qmsum]
+kind = "github_zip"
+repo = "Yale-LILY/QMSum"
+revision = "83d7768c1f2b4dfeb091385d3dc7e239b8e5bb7e"
+prefix = "data/ALL/jsonl/"
+target = "data/raw/intelligence/qmsum"
+homepage = "https://github.com/Yale-LILY/QMSum"
+license = "MIT; retain source corpus attribution"
+push_allowed = false
+training_allowed = true
+
+[datasets.seadialogues]
+kind = "huggingface"
+repo = "SEACrowd/SEADialogues"
+revision = "b31c2e8adaf85dbab2fd147faf9dc9bf7aef500a"
+target = "data/raw/intelligence/seadialogues"
+homepage = "https://huggingface.co/datasets/SEACrowd/SEADialogues"
+license = "CC-BY-SA-4.0; synthetic dialogue variants"
+push_allowed = false
+training_allowed = true
