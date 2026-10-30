@@ -113,7 +113,8 @@ class TestSlidingWindowDrainTail:
         assert tail_slice is not None
         assert tail_slice.num_samples == 32000  # Padded to full 2.0s window
         assert tail_slice.start_ms == 1500
-        assert tail_slice.end_ms == 3500
+        # F-09: end_ms reflects the 16,000 real samples (1.0s), not the padded window
+        assert tail_slice.end_ms == 2500
 
         # The first 16,000 samples of tail should match the audio from sample 24,000 to 40,000
         # (24,000 because previous slice advanced by stride 24,000)
@@ -142,3 +143,85 @@ class TestSlidingWindowDrainTail:
         slicer.reset()
         assert slicer.current_start_sample == 0
         assert buf.available_samples == 0
+
+    def test_drain_tail_skips_pure_overlap_when_no_new_samples_arrived(
+        self, default_config: PipelineConfig
+    ) -> None:
+        """F-09: the overlap left by the last window is not new audio; no extra inference."""
+        buf = RingBuffer(capacity=default_config.ring_buffer_samples, sample_rate=16000)
+        slicer = SlidingWindowSlicer(ring_buffer=buf, config=default_config)
+
+        buf.write(np.ones(32000, dtype=np.float32))
+        assert len(slicer.next_slices()) == 1
+        assert buf.available_samples == 8000  # overlap, already inside slice 0
+
+        assert slicer.drain_tail(zero_pad=True) is None
+        assert buf.available_samples == 0
+
+    def test_drain_tail_without_padding_uses_real_duration(
+        self, default_config: PipelineConfig
+    ) -> None:
+        buf = RingBuffer(capacity=default_config.ring_buffer_samples, sample_rate=16000)
+        slicer = SlidingWindowSlicer(ring_buffer=buf, config=default_config)
+        buf.write(np.ones(8000, dtype=np.float32))  # 0.5s, never sliced
+
+        tail = slicer.drain_tail(zero_pad=False)
+        assert tail is not None
+        assert tail.num_samples == 8000
+        assert (tail.start_ms, tail.end_ms) == (0, 500)
+
+
+class TestSlidingWindowOverflowTimeline:
+    """F-02: timestamps follow the ring buffer's absolute read position."""
+
+    @staticmethod
+    def _small_setup() -> tuple[RingBuffer, SlidingWindowSlicer]:
+        cfg = PipelineConfig(
+            sample_rate=1000, window_duration_s=2.0, stride_s=1.5, ring_buffer_duration_s=3.0
+        )
+        buf = RingBuffer(capacity=cfg.ring_buffer_samples, sample_rate=1000)
+        return buf, SlidingWindowSlicer(ring_buffer=buf, config=cfg)
+
+    def test_peek_reports_discontinuity_and_true_start_after_overflow(self) -> None:
+        buf, slicer = self._small_setup()
+        # 4500 samples into a 3000-sample buffer: the first 1500 are dropped
+        buf.write(np.arange(4500, dtype=np.float32))
+
+        peeked = slicer.peek_next_slice()
+        assert peeked is not None
+        audio_slice, had_discontinuity = peeked
+        assert had_discontinuity is True
+        assert (audio_slice.start_ms, audio_slice.end_ms) == (1500, 3500)
+        np.testing.assert_array_equal(audio_slice.samples, np.arange(1500, 3500, dtype=np.float32))
+        assert buf.read_pointer == 1500  # peek does not consume
+
+        slicer.commit_slice()
+        assert buf.read_pointer == 3000
+        assert slicer.peek_next_slice() is None  # 1500 left < 2000 window
+
+    def test_peek_twice_without_commit_returns_same_window(self) -> None:
+        buf, slicer = self._small_setup()
+        buf.write(np.arange(2000, dtype=np.float32))
+        first = slicer.peek_next_slice()
+        second = slicer.peek_next_slice()
+        assert first is not None and second is not None
+        assert first[0].start_ms == second[0].start_ms == 0
+        assert first[1] is False and second[1] is False
+
+    def test_next_slices_timestamps_follow_read_pointer_after_overflow(self) -> None:
+        buf, slicer = self._small_setup()
+        buf.write(np.arange(2000, dtype=np.float32))
+        assert [s.start_ms for s in slicer.next_slices()] == [0]
+        # read_pointer=1500; 500 unread + 4000 new = 4500 > 3000 -> 1500 dropped
+        buf.write(np.arange(2000, 6000, dtype=np.float32))
+        assert buf.read_pointer == 3000
+        slices = slicer.next_slices()
+        assert [s.start_ms for s in slices] == [3000]
+        np.testing.assert_array_equal(slices[0].samples, np.arange(3000, 5000, dtype=np.float32))
+
+    def test_consume_discontinuity_reports_once(self) -> None:
+        buf, slicer = self._small_setup()
+        assert slicer.consume_discontinuity() is False
+        buf.write(np.arange(3500, dtype=np.float32))  # 500 dropped
+        assert slicer.consume_discontinuity() is True
+        assert slicer.consume_discontinuity() is False
