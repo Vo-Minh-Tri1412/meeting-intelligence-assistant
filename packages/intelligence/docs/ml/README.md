@@ -54,6 +54,13 @@ See the [dataset registry](../../../../docs/data/INTELLIGENCE_DATASETS.md).
 All exported candidates currently have unknown router labels. Training refuses them until
 the team supplies reviewed examples. There is no silent auto-labeling step.
 
+The [Context Annotation Studio](../../../../apps/labeler/README.md) supports manual labels
+and explicit AI suggestions at selected text positions. `non / fast / deep` map to the two
+targets. AI proposals remain unreviewed; human edits/confirmations change their current
+origin to Human and preserve the full audit history. The owner's private local-use policy
+for meeting-to-task is separate from immutable publisher metadata and is hashed in prepared
+manifests. No studio action runs training.
+
 ## Commands
 
 The default environment remains independent of Torch. Use the isolated ML environment:
