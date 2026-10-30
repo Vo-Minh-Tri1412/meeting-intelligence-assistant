@@ -234,8 +234,8 @@ class TestMeetingClosureAndStream:
             meeting_id="mtg-1", recognizer=asr, diarizer=diar, config=cfg
         )
 
-        # Feed 2000 samples -> 1 window processed ([0..2000]), 500 unread overlap samples remain
-        await pipeline.process_samples(np.zeros(2000, dtype=np.float32))
+        # Feed 2500 samples -> 1 window processed ([0..2000]), 500 new tail samples remain beyond window 1
+        await pipeline.process_samples(np.zeros(2500, dtype=np.float32))
         tail_events = await pipeline.close_meeting()
 
         # Drain tail runs inference on remaining samples (emit interim rev 2), then flushes as final (rev 3)
@@ -271,6 +271,8 @@ class TestMeetingClosureAndStream:
         async for seg in pipeline.run_stream(source, pcm_format="int16"):
             emitted.append(seg)
 
+        # Total 2000 samples == 1 exact window; close_meeting skips pure-overlap tail inference and flushes active segment
+        assert len(asr.slices_seen) == 1
         assert len(emitted) == 2
         assert emitted[0].is_final is False
         assert emitted[0].text == "hello"
@@ -347,3 +349,126 @@ class TestEdgeCasesAndValidation:
         # "ba" in overlap is deduplicated; only "bon" is appended
         assert segments[1].text == "hai ba bon"
         assert segments[1].end_ms == 2300
+
+
+class FlakyRecognizer(SpeechRecognizerPort):
+    """Fails when an entry in responses is an Exception, otherwise returns words."""
+
+    def __init__(self, responses: list[list[WordResult] | Exception]) -> None:
+        self._responses = list(responses)
+        self.calls: int = 0
+
+    async def transcribe(self, audio_slice: AudioSlice) -> list[WordResult]:
+        self.calls += 1
+        item = self._responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+class TestAuditFixesF02F03F09:
+    """Regression tests for F-02 (discontinuity), F-03 (exception safety), and F-09 (tail pad)."""
+
+    @pytest.mark.asyncio
+    async def test_f03_inference_exception_preserves_unprocessed_slices_and_emitted_segments(
+        self,
+    ) -> None:
+        cfg = _config(sample_rate=1000, window_s=2.0, stride_s=1.5)
+        asr = FlakyRecognizer(
+            [
+                [WordResult(word="mot", start_ms=100, end_ms=400)],
+                RuntimeError("transient GPU error on window 2"),
+                [WordResult(word="hai", start_ms=200, end_ms=500)],
+            ]
+        )
+        diar = ScriptedDiarizer(
+            [
+                SpeakerResult(speaker_id="spk-1"),
+                SpeakerResult(speaker_id="spk-1"),
+                SpeakerResult(speaker_id="spk-1"),
+            ]
+        )
+        pipeline = StreamingPipeline(
+            meeting_id="mtg-f03", recognizer=asr, diarizer=diar, config=cfg
+        )
+
+        # Feed 3500 samples -> 2 windows ([0..2000] and [1500..3500]). Window 2 fails.
+        with pytest.raises(RuntimeError, match="transient GPU error"):
+            await pipeline.process_samples(np.zeros(3500, dtype=np.float32))
+
+        # Window 1 was committed (read_pointer == 1500), Window 2 (2000 samples) is still in buffer!
+        assert pipeline.ring_buffer.read_pointer == 1500
+        assert pipeline.ring_buffer.available_samples == 2000
+
+        # Retry without feeding new samples: recovers window 1's segment + processes window 2
+        recovered = await pipeline.process_samples(np.empty(0, dtype=np.float32))
+        assert len(recovered) == 2
+        assert recovered[0].text == "mot"
+        assert recovered[1].text == "mot hai"
+        assert recovered[1].end_ms == 2000
+
+    @pytest.mark.asyncio
+    async def test_f02_overflow_discontinuity_finalizes_previous_active_segment(self) -> None:
+        cfg = PipelineConfig(
+            sample_rate=1000,
+            window_duration_s=2.0,
+            stride_s=1.5,
+            stability_threshold=3,
+            ring_buffer_duration_s=3.0,  # capacity = 3000 samples
+        )
+        asr = ScriptedRecognizer(
+            [
+                [WordResult(word="truoc", start_ms=100, end_ms=400)],
+                [WordResult(word="sau", start_ms=100, end_ms=400)],
+            ]
+        )
+        diar = ScriptedDiarizer(
+            [SpeakerResult(speaker_id="spk-1"), SpeakerResult(speaker_id="spk-1")]
+        )
+        pipeline = StreamingPipeline(
+            meeting_id="mtg-f02", recognizer=asr, diarizer=diar, config=cfg
+        )
+
+        # Window 1 [0..2000ms] opens segment 1
+        segs_1 = await pipeline.process_samples(np.zeros(2000, dtype=np.float32))
+        assert len(segs_1) == 1
+        assert segs_1[0].is_final is False
+
+        # Feed 4000 samples into 3000-capacity buffer -> overflow drops unread samples!
+        # read_pointer jumps to 2000 + 4000 - 3000 = 3000 (discontinuity from expected 1500)
+        segs_2 = await pipeline.process_samples(np.zeros(4000, dtype=np.float32))
+        # First emitted event finalizes "truoc" (seq 1), followed by new segment "sau" (seq 2) at 3100ms
+        assert segs_2[0].sequence == 1
+        assert segs_2[0].is_final is True
+        assert segs_2[0].text == "truoc"
+        assert segs_2[1].sequence == 2
+        assert segs_2[1].start_ms == 3100
+        assert segs_2[1].text == "sau"
+
+    @pytest.mark.asyncio
+    async def test_f09_tail_drain_filters_hallucinated_words_in_zero_pad_region(self) -> None:
+        cfg = _config(sample_rate=1000, window_s=2.0, stride_s=1.5)
+        # Feed 2500 samples: Window 1 covers [0..2000], tail covers [1500..2500] (1000ms real + 1000ms pad)
+        asr = ScriptedRecognizer(
+            [
+                [WordResult(word="mot", start_ms=100, end_ms=400)],
+                [
+                    WordResult(word="hai", start_ms=600, end_ms=900),     # global [2100..2400] (valid)
+                    WordResult(word="ghost", start_ms=1200, end_ms=1500),  # global [2700..3000] (in zero-pad!)
+                ],
+            ]
+        )
+        diar = ScriptedDiarizer(
+            [SpeakerResult(speaker_id="spk-1"), SpeakerResult(speaker_id="spk-1")]
+        )
+        pipeline = StreamingPipeline(
+            meeting_id="mtg-f09", recognizer=asr, diarizer=diar, config=cfg
+        )
+
+        await pipeline.process_samples(np.zeros(2500, dtype=np.float32))
+        closed = await pipeline.close_meeting(zero_pad_tail=True)
+
+        assert closed[-1].is_final is True
+        assert closed[-1].text == "mot hai"
+        assert closed[-1].end_ms == 2400
+

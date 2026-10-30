@@ -67,6 +67,7 @@ class StreamingPipeline:
             meeting_id=self._meeting_id,
             config=self._config,
         )
+        self._pending_segments: list[TranscriptSegment] = []
 
     @property
     def meeting_id(self) -> str:
@@ -88,18 +89,52 @@ class StreamingPipeline:
     def fsm(self) -> ReconciliationFSM:
         return self._fsm
 
+    def drain_pending_segments(self) -> list[TranscriptSegment]:
+        """Return and clear any buffered segments from previously committed windows."""
+        emitted = list(self._pending_segments)
+        self._pending_segments.clear()
+        return emitted
+
     async def process_samples(self, samples: np.ndarray) -> list[TranscriptSegment]:
-        """Write float32 samples into the ring buffer and process all ready windows."""
-        if len(samples) == 0:
+        """Write float32 samples into the ring buffer and process all ready windows.
+
+        Each window is peeked first and only committed (advancing the ring buffer
+        read pointer) after ASR and diarization both succeed (F-03). If an
+        inference exception occurs mid-batch, unprocessed windows remain in the
+        ring buffer and segments from earlier windows stay in `_pending_segments`
+        until drained or returned on the next call.
+        """
+        if len(samples) > 0:
+            self._ring_buffer.write(samples)
+
+        if (
+            len(samples) == 0
+            and not self._pending_segments
+            and self._ring_buffer.available_samples < self._config.window_samples
+        ):
             return []
 
-        self._ring_buffer.write(samples)
-        slices = self._slicer.next_slices()
+        while (peeked := self._slicer.peek_next_slice()) is not None:
+            audio_slice, had_discontinuity = peeked
+            words_rel, speaker = await asyncio.gather(
+                self._recognizer.transcribe(audio_slice),
+                self._diarizer.diarize(audio_slice),
+            )
+            self._slicer.commit_slice()
 
-        emitted: list[TranscriptSegment] = []
-        for audio_slice in slices:
-            emitted.extend(await self._process_slice(audio_slice))
-        return emitted
+            if had_discontinuity:
+                flushed = self._fsm.flush_on_meeting_closure()
+                if flushed is not None:
+                    self._pending_segments.append(to_transcript_segment(flushed))
+
+            words_abs = self._project_timestamps(
+                words_rel, audio_slice.start_ms, audio_slice.end_ms
+            )
+            snapshots = self._fsm.process_all(words=words_abs, speaker=speaker)
+            for snap in snapshots:
+                self._pending_segments.append(to_transcript_segment(snap))
+
+        return self.drain_pending_segments()
 
     async def process_pcm_bytes(
         self,
@@ -114,10 +149,15 @@ class StreamingPipeline:
 
     async def close_meeting(self, zero_pad_tail: bool = True) -> list[TranscriptSegment]:
         """Execute meeting closure cycle: drain tail audio and finalize active segment."""
-        emitted: list[TranscriptSegment] = []
+        emitted: list[TranscriptSegment] = self.drain_pending_segments()
 
+        had_discontinuity = self._slicer.consume_discontinuity()
         tail_slice = self._slicer.drain_tail(zero_pad=zero_pad_tail)
         if tail_slice is not None:
+            if had_discontinuity:
+                flushed_before_tail = self._fsm.flush_on_meeting_closure()
+                if flushed_before_tail is not None:
+                    emitted.append(to_transcript_segment(flushed_before_tail))
             emitted.extend(await self._process_slice(tail_slice))
 
         flushed = self._fsm.flush_on_meeting_closure()
@@ -145,7 +185,9 @@ class StreamingPipeline:
             self._recognizer.transcribe(audio_slice),
             self._diarizer.diarize(audio_slice),
         )
-        words_abs = self._project_timestamps(words_rel, audio_slice.start_ms)
+        words_abs = self._project_timestamps(
+            words_rel, audio_slice.start_ms, audio_slice.end_ms
+        )
         snapshots = self._fsm.process_all(words=words_abs, speaker=speaker)
         return [to_transcript_segment(snap) for snap in snapshots]
 
@@ -153,19 +195,31 @@ class StreamingPipeline:
     def _project_timestamps(
         words: list[WordResult],
         slice_start_ms: int,
+        slice_end_ms: int | None = None,
     ) -> list[WordResult]:
-        """Project slice-relative word intervals onto the global meeting timeline."""
-        if slice_start_ms == 0:
-            return list(words)
-        return [
-            WordResult(
-                word=w.word,
-                start_ms=slice_start_ms + w.start_ms,
-                end_ms=slice_start_ms + w.end_ms,
-                confidence=w.confidence,
+        """Project slice-relative word intervals onto the global meeting timeline.
+
+        When `slice_end_ms` is provided (e.g., on a zero-padded tail slice whose
+        `end_ms` reflects real audio duration), any word starting at or after
+        `slice_end_ms` is dropped and word end times are clamped to `slice_end_ms`.
+        """
+        projected: list[WordResult] = []
+        for w in words:
+            abs_start = slice_start_ms + w.start_ms
+            abs_end = slice_start_ms + w.end_ms
+            if slice_end_ms is not None:
+                if abs_start >= slice_end_ms:
+                    continue
+                abs_end = min(abs_end, slice_end_ms)
+            projected.append(
+                WordResult(
+                    word=w.word,
+                    start_ms=abs_start,
+                    end_ms=abs_end,
+                    confidence=w.confidence,
+                )
             )
-            for w in words
-        ]
+        return projected
 
     @staticmethod
     def decode_pcm_bytes(chunk: bytes, pcm_format: PcmFormat = "int16") -> np.ndarray:
