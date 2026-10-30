@@ -159,6 +159,44 @@ class TestRingBufferWraparoundAndOverrun:
         result = buf.read(50)
         np.testing.assert_array_equal(result, np.arange(100, 150, dtype=np.float32))
 
+    @pytest.mark.parametrize("pre_write,pre_read,chunk_len", [
+        (30, 10, 50),   # unaligned pointers, n == capacity
+        (30, 30, 50),   # empty but unaligned, n == capacity
+        (45, 20, 50),   # wrap-around pre-state, n == capacity
+        (30, 10, 75),   # unaligned, n > capacity
+        (30, 30, 123),  # empty but unaligned, n > capacity
+        (80, 40, 200),  # pre-state already overflowed once, multi-capacity write
+    ])
+    def test_unaligned_large_write_preserves_chronological_order(
+        self, pre_write: int, pre_read: int, chunk_len: int
+    ) -> None:
+        """F-01: a write >= capacity must keep the newest samples in time order."""
+        capacity = 50
+        buf = RingBuffer(capacity=capacity, sample_rate=16000)
+        buf.write(np.arange(pre_write, dtype=np.float32))
+        if pre_read > 0:
+            buf.read(pre_read)
+
+        large_chunk = np.arange(1000, 1000 + chunk_len, dtype=np.float32)
+        buf.write(large_chunk)
+
+        assert buf.available_samples == capacity
+        expected = large_chunk[-capacity:]
+        np.testing.assert_array_equal(buf.peek(capacity), expected)
+        np.testing.assert_array_equal(buf.drain(zero_pad=False), expected)
+
+    def test_small_write_after_unaligned_large_write_stays_ordered(self) -> None:
+        """F-01: the circular layout stays valid for subsequent small writes."""
+        buf = RingBuffer(capacity=50, sample_rate=16000)
+        buf.write(np.arange(17, dtype=np.float32))
+        buf.write(np.arange(100, 160, dtype=np.float32))  # 60 > capacity
+        buf.read(20)
+        buf.write(np.arange(500, 510, dtype=np.float32))
+        expected = np.concatenate(
+            [np.arange(130, 160, dtype=np.float32), np.arange(500, 510, dtype=np.float32)]
+        )
+        np.testing.assert_array_equal(buf.read(40), expected)
+
 
 class TestRingBufferZeroPaddedDrain:
     """Tests for zero-padded tail drain upon meeting closure."""

@@ -119,8 +119,15 @@ class RingBuffer:
                 self._read_pointer += dropped
 
             if n >= self._capacity:
-                # Incoming chunk exceeds whole buffer: keep the newest capacity samples
-                self._buf[:] = samples[-self._capacity :]
+                # Incoming chunk covers the whole buffer: keep the newest capacity
+                # samples, laid out so that the (new) read position maps to the
+                # oldest kept sample. Writing from index 0 would rotate the data
+                # whenever the pointers are not capacity-aligned (audit F-01).
+                kept = samples[-self._capacity :]
+                start_pos = (self._write_pointer + n - self._capacity) % self._capacity
+                first = self._capacity - start_pos
+                self._buf[start_pos:] = kept[:first]
+                self._buf[:start_pos] = kept[first:]
             else:
                 head = self._write_pointer % self._capacity
                 tail = head + n
