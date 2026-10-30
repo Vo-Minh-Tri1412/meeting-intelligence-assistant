@@ -16,6 +16,7 @@ from meeting_intelligence.ml.data import (
     validate_splits,
     write_samples,
 )
+from meeting_intelligence.ml.source_policy import approved_training_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,7 +75,7 @@ def main() -> None:
     registry = tomllib.loads((ROOT / "configs/datasets.toml").read_text(encoding="utf-8"))["datasets"]
     if args.reviewed is None:
         for name, entry in registry.items():
-            if not entry["training_allowed"]:
+            if name not in {"massive_vi", "phoatis", "phoatis_disfluency"} or not entry["training_allowed"]:
                 continue
             receipt_path = ROOT / entry["target"] / "receipt.json"
             receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
@@ -98,7 +99,7 @@ def main() -> None:
             print(f"CANDIDATES {name}: {len(rows)}; no router labels inferred")
         return
     rows = read_samples(args.reviewed)
-    summary = validate_splits(rows, {name for name, entry in registry.items() if entry["training_allowed"]})
+    summary = validate_splits(rows, approved_training_sources(ROOT, registry))
     out = (ROOT / args.output).resolve()
     if not out.is_relative_to(ROOT / "data/processed/intelligence"):
         raise ValueError("Prepared data must stay under data/processed/intelligence")
@@ -110,6 +111,8 @@ def main() -> None:
     manifest = {
         "schema_version": "1.0", "label_policy": "router-v1", "statistics": summary,
         "registry_sha256": file_sha256(ROOT / "configs/datasets.toml"),
+        "annotation_policy_sha256": file_sha256(ROOT / "configs/annotation.toml")
+        if (ROOT / "configs/annotation.toml").exists() else None,
         "reviewed_sha256": file_sha256(args.reviewed),
         "source_receipts": {name: file_sha256(ROOT / registry[name]["target"] / "receipt.json")
                             for name in sorted({row.source for row in rows})},

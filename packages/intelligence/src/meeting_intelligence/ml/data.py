@@ -22,6 +22,7 @@ class RouterSample(BaseModel):
     context: str = ""
     draft_context: str = ""
     source_labels: dict = Field(default_factory=dict)
+    annotation: dict = Field(default_factory=dict)
     call_llm: Literal[0, 1] | None = None
     needs_deep: Literal[0, 1] | None = None
     reviewed: bool = False
@@ -39,6 +40,8 @@ class RouterSample(BaseModel):
             self.call_llm is None or not self.reviewer.strip() or not self.label_reason.strip()
         ):
             raise ValueError("Reviewed samples require call label, reviewer and reason")
+        if self.reviewed and self.annotation.get("origin", "human") != "human":
+            raise ValueError("AI labels must be reviewed by a human before training")
         return self
 
     @property
