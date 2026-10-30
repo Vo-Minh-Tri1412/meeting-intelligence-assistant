@@ -13,6 +13,7 @@ members = [
     "meeting-contracts",
     "meeting-intelligence",
     "meeting-intelligence-assistant",
+    "meeting-labeler",
     "meeting-workspace",
 ]
 
@@ -1308,6 +1309,7 @@ dependencies = [
     { name = "meeting-audio" },
     { name = "meeting-contracts" },
     { name = "meeting-intelligence" },
+    { name = "meeting-labeler" },
     { name = "meeting-workspace" },
 ]
 
@@ -1330,6 +1332,7 @@ requires-dist = [
     { name = "meeting-audio", editable = "packages/audio" },
     { name = "meeting-contracts", editable = "packages/contracts" },
     { name = "meeting-intelligence", editable = "packages/intelligence" },
+    { name = "meeting-labeler", editable = "apps/labeler" },
     { name = "meeting-workspace", editable = "packages/workspace" },
 ]
 
@@ -1344,6 +1347,25 @@ dev = [
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "ruff", specifier = ">=0.9,<1" },
+]
+
+[[package]]
+name = "meeting-labeler"
+version = "0.1.0"
+source = { editable = "apps/labeler" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "meeting-intelligence" },
+    { name = "pyyaml" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115,<0.130" },
+    { name = "meeting-intelligence", editable = "packages/intelligence" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "uvicorn", specifier = ">=0.30,<1" },
 ]
 
 [[package]]
