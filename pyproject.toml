@@ -30,7 +30,11 @@ explicit = true
 dev = ["pytest>=8,<10", "httpx>=0.27,<1", "anyio>=4.9,<4.12", "ruff>=0.9,<1"]
 # PyDrive2 caps pyOpenSSL; pin its compatible release instead of resolving the
 # older 22.x release against an incompatible modern cryptography build.
-data = ["dvc[gdrive]>=3.60,<4", "pyopenssl>=24.2.1,<24.3"]
+data = [
+    "dvc[gdrive]>=3.60,<4",
+    "pyarrow>=18,<25",
+    "pyopenssl>=24.2.1,<24.3",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests"]

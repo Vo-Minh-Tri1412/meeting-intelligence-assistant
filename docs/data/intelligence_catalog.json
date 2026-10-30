@@ -75,13 +75,20 @@
         "training_allowed": false,
         "expected_cases": 86
       },
-      "status": "quarantined",
+      "status": "local_research",
       "receipt_sha256": "4cfea568dba4bb2d79cd8df94ffcf66f424b208b376efd7c56473e38e5fb112c",
       "files": 345,
       "statistics": {
         "cases": 86
       },
-      "dvc_pointer": "data/raw/intelligence/synthetic_meeting_to_task.dvc"
+      "dvc_pointer": "data/raw/intelligence/synthetic_meeting_to_task.dvc",
+      "local_research": {
+        "enabled": true,
+        "annotation_allowed": true,
+        "training_export_allowed": true,
+        "push_allowed": false,
+        "authorization": "Owner request in this chat, 2026-10-30: local use, no redistribution"
+      }
     },
     "viwoz": {
       "source": {
@@ -93,6 +100,45 @@
         "reason": "Paper verified; no authoritative downloadable dataset artifact verified."
       },
       "status": "unavailable"
+    },
+    "qmsum": {
+      "source": {
+        "kind": "github_zip",
+        "repo": "Yale-LILY/QMSum",
+        "revision": "83d7768c1f2b4dfeb091385d3dc7e239b8e5bb7e",
+        "prefix": "data/ALL/jsonl/",
+        "target": "data/raw/intelligence/qmsum",
+        "homepage": "https://github.com/Yale-LILY/QMSum",
+        "license": "MIT; retain source corpus attribution",
+        "push_allowed": false,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "394d9044942b6558e77ece95c5ef791d65f785d7563ec47468e8289e16bff6ec",
+      "files": 5,
+      "statistics": {
+        "archive_sha256": "d0e8a6530b5860eaa884734a1ea48eb5f28b734fa8f8dd0ab3b29c6fa977e5c4"
+      },
+      "dvc_pointer": "data/raw/intelligence/qmsum.dvc"
+    },
+    "seadialogues": {
+      "source": {
+        "kind": "huggingface",
+        "repo": "SEACrowd/SEADialogues",
+        "revision": "b31c2e8adaf85dbab2fd147faf9dc9bf7aef500a",
+        "target": "data/raw/intelligence/seadialogues",
+        "homepage": "https://huggingface.co/datasets/SEACrowd/SEADialogues",
+        "license": "CC-BY-SA-4.0; synthetic dialogue variants",
+        "push_allowed": false,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "c25b62f3f59b3ce2ab4459bd8714bde4b0c13359ccbc3060adc8dfe73905945f",
+      "files": 2,
+      "statistics": {
+        "files": 2
+      },
+      "dvc_pointer": "data/raw/intelligence/seadialogues.dvc"
     }
   }
 }

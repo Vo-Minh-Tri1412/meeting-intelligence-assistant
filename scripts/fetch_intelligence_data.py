@@ -15,6 +15,8 @@ from pathlib import Path, PurePosixPath
 import httpx
 import yaml
 
+from meeting_intelligence.ml.source_policy import local_policy
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -95,9 +97,9 @@ def fetch(client: httpx.Client, entry: dict, target: Path) -> dict:
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(get_one, paths))
         cases = len(list((target / "data").glob("*/transcript.txt")))
-        if cases != entry["expected_cases"]:
+        if "expected_cases" in entry and cases != entry["expected_cases"]:
             raise ValueError("Unexpected synthetic meeting case count")
-        return {"cases": cases}
+        return {"cases": cases} if "expected_cases" in entry else {"files": len(paths)}
     raise ValueError(f"Unsupported source kind: {kind}")
 
 
@@ -126,6 +128,7 @@ def register(target: Path, entry: dict) -> Path:
 
 def write_catalog(registry: dict) -> None:
     catalog = {"schema_version": "1.0", "datasets": {}}
+    local_uses = local_policy(ROOT).get("local_research", {})
     for name, entry in registry.items():
         item = {"source": entry, "status": "unavailable"}
         if "target" in entry:
@@ -138,6 +141,9 @@ def write_catalog(registry: dict) -> None:
                     "files": len(receipt["sha256"]), "statistics": receipt["statistics"],
                     "dvc_pointer": target.with_suffix(".dvc").relative_to(ROOT).as_posix(),
                 })
+                if local_uses.get(name, {}).get("enabled"):
+                    item["local_research"] = local_uses[name]
+                    item["status"] = "local_research"
         catalog["datasets"][name] = item
     (ROOT / "docs/data/intelligence_catalog.json").write_text(
         json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
