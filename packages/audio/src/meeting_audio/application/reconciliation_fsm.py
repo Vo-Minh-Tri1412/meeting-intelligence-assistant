@@ -19,6 +19,11 @@ from meeting_audio.domain.speaker_result import SpeakerResult
 from meeting_audio.domain.word_result import WordResult
 
 
+def _chronological(word: WordResult) -> tuple[int, int]:
+    """Sort key placing words on the meeting timeline."""
+    return (word.start_ms, word.end_ms)
+
+
 @dataclass
 class SegmentSnapshot:
     """Immutable snapshot of the current segment state emitted to consumers."""
@@ -48,11 +53,12 @@ class _ActiveSegment:
 
     @property
     def start_ms(self) -> int:
-        return self.words[0].start_ms if self.words else 0
+        return min(w.start_ms for w in self.words) if self.words else 0
 
     @property
     def end_ms(self) -> int:
-        return self.words[-1].end_ms if self.words else 0
+        # Max, not last: a long word can enclose later-starting short words.
+        return max(w.end_ms for w in self.words) if self.words else 0
 
     @property
     def text(self) -> str:
@@ -160,17 +166,15 @@ class ReconciliationFSM:
         """Merge two word lists, deduplicating temporally overlapping tokens.
 
         Words from `incoming` that overlap in time AND match the text of an
-        existing word are considered duplicates and are dropped. Non-overlapping
-        incoming words are appended.
+        existing word are considered duplicates and are dropped. The result is
+        always ordered chronologically by ``(start_ms, end_ms)`` so segment
+        bounds and serialized text stay correct even when adapters emit words
+        out of order (audit F-05). A word repeated at a non-overlapping time is
+        kept: it is speech, not a sliding-window duplicate.
         """
-        if not existing:
-            return list(incoming)
-        if not incoming:
-            return list(existing)
-
-        merged = list(existing)
-        for word in incoming:
-            if not ReconciliationFSM._is_duplicate(word, existing):
+        merged: list[WordResult] = []
+        for word in sorted([*existing, *incoming], key=_chronological):
+            if not ReconciliationFSM._is_duplicate(word, merged):
                 merged.append(word)
         return merged
 
@@ -198,6 +202,7 @@ class ReconciliationFSM:
         remains, no segment is started and None is returned.
         """
         words = [w for w in words if not self._is_duplicate(w, self._committed_words)]
+        words = self.merge_tokens([], words)
         if not words:
             return None
 

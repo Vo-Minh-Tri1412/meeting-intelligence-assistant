@@ -305,6 +305,42 @@ class TestMergeTokens:
         assert len(merged) == 1
         assert merged[0].word == "hello"
 
+    def test_merge_out_of_order_tokens_sorts_chronologically(self) -> None:
+        """F-05: an incoming word earlier than existing ones is placed in time order."""
+        existing = _words(("first", 0, 200), ("third", 600, 800))
+        incoming = _words(("second", 250, 500))
+        merged = ReconciliationFSM.merge_tokens(existing, incoming)
+        assert [w.word for w in merged] == ["first", "second", "third"]
+        assert [w.start_ms for w in merged] == [0, 250, 600]
+
+    def test_merge_retains_identical_word_at_non_overlapping_timestamp(self) -> None:
+        """F-05: a genuinely repeated word (different time) is not a duplicate."""
+        existing = _words(("ok", 100, 200), ("nhé", 200, 350))
+        incoming = _words(("nhé", 200, 350), ("ok", 400, 550))
+        merged = ReconciliationFSM.merge_tokens(existing, incoming)
+        assert [w.word for w in merged] == ["ok", "nhé", "ok"]
+
+    def test_segment_bounds_handle_unsorted_and_nested_word_intervals(self) -> None:
+        """F-05: segment bounds are min start / max end regardless of input order."""
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID)
+        words = _words(("sau", 500, 700), ("dài", 100, 900), ("ngắn", 200, 400))
+        snap = fsm.process(words=words, speaker=_speaker("speaker-A"))
+        assert snap is not None
+        assert snap.start_ms == 100
+        assert snap.end_ms == 900
+        assert snap.text == "dài ngắn sau"
+
+    def test_interim_update_with_earlier_word_keeps_valid_bounds(self) -> None:
+        """F-05: a late-arriving earlier word must not break start/end of the segment."""
+        fsm = ReconciliationFSM(meeting_id=MEETING_ID)
+        speaker = _speaker("speaker-A")
+        fsm.process(words=_words(("b", 300, 500)), speaker=speaker)
+        snap = fsm.process(words=_words(("a", 100, 250)), speaker=speaker)
+        assert snap is not None
+        assert snap.text == "a b"
+        assert snap.start_ms == 100
+        assert snap.end_ms == 500
+
 
 # ---------------------------------------------------------------------------
 # Tests: Sequence monotonicity
