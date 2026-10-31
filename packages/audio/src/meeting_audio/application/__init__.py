@@ -1,5 +1,13 @@
-"""Application services for the audio streaming pipeline and VAD-to-ASR handoff."""
+"""Application services for the audio streaming pipeline, VAD-to-ASR handoff, and benchmarking."""
 
+from meeting_audio.application.benchmark import (
+    CandidateBenchmarkMetrics,
+    compute_der,
+    compute_pareto_objective,
+    compute_rtf,
+    compute_wer,
+    select_pareto_optimal_model,
+)
 from meeting_audio.application.reconciliation_fsm import (
     ReconciliationFSM,
     SegmentSnapshot,
@@ -20,6 +28,7 @@ from meeting_audio.application.vad_handoff_bridge import (
 
 __all__ = [
     "BufferUnderrunError",
+    "CandidateBenchmarkMetrics",
     "FinalizedSpeechInterval",
     "ReconciliationFSM",
     "RingBuffer",
@@ -29,6 +38,11 @@ __all__ = [
     "SlidingWindowSlicer",
     "StreamingPipeline",
     "VADIngestPort",
+    "compute_der",
+    "compute_pareto_objective",
+    "compute_rtf",
+    "compute_wer",
+    "select_pareto_optimal_model",
     "speech_segment_to_audio_slice",
     "to_transcript_segment",
 ]
