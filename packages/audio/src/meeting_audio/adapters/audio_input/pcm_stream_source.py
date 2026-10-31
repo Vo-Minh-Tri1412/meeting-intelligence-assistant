@@ -43,7 +43,13 @@ class PcmStreamAudioSource(AudioSourcePort):
         if pcm_format not in ("int16", "float32"):
             raise ValueError(f"Unsupported pcm_format: {pcm_format!r}")
 
-        self._samples = _normalize_to_float32(samples)
+        arr = np.asarray(samples)
+        self._raw_int16: np.ndarray | None = (
+            np.ascontiguousarray(arr, dtype=np.int16).copy()
+            if arr.ndim == 1 and arr.dtype == np.dtype(np.int16)
+            else None
+        )
+        self._samples = _normalize_to_float32(arr)
         self._chunk_size = int(chunk_size_samples)
         self._pcm_format: PcmOutputFormat = pcm_format
         self._cursor = 0
@@ -60,11 +66,22 @@ class PcmStreamAudioSource(AudioSourcePort):
 
     async def stream_chunks(self) -> AsyncIterator[bytes]:
         """Yield raw PCM byte chunks in the configured pcm_format."""
-        while (chunk := self.read_chunk()) is not None:
+        while not self._closed and self._cursor < self._samples.size:
+            end = min(self._cursor + self._chunk_size, self._samples.size)
             if self._pcm_format == "float32":
+                chunk = self._samples[self._cursor : end]
+                self._cursor = end
                 yield chunk.tobytes()
+            elif self._raw_int16 is not None:
+                chunk_i16 = self._raw_int16[self._cursor : end]
+                self._cursor = end
+                yield chunk_i16.tobytes()
             else:
-                scaled = np.clip(np.round(chunk * 32767.0), -32768.0, 32767.0).astype(np.int16)
+                chunk = self._samples[self._cursor : end]
+                self._cursor = end
+                scaled = np.clip(
+                    np.round(chunk * 32768.0), -32768.0, 32767.0
+                ).astype(np.int16)
                 yield scaled.tobytes()
 
     def close(self) -> None:

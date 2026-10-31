@@ -100,6 +100,9 @@ class RingBuffer:
 
         Returns the number of dropped samples (0 if no overrun).
         """
+        samples = np.asarray(samples)
+        if samples.ndim != 1:
+            raise ValueError(f"samples must be a 1-D array, got {samples.ndim}-D")
         if len(samples) == 0:
             return 0
 
@@ -187,8 +190,6 @@ class RingBuffer:
         """
         if num_samples < 0 or offset < 0:
             raise ValueError("num_samples and offset must be non-negative")
-        if num_samples == 0:
-            return np.empty(0, dtype=np.float32)
 
         with self._lock:
             avail = self._write_pointer - self._read_pointer
@@ -197,6 +198,8 @@ class RingBuffer:
                     f"Requested offset {offset} + {num_samples} samples ({offset + num_samples}) "
                     f"exceeds available {avail}"
                 )
+            if num_samples == 0:
+                return np.empty(0, dtype=np.float32)
 
             start_pos = (self._read_pointer + offset) % self._capacity
             end_pos = start_pos + num_samples

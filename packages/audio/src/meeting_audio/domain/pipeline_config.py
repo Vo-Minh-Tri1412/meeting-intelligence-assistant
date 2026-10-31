@@ -37,7 +37,7 @@ class PipelineConfig:
 
     @property
     def overlap_samples(self) -> int:
-        return int(self.overlap_s * self.sample_rate)
+        return self.window_samples - self.stride_samples
 
     @property
     def ring_buffer_samples(self) -> int:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Generic, Protocol, TypeVar
 
 import numpy as np
@@ -41,6 +42,9 @@ def speech_segment_to_audio_slice(
         )
     start_ms = round(segment.crop_start_time_s * 1000.0)
     end_ms = round(segment.crop_end_time_s * 1000.0)
+    if segment.waveform.size > 0 and end_ms <= start_ms:
+        start_ms = int(math.floor(segment.crop_start_time_s * 1000.0))
+        end_ms = max(start_ms + 1, int(math.ceil(segment.crop_end_time_s * 1000.0)))
     return AudioSlice(
         samples=segment.waveform.copy(),
         sample_rate=segment.sample_rate,
@@ -63,13 +67,14 @@ class RingBufferVADCoordinator(Generic[TSpan]):
         Automatically invokes vad_ingest.resync(first_sample_index) if RingBuffer
         overwrote unread samples since the previous pump.
         """
+        if max_samples is not None and max_samples <= 0:
+            raise ValueError("max_samples must be strictly positive")
+
         avail = self._ring_buffer.available_samples
         if avail <= 0:
             return []
 
         n_read = avail if max_samples is None else min(avail, max_samples)
-        if n_read <= 0:
-            return []
 
         first_sample_index = self._ring_buffer.read_pointer
         if first_sample_index != self._expected_sample_index:

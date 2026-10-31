@@ -28,6 +28,11 @@ class SlidingWindowSlicer:
     ) -> None:
         self._ring_buffer = ring_buffer
         self._config = config or PipelineConfig(sample_rate=ring_buffer.sample_rate)
+        if self._config.sample_rate != self._ring_buffer.sample_rate:
+            raise ValueError(
+                f"config.sample_rate ({self._config.sample_rate}) must match "
+                f"ring_buffer.sample_rate ({self._ring_buffer.sample_rate})"
+            )
 
         self._window_samples = self._config.window_samples
         self._stride_samples = self._config.stride_samples
