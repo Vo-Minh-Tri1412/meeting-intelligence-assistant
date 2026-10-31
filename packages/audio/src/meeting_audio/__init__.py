@@ -1,20 +1,34 @@
-"""meeting-audio package: Layer 1 real-time audio streaming and reconciliation."""
+"""meeting-audio package: Layer 1 real-time audio streaming, reconciliation, and VAD handoff."""
 
 from meeting_audio.application import (
     BufferUnderrunError,
+    FinalizedSpeechInterval,
     ReconciliationFSM,
     RingBuffer,
+    RingBufferVADCoordinator,
+    SegmentAudioHandoff,
     SegmentSnapshot,
     SlidingWindowSlicer,
     StreamingPipeline,
+    VADIngestPort,
+    speech_segment_to_audio_slice,
     to_transcript_segment,
 )
 from meeting_audio.domain import (
+     DEFAULT_POST_ROLL_S,
+    DEFAULT_PRE_ROLL_S,
+    SUPPORTED_SAMPLE_RATES,
+    AudioBufferError,
+    AudioDataUnavailableError,
     AudioSlice,
+    AudioWindowNotReadyError,
     PipelineConfig,
     SegmentState,
     SpeakerResult,
+    SpeechSegmentAudio,
+    WaveformBuffer,
     WordResult,
+    make_speech_segment_audio,
 )
 from meeting_audio.ports import (
     AudioSourcePort,
@@ -23,19 +37,33 @@ from meeting_audio.ports import (
 )
 
 __all__ = [
+    "AudioBufferError",
+    "AudioDataUnavailableError",
     "AudioSlice",
     "AudioSourcePort",
+    "AudioWindowNotReadyError",
     "BufferUnderrunError",
+    "DEFAULT_POST_ROLL_S",
+    "DEFAULT_PRE_ROLL_S",
+    "FinalizedSpeechInterval",
     "PipelineConfig",
     "ReconciliationFSM",
     "RingBuffer",
+    "RingBufferVADCoordinator",
+    "SUPPORTED_SAMPLE_RATES",
+    "SegmentAudioHandoff",
     "SegmentSnapshot",
     "SegmentState",
     "SlidingWindowSlicer",
     "SpeakerDiarizerPort",
     "SpeakerResult",
     "SpeechRecognizerPort",
+    "SpeechSegmentAudio",
     "StreamingPipeline",
+    "VADIngestPort",
+    "WaveformBuffer",
     "WordResult",
+    "make_speech_segment_audio",
+    "speech_segment_to_audio_slice",
     "to_transcript_segment",
 ]
