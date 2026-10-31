@@ -1,5 +1,9 @@
 """meeting-audio package: Layer 1 real-time audio streaming, reconciliation, and VAD handoff."""
 
+from meeting_audio.adapters import (
+    PcmStreamAudioSource,
+    WavFileAudioSource,
+)
 from meeting_audio.application import (
     BufferUnderrunError,
     FinalizedSpeechInterval,
@@ -15,7 +19,7 @@ from meeting_audio.application import (
     to_transcript_segment,
 )
 from meeting_audio.domain import (
-     DEFAULT_POST_ROLL_S,
+    DEFAULT_POST_ROLL_S,
     DEFAULT_PRE_ROLL_S,
     SUPPORTED_SAMPLE_RATES,
     AudioBufferError,
@@ -46,6 +50,7 @@ __all__ = [
     "DEFAULT_POST_ROLL_S",
     "DEFAULT_PRE_ROLL_S",
     "FinalizedSpeechInterval",
+    "PcmStreamAudioSource",
     "PipelineConfig",
     "ReconciliationFSM",
     "RingBuffer",
@@ -61,6 +66,7 @@ __all__ = [
     "SpeechSegmentAudio",
     "StreamingPipeline",
     "VADIngestPort",
+    "WavFileAudioSource",
     "WaveformBuffer",
     "WordResult",
     "make_speech_segment_audio",
