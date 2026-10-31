@@ -145,7 +145,10 @@ class ReconciliationFSM:
             return [finalized] if started is None else [finalized, started]
 
         # --- Same speaker: update active segment (INTERIM) ---
-        self._active.words = self.merge_tokens(self._active.words, words)
+        uncommitted_words = [
+            w for w in words if not self._is_duplicate(w, self._committed_words)
+        ]
+        self._active.words = self.merge_tokens(self._active.words, uncommitted_words)
         self._active.revision += 1
         if self._active.state == SegmentState.TENTATIVE:
             self._active.state = SegmentState.INTERIM
@@ -172,17 +175,21 @@ class ReconciliationFSM:
         out of order (audit F-05). A word repeated at a non-overlapping time is
         kept: it is speech, not a sliding-window duplicate.
         """
-        merged: list[WordResult] = []
-        for word in sorted([*existing, *incoming], key=_chronological):
+        merged: list[WordResult] = sorted(existing, key=_chronological)
+        for word in sorted(incoming, key=_chronological):
             if not ReconciliationFSM._is_duplicate(word, merged):
                 merged.append(word)
-        return merged
+        return sorted(merged, key=_chronological)
 
     @staticmethod
     def _is_duplicate(word: WordResult, existing: list[WordResult]) -> bool:
         """A word duplicates an existing one if the text matches and the spans overlap."""
         return any(
-            word.word == ex.word and word.start_ms < ex.end_ms and word.end_ms > ex.start_ms
+            word.word == ex.word
+            and (
+                (word.start_ms < ex.end_ms and word.end_ms > ex.start_ms)
+                or (word.start_ms == ex.start_ms and word.end_ms == ex.end_ms)
+            )
             for ex in existing
         )
 
