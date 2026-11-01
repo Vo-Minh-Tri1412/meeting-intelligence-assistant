@@ -1,0 +1,351 @@
+{
+  "dataset_audit": {
+    "dev": {
+      "total_count": 22,
+      "speech_reference_count": 21,
+      "empty_reference_count": 1,
+      "empty_reference_sample_ids": [
+        "no_speech_noise_01_008210"
+      ],
+      "total_duration_s": 112.564,
+      "min_duration_s": 1.512,
+      "max_duration_s": 12.996,
+      "mean_duration_s": 5.117,
+      "sample_rate_distribution": {
+        "48000": 15,
+        "16000": 5,
+        "8000": 2
+      },
+      "category_distribution": {
+        "clean_speech": 2,
+        "natural_conversation": 2,
+        "code_switching": 2,
+        "technical_vocabulary": 2,
+        "numbers_and_dates": 3,
+        "repeated_tokens": 3,
+        "long_form_speech": 2,
+        "background_noise_16k": 3,
+        "background_noise_8k": 2,
+        "no_speech_noise": 1
+      }
+    },
+    "test": {
+      "total_count": 62,
+      "speech_reference_count": 60,
+      "empty_reference_count": 2,
+      "empty_reference_sample_ids": [
+        "no_speech_noise_02_010753",
+        "no_speech_noise_03_011841"
+      ],
+      "total_duration_s": 317.532,
+      "min_duration_s": 1.56,
+      "max_duration_s": 14.136,
+      "mean_duration_s": 5.121,
+      "sample_rate_distribution": {
+        "48000": 50,
+        "16000": 9,
+        "8000": 3
+      },
+      "category_distribution": {
+        "clean_speech": 8,
+        "natural_conversation": 8,
+        "code_switching": 8,
+        "technical_vocabulary": 8,
+        "numbers_and_dates": 9,
+        "repeated_tokens": 7,
+        "long_form_speech": 6,
+        "background_noise_8k": 3,
+        "background_noise_16k": 3,
+        "no_speech_noise": 2
+      }
+    },
+    "overall": {
+      "total_clips": 84,
+      "total_speech_clips": 81,
+      "total_empty_clips": 3,
+      "total_duration_s": 430.096,
+      "confirmed_no_speech_samples": [
+        "no_speech_noise_01_008210",
+        "no_speech_noise_03_011841"
+      ],
+      "ambiguous_no_speech_sample": "no_speech_noise_02_010753"
+    }
+  },
+  "evaluation_summary": {
+    "S01": {
+      "evaluated_speech_samples": 60,
+      "evaluated_no_speech_samples": 2,
+      "syllable_wer_pct": 11.66,
+      "word_wer_pct": 12.34,
+      "cer_pct": 7.17,
+      "syllable_breakdown": {
+        "substitutions": 70,
+        "deletions": 23,
+        "insertions": 10,
+        "total_errors": 103,
+        "reference_syllables": 883,
+        "hypothesis_syllables": 870
+      },
+      "word_breakdown": {
+        "substitutions": 70,
+        "deletions": 22,
+        "insertions": 12,
+        "total_errors": 104,
+        "reference_words": 843,
+        "hypothesis_words": 833
+      },
+      "char_breakdown": {
+        "substitutions": 99,
+        "deletions": 85,
+        "insertions": 25,
+        "total_errors": 209,
+        "reference_chars": 2916,
+        "hypothesis_chars": 2856
+      }
+    },
+    "S02": {
+      "evaluated_speech_samples": 60,
+      "evaluated_no_speech_samples": 2,
+      "syllable_wer_pct": 4.42,
+      "word_wer_pct": 4.51,
+      "cer_pct": 2.47,
+      "syllable_breakdown": {
+        "substitutions": 19,
+        "deletions": 16,
+        "insertions": 4,
+        "total_errors": 39,
+        "reference_syllables": 883,
+        "hypothesis_syllables": 871
+      },
+      "word_breakdown": {
+        "substitutions": 19,
+        "deletions": 15,
+        "insertions": 4,
+        "total_errors": 38,
+        "reference_words": 843,
+        "hypothesis_words": 832
+      },
+      "char_breakdown": {
+        "substitutions": 24,
+        "deletions": 35,
+        "insertions": 13,
+        "total_errors": 72,
+        "reference_chars": 2916,
+        "hypothesis_chars": 2894
+      }
+    },
+    "S06B": {
+      "evaluated_speech_samples": 60,
+      "evaluated_no_speech_samples": 2,
+      "syllable_wer_pct": 2.27,
+      "word_wer_pct": 2.25,
+      "cer_pct": 1.23,
+      "syllable_breakdown": {
+        "substitutions": 11,
+        "deletions": 4,
+        "insertions": 5,
+        "total_errors": 20,
+        "reference_syllables": 883,
+        "hypothesis_syllables": 884
+      },
+      "word_breakdown": {
+        "substitutions": 11,
+        "deletions": 3,
+        "insertions": 5,
+        "total_errors": 19,
+        "reference_words": 843,
+        "hypothesis_words": 845
+      },
+      "char_breakdown": {
+        "substitutions": 9,
+        "deletions": 19,
+        "insertions": 8,
+        "total_errors": 36,
+        "reference_chars": 2916,
+        "hypothesis_chars": 2905
+      }
+    }
+  },
+  "per_category_comparison": {
+    "clean_speech": {
+      "S01_syl_wer": 2.54,
+      "S02_syl_wer": 0.85,
+      "S06B_syl_wer": 0.0
+    },
+    "natural_conversation": {
+      "S01_syl_wer": 19.51,
+      "S02_syl_wer": 3.66,
+      "S06B_syl_wer": 1.22
+    },
+    "code_switching": {
+      "S01_syl_wer": 32.43,
+      "S02_syl_wer": 20.27,
+      "S06B_syl_wer": 10.81
+    },
+    "technical_vocabulary": {
+      "S01_syl_wer": 1.75,
+      "S02_syl_wer": 0.88,
+      "S06B_syl_wer": 0.0
+    },
+    "numbers_and_dates": {
+      "S01_syl_wer": 6.25,
+      "S02_syl_wer": 4.46,
+      "S06B_syl_wer": 0.0
+    },
+    "repeated_tokens": {
+      "S01_syl_wer": 14.6,
+      "S02_syl_wer": 4.38,
+      "S06B_syl_wer": 0.73
+    },
+    "long_form_speech": {
+      "S01_syl_wer": 12.21,
+      "S02_syl_wer": 2.33,
+      "S06B_syl_wer": 0.0
+    },
+    "background_noise_8k": {
+      "S01_syl_wer": 8.82,
+      "S02_syl_wer": 0.0,
+      "S06B_syl_wer": 5.88
+    },
+    "background_noise_16k": {
+      "S01_syl_wer": 17.5,
+      "S02_syl_wer": 10.0,
+      "S06B_syl_wer": 20.0
+    },
+    "no_speech_noise": {
+      "S01_syl_wer": 0.0,
+      "S02_syl_wer": 0.0,
+      "S06B_syl_wer": 0.0
+    }
+  },
+  "failure_cases": [
+    {
+      "clip_id": "numbers_and_dates_06_000266",
+      "category": "numbers_and_dates",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_000266.mp3",
+      "duration_s": 5.304,
+      "sample_rate": 48000,
+      "reference": "tôi muốn đăng ký một chuyến bay từ Los Angeles đi New York khởi hành vào ngày mười lăm và quay về vào ngày mười ba",
+      "s01_output": "TÔI MUỐN ĐĂNG KÝ MỘT CHUYẾN BAY TỪ LUẬT ANGELA ĐI NEW YORK KHỞI HÀNH VÀO NGÀY MƯỜI LĂM VÀ QUAY VỀ VÀO NGÀY MƯỜI BA",
+      "s02_output": "TÔI MUỐN ĐĂNG KÝ MỘT CHUYẾN BAY TỪ LOS ANGELES ĐI NEW YORK KHỞI HÀNH VÀO NGÀY MƯỜI LĂM VÀ QUAY VỀ VÀO NGÀY MƯỜI BA",
+      "s06b_output": "tôi muốn đăng ký một chuyến bay từ los angeles đi new york khởi hành vào ngày mười lăm và quay về vào ngày mười ba.",
+      "s01_wer": 7.69,
+      "s02_wer": 0.0,
+      "s06b_wer": 0.0,
+      "error_category": "NUMBER_AND_DIGIT_NORMALIZATION",
+      "failure_source": "Digit vs spelled-out number representation mismatch in acoustic models."
+    },
+    {
+      "clip_id": "numbers_and_dates_07_000291",
+      "category": "numbers_and_dates",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_000291.mp3",
+      "duration_s": 3.792,
+      "sample_rate": 48000,
+      "reference": "tổng số tiền là hai trăm bốn mươi ba pound thưa mẹ",
+      "s01_output": "TỔNG SỐ TIỀN LÀ HAI TRĂM BỐN MƯƠI BA BAO THƯA MẸ",
+      "s02_output": "TỔNG SỐ TIỀN LÀ HAI TRĂM BỐN MƯƠI BA POU THƯA MẸ",
+      "s06b_output": "tổng số tiền là hai trăm bốn mươi ba pound thưa mẹ.",
+      "s01_wer": 8.33,
+      "s02_wer": 8.33,
+      "s06b_wer": 0.0,
+      "error_category": "NUMBER_AND_DIGIT_NORMALIZATION",
+      "failure_source": "Digit vs spelled-out number representation mismatch in acoustic models."
+    },
+    {
+      "clip_id": "numbers_and_dates_08_000549",
+      "category": "numbers_and_dates",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_000549.mp3",
+      "duration_s": 2.544,
+      "sample_rate": 48000,
+      "reference": "sáu mươi sáu sáu mươi bảy",
+      "s01_output": "SÁU MƯƠI SÁU SÁU MƯƠI BẢY",
+      "s02_output": "SÁU MƯƠI SÁU SÁU SÁU SÁU MƯƠI BẢY",
+      "s06b_output": "sáu mươi sáu sáu mươi bảy.",
+      "s01_wer": 0.0,
+      "s02_wer": 33.33,
+      "s06b_wer": 0.0,
+      "error_category": "NUMBER_AND_DIGIT_NORMALIZATION",
+      "failure_source": "Digit vs spelled-out number representation mismatch in acoustic models."
+    },
+    {
+      "clip_id": "repeated_tokens_04_000203",
+      "category": "repeated_tokens",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_000203.mp3",
+      "duration_s": 8.4,
+      "sample_rate": 48000,
+      "reference": "tưởng dễ đẻ trứng vàng nhiều đơn vị ùn ùn xin thành lập công ty chứng khoán ngay lúc thị trường đỉnh cao",
+      "s01_output": "TƯỜNG DỄ ĐẸP CHÍNH VÀO NHIỀU ĐƠN VỊ ÙN ÙN XIN THÀNH LẬP CÔNG TY CHỨNG KHOÁN HÔM NAY LÚC THỊ TRƯỜNG ĐỈNH CAO",
+      "s02_output": "TƯỞNG DỄ ĐẺ TRỨNG VÀNG NHIỀU ĐƠN VỊ ÙN ÙN XIN THÀNH LẬP CÔNG TY CHỨNG KHOÁN NGAY LÚC THỊ TRƯỜNG ĐỈNH CAO",
+      "s06b_output": "tưởng dễ đẻ trứng và nhiều đơn vị ùn ùn xin thành lập công ty chứng khoán ngay lúc thị trường đỉnh cao.",
+      "s01_wer": 26.09,
+      "s02_wer": 0.0,
+      "s06b_wer": 4.35,
+      "error_category": "REPEATED_TOKEN_DEDUPLICATION_COLLAPSE",
+      "failure_source": "Transducer blank-loop tendency to merge consecutive identical syllables."
+    },
+    {
+      "clip_id": "noisy_E02_stat20_8k",
+      "category": "background_noise_8k",
+      "audio_location": "../VAD/report/tầng 4/human_annotation_pilot/wav/E02_stat20_8k.wav",
+      "duration_s": 6.0,
+      "sample_rate": 8000,
+      "reference": "từ đây đến cây xăng tiếp theo bao xa một ly rượu vang nhé",
+      "s01_output": "THỦ ĐẦY ĐẾN CÂY XĂNG TIẾP THEO BAO XA MỘT LY RƯỢU VANG NHÉ",
+      "s02_output": "TỪ ĐÂY ĐẾN CÂY XĂNG TIẾP THEO BAO XA MỘT LY RƯỢU VANG NHÉ",
+      "s06b_output": "từ đây đến cây xăng tiếp theo bao xa một ly rượu vang nhé.",
+      "s01_wer": 14.29,
+      "s02_wer": 0.0,
+      "s06b_wer": 0.0,
+      "error_category": "8KHZ_BANDWIDTH_ROLLOFF_AND_NOISE",
+      "failure_source": "High-frequency fricative loss and background noise degradation at 8 kHz."
+    },
+    {
+      "clip_id": "code_switching_03_001767",
+      "category": "code_switching",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_001767.mp3",
+      "duration_s": 3.48,
+      "sample_rate": 48000,
+      "reference": "laptop tiện lợi và thời trang nhỏ gọn nhẹ nhàng",
+      "s01_output": "LED TOP TIỆN LỢI VÀ THỜI TRANG NHỎ GỌN NHẸ NHÀNG",
+      "s02_output": "LAPTOP TIỆN LỢI VÀ THỜI TRANG NHỎ GỌN NHẸ NHÀNG",
+      "s06b_output": "laptop tiện lợi và thời trang nhỏ gọn nhẹ nhàng.",
+      "s01_wer": 20.0,
+      "s02_wer": 0.0,
+      "s06b_wer": 0.0,
+      "error_category": "CODE_SWITCHING_ENGLISH_LOANWORDS",
+      "failure_source": "Vietnamese acoustic model phoneme-mapping on English vocabulary (e.g. TV, internet)."
+    },
+    {
+      "clip_id": "no_speech_noise_02_010753",
+      "category": "no_speech_noise",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_010753.mp3",
+      "duration_s": 1.56,
+      "sample_rate": 48000,
+      "reference": "<EMPTY_AUDIO_CONTROL>",
+      "s01_output": "QUÂN THÌ GHÉT",
+      "s02_output": "QUÂN THÌ SẼ GHÉT",
+      "s06b_output": "khuôn thì đã ghét.",
+      "s01_hallucination": true,
+      "s02_hallucination": true,
+      "s06b_hallucination": true,
+      "error_category": "NO_SPEECH_NOISE_CONTROL",
+      "failure_source": "Acoustic silence/noise handling without VAD front-end gating."
+    },
+    {
+      "clip_id": "no_speech_noise_03_011841",
+      "category": "no_speech_noise",
+      "audio_location": "../test_data/mp3/FPTOpenSpeechData_Set001_V0.1_011841.mp3",
+      "duration_s": 3.72,
+      "sample_rate": 48000,
+      "reference": "<EMPTY_AUDIO_CONTROL>",
+      "s01_output": "",
+      "s02_output": "BÂY GIỜ",
+      "s06b_output": "đoàn bộ công an xã đã tạm dừng việc để điều tra vụ việc.",
+      "s01_hallucination": false,
+      "s02_hallucination": true,
+      "s06b_hallucination": true,
+      "error_category": "NO_SPEECH_NOISE_CONTROL",
+      "failure_source": "Acoustic silence/noise handling without VAD front-end gating."
+    }
+  ]
+}

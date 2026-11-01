@@ -1,0 +1,51 @@
+{
+  "overall_verdict": "PASS",
+  "tests": {
+    "s01_streaming": {
+      "test": "S01_Streaming_Heavy_Concurrency",
+      "n_sessions": 8,
+      "success": true,
+      "wall_time_s": 0.917,
+      "mean_accept_ms": 25.021,
+      "p95_accept_ms": 123.712,
+      "errors": [],
+      "active_sessions_at_close": 0
+    },
+    "s02_offline": {
+      "test": "S02_Offline_Concurrency_And_Serialization",
+      "n_requests": 6,
+      "success": true,
+      "inference_calls": 6,
+      "short_input_skips": 1,
+      "wall_time_s": 0.356,
+      "is_serialized_behind_backend_lock": true,
+      "errors": []
+    },
+    "s06b_phowhisper": {
+      "test": "S06B_PhoWhisper_Concurrency",
+      "n_requests": 3,
+      "success": true,
+      "inference_calls": 3,
+      "wall_time_s": 9.384,
+      "is_serialized_behind_backend_lock": true,
+      "errors": []
+    },
+    "scheduler_saturation": {
+      "test": "Offline_Scheduler_Capacity_And_Saturation",
+      "total_capacity": 6,
+      "submissions": 10,
+      "accepted_count": 6,
+      "dropped_count": 4,
+      "drained_cleanly": true,
+      "capacity_invariant_verified": true
+    },
+    "coordinator_invariants": {
+      "test": "Coordinator_Dropped_S02_Invariants",
+      "u2_state": "offline_dropped",
+      "effective_text_fallback": "mock streaming final transcript",
+      "offline_dropped_event_emitted": true,
+      "missing_baseline_enforced": true,
+      "success": true
+    }
+  }
+}
