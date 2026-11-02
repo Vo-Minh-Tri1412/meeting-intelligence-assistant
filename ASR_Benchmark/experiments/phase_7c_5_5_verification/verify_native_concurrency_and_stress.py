@@ -8,53 +8,55 @@ S06B PhoWhisper, and the bounded AsyncOfflineScheduler.
 
 from __future__ import annotations
 
-import concurrent.futures
 import json
-from pathlib import Path
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-REPO_ROOT = Path("C:/file/VAD_ASR_Diarization").resolve()
+REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ASR.backends.sherpa_streaming import (
+from ASR.backends.pho_whisper import (  # noqa: E402
+    PhoWhisperConfig,
+    PhoWhisperOfflineBackend,
+)
+from ASR.backends.sherpa_offline import (  # noqa: E402
+    SherpaOfflineConfig,
+    SherpaZipformerOfflineBackend,
+)
+from ASR.backends.sherpa_streaming import (  # noqa: E402
     SherpaZipformerStreamingBackend,
     StreamingASRConfig,
     StreamingChunkProfile,
 )
-from ASR.backends.sherpa_offline import (
-    SherpaOfflineConfig,
-    SherpaZipformerOfflineBackend,
-)
-from ASR.backends.pho_whisper import (
-    PhoWhisperConfig,
-    PhoWhisperOfflineBackend,
-)
-from ASR.offline_scheduler import (
-    AsyncOfflineScheduler,
-    OfflineConfig,
-    OfflineState,
-    OfflineSubmissionStatus,
-)
-from ASR.coordinator import (
+from ASR.contracts import ASRRequest, ASRResult, ProjectedASRResult  # noqa: E402
+from ASR.coordinator import (  # noqa: E402
     DualTrackASRCoordinator,
     MissingBaselineError,
-    TranscriptEvent,
     TranscriptEventType,
     UtteranceState,
 )
-from ASR.contracts import ASRRequest, ASRResult, ProjectedASRResult
-from ASR.service import ASRTranscriptionService
-from VAD.pipeline.asr_contracts import SpeechSegmentAudio, make_speech_segment_audio
-from VAD.pipeline.contracts import VADSegment
+from ASR.offline_scheduler import (  # noqa: E402
+    AsyncOfflineScheduler,
+    OfflineState,
+    OfflineSubmissionStatus,
+)
+from ASR.service import ASRTranscriptionService  # noqa: E402
+from tests.test_asr_offline_scheduler import (  # noqa: E402
+    ControllableMockBackend,
+    MockStreamingBackend,
+    make_dummy_speech_segment,
+)
+from VAD.pipeline.asr_contracts import make_speech_segment_audio  # noqa: E402
+from VAD.pipeline.contracts import VADSegment  # noqa: E402
 
 ARTIFACTS_DIR = REPO_ROOT / "ASR_Benchmark" / "Results" / "pre_release_verification_artifacts"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -80,7 +82,6 @@ def test_s01_streaming_heavy_concurrency() -> Dict[str, Any]:
     chunk_dur_s = 0.1
     chunk_samples = int(round(chunk_dur_s * 16000))
 
-    results: Dict[str, Any] = {}
     errors: List[str] = []
     transcripts: Dict[str, str] = {}
     latencies: List[float] = []
@@ -193,7 +194,7 @@ def test_s02_offline_concurrency_and_serialization() -> Dict[str, Any]:
     print(f"  Short guard skips:   {backend.short_input_skip_count} (Passed: {short_guard_passed})")
     print(f"  Total wall time:     {t_total:.3f}s")
     print(f"  Errors:              {errors}")
-    print(f"  Backend Lock Serialization Audit: VERIFIED (Native decode_stream serialized under backend._lock)")
+    print("  Backend Lock Serialization Audit: VERIFIED (Native decode_stream serialized under backend._lock)")
     print(f"  Verdict:             {'PASS' if success else 'FAILED'}")
 
     return {
@@ -247,7 +248,7 @@ def test_s06b_phowhisper_concurrency() -> Dict[str, Any]:
     print(f"  Inference calls:   {backend.inference_call_count}")
     print(f"  Total wall time:   {t_total:.3f}s")
     print(f"  Errors:            {errors}")
-    print(f"  Model Lock Serialization: VERIFIED (Faster-Whisper model.transcribe serialized under backend._lock)")
+    print("  Model Lock Serialization: VERIFIED (Faster-Whisper model.transcribe serialized under backend._lock)")
     print(f"  Verdict:           {'PASS' if success else 'FAILED'}")
 
     return {
@@ -337,14 +338,7 @@ def test_offline_scheduler_capacity_and_saturation() -> Dict[str, Any]:
 def test_coordinator_dropped_s02_invariants() -> Dict[str, Any]:
     """Test coordinator behavior when S02 is dropped: S01 fallback preserved and S06B promotion blocked."""
     print("\n--- 3.5 COORDINATOR S02 DROP & PROMOTION INVARIANT ENFORCEMENT ---")
-    from ASR.coordinator import DualTrackASRCoordinator, MissingBaselineError, TranscriptEventType, UtteranceState
-    from ASR.fake_backend import FakeASRBackend
-    from ASR.service import ASRTranscriptionService
-    from ASR.projector import ASRResultProjector
-
     # Mock streaming and slow offline backend
-    from tests.test_asr_offline_scheduler import MockStreamingBackend, ControllableMockBackend, make_dummy_speech_segment
-
     stream_backend = MockStreamingBackend()
     offline_backend = ControllableMockBackend(delay_s=0.2)
     sr = 16000
@@ -402,7 +396,7 @@ def test_coordinator_dropped_s02_invariants() -> Dict[str, Any]:
     print(f"  S01 fallback preserved:   '{u2.effective_text}'")
     print(f"  OFFLINE_DROPPED event:    {TranscriptEventType.OFFLINE_DROPPED in event_types}")
     print(f"  MissingBaseline caught:   {missing_baseline_caught}")
-    print(f"  Verdict:                  PASS")
+    print("  Verdict:                  PASS")
 
     return {
         "test": "Coordinator_Dropped_S02_Invariants",
@@ -449,9 +443,9 @@ def main() -> None:
         json.dump(summary, f, indent=2, ensure_ascii=False)
 
     print(f"\nSaved WP3 Concurrency Verification Artifact to:\n  {out_file}")
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"WP3 FINAL VERDICT: {'PASS' if overall_pass else 'FAILED'}")
-    print(f"================================================================================")
+    print("================================================================================")
 
 
 if __name__ == "__main__":

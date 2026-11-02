@@ -17,22 +17,17 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from VAD.noise_estimator import NoiseConfig, NoiseEstimator  # noqa: E402
 from VAD.pipeline.contracts import (  # noqa: E402
     PipelineMode,
-    VADDiagnostics,
     VADResult,
     VADSegment,
 )
 from VAD.pipeline.noncausal import (  # noqa: E402
     VADNonCausalRunner,
-    fuse_bidirectional_noise,
-    process_noncausal_audio,
 )
 from VAD.pipeline.offline import VADOfflineRunner  # noqa: E402
 from VAD.pipeline.router import VADPipelineRouter  # noqa: E402
 from VAD.pipeline.streaming import VADStreamingSession  # noqa: E402
-
 
 # -----------------------------------------------------------------------------
 # Fixtures & Helpers

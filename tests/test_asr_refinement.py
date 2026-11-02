@@ -21,9 +21,11 @@ Mandatory Test Inventory:
 
 from __future__ import annotations
 
+import importlib.util
 import threading
 import time
-from typing import Any, List, Optional
+from pathlib import Path
+from typing import List, Optional
 
 import numpy as np
 import pytest
@@ -36,32 +38,22 @@ from ASR import (
     ASRTranscriptionService,
     AsyncRefinementScheduler,
     DualTrackASRCoordinator,
-    RefinementConfig,
+    PhoWhisperConfig,
+    PhoWhisperOfflineBackend,
     RefinementState,
-    RefinementSubmissionStatus,
     SpeechSegmentAudio,
-    StreamingASRBackendProtocol,
-    StreamingASRFinalResult,
-    StreamingASRPartialResult,
-    StreamingASRSessionProtocol,
-    StreamingSessionState,
-    TranscriptEvent,
     TranscriptEventType,
-    UtteranceRecord,
     UtteranceState,
 )
-from VAD.pipeline.contracts import VADSegment
-from VAD.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
-
 
 # ---------------------------------------------------------------------------
 # Test Mocks: Streaming Backend, Offline Backend, Refinement Backend
 # ---------------------------------------------------------------------------
-
 from tests.test_dual_track_vad_asr_integration import (
     MockStreamingBackend,
-    MockStreamingSession,
 )
+from VAD.pipeline.contracts import VADSegment
+from VAD.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
 
 
 class MockOfflineBackend(ASRBackendProtocol):
@@ -247,7 +239,7 @@ def test_02_s06b_executes_asynchronously_without_blocking_s01_s02() -> None:
     handoff.inject_segment(seg)
 
     t0 = time.monotonic()
-    events = coordinator.feed_audio(np.zeros(1600, dtype=np.float32), first_sample_index=0)
+    coordinator.feed_audio(np.zeros(1600, dtype=np.float32), first_sample_index=0)
     feed_duration = time.monotonic() - t0
 
     # feed_audio must return immediately without waiting for S06B
@@ -657,7 +649,7 @@ def test_12_flush_does_not_block_on_refinement() -> None:
     coordinator.feed_audio(np.zeros(1600, dtype=np.float32), first_sample_index=0)
 
     t0 = time.monotonic()
-    flush_events = coordinator.flush()
+    coordinator.flush()
     flush_duration = time.monotonic() - t0
 
     # flush() must return immediately without waiting for S06B gate
@@ -845,10 +837,6 @@ def test_16_disabled_s06b_preserves_7c3_behavior() -> None:
 # TEST 17: REAL PHOWHISPER S06B REFINEMENT SMOKE TEST (CONDITIONAL)
 # ---------------------------------------------------------------------------
 
-
-import importlib.util
-from pathlib import Path
-from ASR import PhoWhisperConfig, PhoWhisperOfflineBackend
 
 _REAL_S06B_DIR = Path(__file__).resolve().parents[1] / "ASR_Benchmark" / "Models" / "S06_PhoWhisper" / "S06B_SMALL" / "ct2_int8"
 _HAS_FASTER_WHISPER = importlib.util.find_spec("faster_whisper") is not None

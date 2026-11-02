@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from pathlib import Path
+
 import numpy as np
 
 # Ensure repository root is on sys.path
@@ -19,7 +20,7 @@ if _ROOT not in sys.path:
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ASR.backends.sherpa_streaming import (
+from ASR.backends.sherpa_streaming import (  # noqa: E402
     SherpaZipformerStreamingBackend,
     StreamingASRConfig,
     StreamingASRFinalResult,
@@ -68,7 +69,6 @@ def main() -> None:
 
     # 1. Load audio fixture
     waveform = load_or_synthesize_audio(sample_rate=sample_rate)
-    total_chunks = len(waveform) // chunk_samples
 
     # 2. Configure and instantiate S01 Streaming Backend
     config = StreamingASRConfig(

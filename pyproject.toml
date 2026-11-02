@@ -2,7 +2,16 @@
 name = "meeting-intelligence-assistant"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["meeting-api", "meeting-audio", "meeting-intelligence", "meeting-workspace", "meeting-contracts", "meeting-labeler"]
+dependencies = [
+    "meeting-api",
+    "meeting-audio",
+    "meeting-intelligence",
+    "meeting-workspace",
+    "meeting-contracts",
+    "meeting-labeler",
+    "numpy>=2,<3",
+    "scipy>=1.13,<2",
+]
 
 [tool.uv]
 package = false
@@ -38,6 +47,7 @@ data = [
 ]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests", "apps/labeler/tests"]
 addopts = "-q"
 

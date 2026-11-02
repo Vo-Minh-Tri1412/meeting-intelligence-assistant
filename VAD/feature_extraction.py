@@ -13,8 +13,12 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from Dictionary.STFT import (  # noqa: E402
-    StreamingSTFT, create_vad_streamer, stft_for_vad, vad_stft_params,
+    StreamingSTFT,
+    create_vad_streamer,
+    stft_for_vad,
+    vad_stft_params,
 )
+
 # 1. CẤU HÌNH DẢI TẦN
 # 4 dải trong khoảng 80-4000 Hz, chọn theo đặc tính tiếng nói:
 #   F0/harmonic thấp | F1 | F2 | phụ âm / F3

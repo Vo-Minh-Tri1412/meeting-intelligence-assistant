@@ -9,13 +9,17 @@ SpeechSegmentAudio instances in real time.
 from __future__ import annotations
 
 import math
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, List, Optional
 
 import numpy as np
 
-from VAD.pipeline.asr_contracts import SpeechSegmentAudio, _as_normalized_float32, _validate_padding_ms
+from VAD.pipeline.asr_contracts import (
+    SpeechSegmentAudio,
+    _as_normalized_float32,
+    _validate_padding_ms,
+)
 from VAD.pipeline.contracts import VADSegment, validate_sample_rate
-from VAD.pipeline.ingest import SampleDiscontinuityError, SpeechSpan, VADIngestAdapter
+from VAD.pipeline.ingest import SpeechSpan, VADIngestAdapter
 
 
 class StreamingAudioHandoffBuffer:

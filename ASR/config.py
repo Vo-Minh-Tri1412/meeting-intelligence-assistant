@@ -9,8 +9,7 @@ Provides:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 from ASR.backends.pho_whisper import PhoWhisperConfig, PhoWhisperOfflineBackend
 from ASR.backends.sherpa_offline import SherpaOfflineConfig, SherpaZipformerOfflineBackend

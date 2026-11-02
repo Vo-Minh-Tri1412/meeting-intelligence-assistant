@@ -46,7 +46,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from VAD.feature_extraction import VADFeatures  # noqa: E402
-from VAD.noise_estimator import NoiseOutput     # noqa: E402
+from VAD.noise_estimator import NoiseOutput  # noqa: E402
 
 
 @dataclass(frozen=True)

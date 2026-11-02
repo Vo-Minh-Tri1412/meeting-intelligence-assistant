@@ -29,7 +29,7 @@ import numpy as np
 from scipy.signal import firwin, resample_poly, upfirdn
 
 from VAD.pipeline.asr_contracts import SpeechSegmentAudio
-from VAD.pipeline.contracts import SUPPORTED_SAMPLE_RATES, validate_sample_rate
+from VAD.pipeline.contracts import validate_sample_rate
 
 MODEL_TARGET_SAMPLE_RATE: int = 16000
 DEFAULT_OFFLINE_MIN_DURATION_S: float = 0.100

@@ -29,7 +29,6 @@ from VAD.pipeline.contracts import (  # noqa: E402
     PipelineMode,
     VADDiagnostics,
     VADResult,
-    VADSegment,
     validate_sample_rate,
 )
 from VAD.pipeline.streaming import VADStreamingSession  # noqa: E402

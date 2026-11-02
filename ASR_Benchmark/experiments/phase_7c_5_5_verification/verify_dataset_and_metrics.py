@@ -10,24 +10,28 @@ and extracts concrete failure cases across all acoustic/linguistic conditions.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List
 
 # Ensure repository root is on sys.path
-REPO_ROOT = Path("C:/file/VAD_ASR_Diarization").resolve()
+REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ASR_Benchmark.src.normalization.vietnamese_normalizer import normalize_vietnamese_text
-from ASR_Benchmark.src.normalization.word_segmenter import segment_vietnamese_words
-from ASR_Benchmark.src.metrics.wer import compute_syllable_wer, compute_word_segmented_wer, compute_sequence_edit_counts, ErrorCounts
-from ASR_Benchmark.src.metrics.cer import compute_cer
-from ASR_Benchmark.src.metrics.number_accuracy import evaluate_numbers_and_codes
-from ASR_Benchmark.src.metrics.repeated_token_accuracy import evaluate_repeated_tokens
+from ASR_Benchmark.src.metrics.cer import compute_cer  # noqa: E402
+from ASR_Benchmark.src.metrics.wer import (  # noqa: E402
+    compute_sequence_edit_counts,
+)
+from ASR_Benchmark.src.normalization.vietnamese_normalizer import (  # noqa: E402
+    normalize_vietnamese_text,
+)
+from ASR_Benchmark.src.normalization.word_segmenter import (  # noqa: E402
+    segment_vietnamese_words,
+)
 
 MANIFEST_DIR = REPO_ROOT / "ASR_Benchmark" / "Dataset" / "manifests"
 RAW_RESULTS_DIR = REPO_ROOT / "ASR_Benchmark" / "Results" / "raw"

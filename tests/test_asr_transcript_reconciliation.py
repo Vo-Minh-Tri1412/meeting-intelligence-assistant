@@ -27,12 +27,10 @@ Tests Cover:
     20. Existing async queue-full and shutdown behavior remains unchanged.
     21. Real PhoWhisper S06B model smoke test (skipped if environment lacks faster-whisper).
 """
-import os
 import pathlib
-import sys
 import threading
 import time
-from typing import Any, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 import pytest
@@ -41,32 +39,23 @@ from ASR import (
     ASRBackendProtocol,
     ASRRequest,
     ASRResult,
-    ASRTranscriptionService,
     DualTrackASRCoordinator,
     InvalidCandidateError,
-    MissingBaselineError,
-    PromotionError,
-    PromotionResult,
     ReconciliationDecision,
-    ReconciliationEvaluation,
-    RefinementConfig,
     RefinementState,
     SpeechSegmentAudio,
     StaleRevisionError,
     TranscriptEvent,
     TranscriptEventType,
-    TranscriptRevision,
     UtteranceNotFoundError,
     evaluate_refinement_candidate,
     normalize_for_comparison,
 )
-from VAD.pipeline.contracts import VADSegment
-from VAD.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
 from tests.test_dual_track_vad_asr_integration import (
     MockStreamingBackend,
-    MockStreamingSession,
 )
-
+from VAD.pipeline.contracts import VADSegment
+from VAD.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
 
 # ---------------------------------------------------------------------------
 # Test Mocks
@@ -705,7 +694,7 @@ def test_19_normal_s01_s02_only_execution_remains_unchanged() -> None:
     coord, handoff = _make_coordinator(off_backend, refinement_backend=None)
 
     _feed_speech_segment(coord, handoff, segment_id=0)
-    flush_events = coord.flush()
+    coord.flush()
 
     utt = coord.get_utterance(0)
     assert utt is not None

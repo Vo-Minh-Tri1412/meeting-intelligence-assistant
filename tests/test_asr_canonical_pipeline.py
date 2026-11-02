@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-import threading
-import time
 
 import numpy as np
 import pytest
@@ -13,10 +11,7 @@ import pytest
 from ASR import (
     CanonicalASRConfig,
     DualTrackASRCoordinator,
-    RefinementState,
     TranscriptEvent,
-    TranscriptEventType,
-    UtteranceState,
     create_canonical_coordinator,
 )
 

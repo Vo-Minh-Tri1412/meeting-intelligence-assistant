@@ -4,42 +4,31 @@ tests/test_asr_offline_scheduler.py
 Unit and integration tests for Track 2 S02 Bounded Asynchronous Offline Scheduler
 and DualTrackASRCoordinator admission control under saturation (Work Package A).
 """
-import concurrent.futures
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import numpy as np
 import pytest
 
-from ASR.contracts import ASRRequest, ASRResult, ProjectedASRResult
+from ASR.contracts import ASRRequest, ASRResult
 from ASR.coordinator import (
     DualTrackASRCoordinator,
     MissingBaselineError,
-    TranscriptEvent,
     TranscriptEventType,
-    UtteranceRecord,
     UtteranceState,
 )
 from ASR.offline_scheduler import (
     AsyncOfflineScheduler,
-    OfflineConfig,
     OfflineState,
     OfflineSubmissionStatus,
 )
 from ASR.projector import ASRResultProjector
 from ASR.protocol import ASRBackendProtocol
 from ASR.service import ASRTranscriptionService
-from ASR.streaming_contracts import (
-    StreamingASRFinalResult,
-    StreamingASRPartialResult,
-    StreamingSessionState,
-)
-from ASR.streaming_protocol import StreamingASRBackendProtocol, StreamingASRSessionProtocol
-from VAD.pipeline.asr_contracts import SpeechSegmentAudio
-
-
 from tests.test_dual_track_vad_asr_integration import MockStreamingBackend
+from VAD.pipeline.asr_contracts import SpeechSegmentAudio
+from VAD.pipeline.contracts import VADSegment
 
 
 # ==============================================================================
@@ -85,8 +74,6 @@ class ControllableMockBackend(ASRBackendProtocol):
             backend_name="mock_controllable_backend",
         )
 
-
-from VAD.pipeline.contracts import VADSegment
 
 
 def make_dummy_speech_segment(seg_id: int, duration_s: float = 1.0, sr: int = 16000) -> SpeechSegmentAudio:

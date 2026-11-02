@@ -14,6 +14,7 @@ import sys
 import time
 from pathlib import Path
 from typing import List
+
 import numpy as np
 
 # Ensure repository root is on sys.path
@@ -24,9 +25,13 @@ if _ROOT not in sys.path:
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ASR.config import CanonicalASRConfig, create_canonical_coordinator
-from ASR.coordinator import DualTrackASRCoordinator, TranscriptEvent, TranscriptEventType, UtteranceRecord
-from ASR.reconciliation import PromotionResult, ReconciliationDecision
+from ASR.config import create_canonical_coordinator  # noqa: E402
+from ASR.coordinator import (  # noqa: E402
+    TranscriptEvent,
+    TranscriptEventType,
+    UtteranceRecord,
+)
+from ASR.reconciliation import PromotionResult  # noqa: E402
 
 
 def load_or_synthesize_continuous_audio(sample_rate: int = 16000) -> np.ndarray:

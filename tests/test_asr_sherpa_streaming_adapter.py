@@ -15,7 +15,6 @@ import importlib.util
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -27,9 +26,7 @@ from ASR import (
     ASRBackendInitializationError,
     ASRResultProjector,
     ASRStreamSessionStateError,
-    STREAMING_PROFILE_SPECS,
     SherpaZipformerStreamingBackend,
-    SherpaZipformerStreamingSession,
     StatefulResampler8kTo16k,
     StreamingASRBackendProtocol,
     StreamingASRConfig,
@@ -43,7 +40,6 @@ from ASR import (
 )
 from VAD.pipeline.contracts import VADSegment
 from VAD.pipeline.ingest import SampleDiscontinuityError
-
 
 # ---------------------------------------------------------------------------
 # Helpers & Deterministic Fake Sherpa-ONNX OnlineRecognizer

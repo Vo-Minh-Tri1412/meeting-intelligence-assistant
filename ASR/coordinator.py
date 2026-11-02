@@ -8,19 +8,16 @@ over a continuous meeting audio stream.
 """
 from __future__ import annotations
 
-import concurrent.futures
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
-import math
-import threading
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
 from ASR.contracts import ASRRequest, ASRResult, ProjectedASRResult
 from ASR.offline_scheduler import (
     AsyncOfflineScheduler,
-    OfflineConfig,
     OfflineState,
     OfflineSubmissionStatus,
 )
@@ -29,7 +26,6 @@ from ASR.protocol import ASRBackendProtocol
 from ASR.reconciliation import (
     InvalidCandidateError,
     MissingBaselineError,
-    PromotionError,
     PromotionResult,
     ReconciliationDecision,
     ReconciliationEvaluation,
@@ -41,13 +37,10 @@ from ASR.reconciliation import (
 )
 from ASR.refinement import (
     AsyncRefinementScheduler,
-    RefinementConfig,
     RefinementState,
-    RefinementSubmissionStatus,
 )
 from ASR.service import ASRTranscriptionService
 from ASR.streaming_contracts import (
-    MODEL_TARGET_SAMPLE_RATE,
     StreamingASRFinalResult,
     StreamingASRPartialResult,
     StreamingSessionState,

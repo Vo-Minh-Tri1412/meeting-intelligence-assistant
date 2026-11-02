@@ -7,6 +7,7 @@ using the deterministic factory VADPipelineRouter.
 """
 import os
 import sys
+
 import numpy as np
 
 # Ensure repository root is on sys.path
@@ -17,8 +18,8 @@ if _ROOT not in sys.path:
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
-from VAD.pipeline.contracts import PipelineMode, VADResult
-from VAD.pipeline.router import VADPipelineRouter
+from VAD.pipeline.contracts import PipelineMode, VADResult  # noqa: E402
+from VAD.pipeline.router import VADPipelineRouter  # noqa: E402
 
 
 def generate_speech_with_noise_step(sample_rate: int = 16000) -> np.ndarray:

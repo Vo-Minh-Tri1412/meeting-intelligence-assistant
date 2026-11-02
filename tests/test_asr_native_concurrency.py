@@ -11,13 +11,12 @@ Verifies:
 
 from __future__ import annotations
 
-import concurrent.futures
 import importlib.util
 import json
-from pathlib import Path
 import threading
 import time
-from typing import Any, List
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,8 +25,6 @@ from scipy.signal import resample_poly
 from ASR import make_speech_segment_audio
 from ASR.backends.pho_whisper import PhoWhisperConfig, PhoWhisperOfflineBackend
 from ASR.backends.sherpa_offline import (
-    ASRBackendClosedError,
-    ASRBackendInferenceError,
     SherpaOfflineConfig,
     SherpaZipformerOfflineBackend,
 )
@@ -35,11 +32,9 @@ from ASR.backends.sherpa_streaming import (
     SherpaZipformerStreamingBackend,
     StreamingASRConfig,
     StreamingChunkProfile,
-    StreamingSessionState,
 )
 from ASR.contracts import ASRRequest, ASRResult
 from VAD.pipeline.contracts import VADSegment
-
 
 # ---------------------------------------------------------------------------
 # Fixture & Artifact Helpers

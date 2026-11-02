@@ -12,6 +12,7 @@ Audio Requirements:
 """
 import os
 import sys
+
 import numpy as np
 
 # Ensure repository root is on sys.path
@@ -22,8 +23,8 @@ if _ROOT not in sys.path:
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
-from VAD.pipeline.contracts import VADResult, VADSegment
-from VAD.pipeline.streaming import VADStreamingSession
+from VAD.pipeline.contracts import VADResult  # noqa: E402
+from VAD.pipeline.streaming import VADStreamingSession  # noqa: E402
 
 
 def generate_synthetic_audio(sample_rate: int = 16000) -> np.ndarray:

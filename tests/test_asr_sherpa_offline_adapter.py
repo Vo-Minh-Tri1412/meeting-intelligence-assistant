@@ -21,6 +21,9 @@ import pytest
 from scipy.signal import resample_poly
 
 from ASR import (
+    DEFAULT_OFFLINE_MIN_DURATION_S,
+    EMPIRICALLY_PROBED_SHORT_INPUT_MODELS,
+    MODEL_TARGET_SAMPLE_RATE,
     ASRBackendClosedError,
     ASRBackendInferenceError,
     ASRBackendInitializationError,
@@ -29,9 +32,6 @@ from ASR import (
     ASRResult,
     ASRResultProjector,
     ASRTranscriptionService,
-    DEFAULT_OFFLINE_MIN_DURATION_S,
-    EMPIRICALLY_PROBED_SHORT_INPUT_MODELS,
-    MODEL_TARGET_SAMPLE_RATE,
     PreparedASRAudio,
     ProjectedASRResult,
     SherpaOfflineConfig,
@@ -39,14 +39,12 @@ from ASR import (
     SpeechSegmentAudio,
     compute_min_samples,
     is_short_segment_audio,
-    make_speech_segment_audio,
     prepare_audio_for_asr,
     resample_waveform_to_16k,
     resolve_sherpa_offline_model_paths,
     validate_segment_audio,
 )
 from VAD.pipeline.contracts import VADSegment
-
 
 # ---------------------------------------------------------------------------
 # Helpers & Fake Sherpa-ONNX Recognizer for Deterministic Unit Tests

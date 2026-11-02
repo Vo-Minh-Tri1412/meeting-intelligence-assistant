@@ -16,37 +16,32 @@ Verifies all 9 edge cases specified in Phase 7C.5.3 Workstream E:
 
 from __future__ import annotations
 
-import concurrent.futures
 import threading
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, List, Optional, Set
 
 import numpy as np
 import pytest
 
-from ASR.contracts import ASRRequest, ASRResult, ProjectedASRResult
-from ASR.coordinator import DualTrackASRCoordinator, TranscriptEvent, TranscriptEventType, UtteranceState
-from ASR.projector import ASRResultProjector
+from ASR.contracts import ASRRequest, ASRResult
+from ASR.coordinator import (
+    DualTrackASRCoordinator,
+    UtteranceState,
+)
 from ASR.protocol import ASRBackendProtocol
 from ASR.reconciliation import (
-    PromotionResult,
     ReconciliationDecision,
     StaleRevisionError,
-    TranscriptRevision,
 )
-from ASR.refinement import RefinementState, RefinementSubmissionStatus
-from ASR.service import ASRTranscriptionService
+from ASR.refinement import RefinementState
 from ASR.streaming_contracts import (
-    StreamingASRConfig,
     StreamingASRFinalResult,
     StreamingASRPartialResult,
-    StreamingChunkProfile,
 )
 from ASR.streaming_protocol import StreamingASRBackendProtocol, StreamingASRSessionProtocol
 from VAD.pipeline.asr_contracts import SpeechSegmentAudio
 from VAD.pipeline.contracts import VADSegment
 from VAD.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
-
 
 # ---------------------------------------------------------------------------
 # Test Mocks & Controllable Fixtures
@@ -240,7 +235,8 @@ class MockStreamingSession(StreamingASRSessionProtocol):
         )
 
     def reset(self, sample_rate: Optional[int] = None, start_sample: Optional[int] = None) -> None:
-        if sample_rate: self._sample_rate = sample_rate
+        if sample_rate:
+            self._sample_rate = sample_rate
         if start_sample is not None:
             self._start_sample = start_sample
             self._next_sample_index = start_sample
@@ -512,8 +508,10 @@ def test_e6_multiple_coordinators_sharing_s06b_backend() -> None:
 
     t_a = threading.Thread(target=feed_c1)
     t_b = threading.Thread(target=feed_c2)
-    t_a.start(); t_b.start()
-    t_a.join(); t_b.join()
+    t_a.start()
+    t_b.start()
+    t_a.join()
+    t_b.join()
 
     coord1.wait_for_refinements(timeout=3.0)
     coord2.wait_for_refinements(timeout=3.0)
@@ -549,8 +547,10 @@ def test_e7_sherpa_streaming_concurrent_sessions_safety() -> None:
 
     t1 = threading.Thread(target=run_stream, args=(sess1, 0))
     t2 = threading.Thread(target=run_stream, args=(sess2, 100000))
-    t1.start(); t2.start()
-    t1.join(); t2.join()
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
 
     assert len(errors) == 0
     assert sess1.is_finalized

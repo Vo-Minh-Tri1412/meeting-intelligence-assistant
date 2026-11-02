@@ -10,39 +10,39 @@ and measures detailed latency distributions (P50, P95, Max) and RTF.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import psutil
 import soundfile as sf
 from scipy.signal import resample_poly
 
-REPO_ROOT = Path("C:/file/VAD_ASR_Diarization").resolve()
+REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ASR.config import CanonicalASRConfig, create_canonical_coordinator
-from ASR.contracts import ASRRequest, ASRResult
-from ASR.coordinator import (
-    DualTrackASRCoordinator,
-    InvalidCandidateError,
-    MissingBaselineError,
-    StaleRevisionError,
+from ASR.backends.sherpa_offline import (  # noqa: E402
+    SherpaOfflineConfig,
+    SherpaZipformerOfflineBackend,
+)
+from ASR.config import (  # noqa: E402
+    CanonicalASRConfig,
+    create_canonical_coordinator,
+)
+from ASR.coordinator import (  # noqa: E402
     TranscriptEvent,
     TranscriptEventType,
-    UtteranceRecord,
-    UtteranceState,
 )
-from ASR.reconciliation import ReconciliationDecision
-from ASR.refinement import RefinementState
-from VAD.pipeline.asr_contracts import SpeechSegmentAudio, make_speech_segment_audio
-from VAD.pipeline.contracts import VADSegment
+from ASR.projector import ASRResultProjector  # noqa: E402
+from ASR.service import ASRTranscriptionService  # noqa: E402
+from VAD.pipeline.asr_contracts import make_speech_segment_audio  # noqa: E402
+from VAD.pipeline.contracts import VADSegment  # noqa: E402
 
 ARTIFACTS_DIR = REPO_ROOT / "ASR_Benchmark" / "Results" / "pre_release_verification_artifacts"
 ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -166,12 +166,8 @@ def run_pipeline_scenario(
             if sleep_time > 0:
                 time.sleep(sleep_time)
 
-    t_feed_end = time.perf_counter()
     coord.flush()
-    t_flush_end = time.perf_counter()
-
     coord.wait_for_offline(timeout=wait_offline_timeout)
-    t_offline_done = time.perf_counter()
 
     if enable_s06b:
         coord.wait_for_refinements(timeout=wait_refine_timeout)
@@ -378,9 +374,6 @@ def main() -> None:
 
     # 2. Short Segment Guard (< 100 ms) in Coordinator
     print("  2. Testing Short Segment Guard in Coordinator...")
-    from ASR.backends.sherpa_offline import SherpaOfflineConfig, SherpaZipformerOfflineBackend
-    from ASR.service import ASRTranscriptionService
-    from ASR.projector import ASRResultProjector
     s02_backend = SherpaZipformerOfflineBackend(
         config=SherpaOfflineConfig(model_variant="S02_OFF_INT8_T4", num_threads=2)
     )
@@ -430,9 +423,9 @@ def main() -> None:
         and boundary_results["empty_audio_handled"]
         and boundary_results["short_input_guard_verified"]
     )
-    print(f"\n================================================================================")
+    print("\n================================================================================")
     print(f"WP4/WP5 FINAL VERDICT: {'PASS' if overall_pass else 'FAILED'}")
-    print(f"================================================================================")
+    print("================================================================================")
 
 
 if __name__ == "__main__":

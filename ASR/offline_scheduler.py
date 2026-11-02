@@ -26,10 +26,10 @@ Authoritative Engineering Invariants:
 from __future__ import annotations
 
 import concurrent.futures
+import threading
 from dataclasses import dataclass
 from enum import Enum
-import threading
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, Optional
 
 from ASR.contracts import ASRResult, ProjectedASRResult
 from ASR.service import ASRTranscriptionService

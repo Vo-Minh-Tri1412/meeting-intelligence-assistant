@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from pathlib import Path
+
 import numpy as np
 
 # Ensure repository root is on sys.path
@@ -19,12 +20,17 @@ if _ROOT not in sys.path:
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
-from ASR.backends.sherpa_offline import SherpaOfflineConfig, SherpaZipformerOfflineBackend
-from ASR.contracts import ASRResult, ProjectedASRResult
-from ASR.projector import ASRResultProjector
-from ASR.service import ASRTranscriptionService
-from VAD.pipeline.asr_contracts import SpeechSegmentAudio, make_speech_segment_audio
-from VAD.pipeline.contracts import VADSegment
+from ASR.backends.sherpa_offline import (  # noqa: E402
+    SherpaOfflineConfig,
+    SherpaZipformerOfflineBackend,
+)
+from ASR.projector import ASRResultProjector  # noqa: E402
+from ASR.service import ASRTranscriptionService  # noqa: E402
+from VAD.pipeline.asr_contracts import (  # noqa: E402
+    SpeechSegmentAudio,
+    make_speech_segment_audio,
+)
+from VAD.pipeline.contracts import VADSegment  # noqa: E402
 
 
 def load_or_synthesize_audio(sample_rate: int = 16000) -> np.ndarray:

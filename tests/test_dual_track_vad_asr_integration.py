@@ -12,30 +12,25 @@ Covers:
 """
 from __future__ import annotations
 
-import concurrent.futures
 import importlib.util
 import json
-from pathlib import Path
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pytest
 from scipy.signal import resample_poly
 
-from ASR.contracts import ASRRequest, ASRResult, ProjectedASRResult, WordResult
+from ASR.contracts import ASRRequest, ASRResult
 from ASR.coordinator import (
     DualTrackASRCoordinator,
     TranscriptEvent,
     TranscriptEventType,
-    UtteranceRecord,
     UtteranceState,
 )
-from ASR.fake_backend import FakeASRBackend
-from ASR.projector import ASRResultProjector
 from ASR.protocol import ASRBackendProtocol
-from ASR.service import ASRTranscriptionService
 from ASR.streaming_contracts import (
     StreamingASRConfig,
     StreamingASRFinalResult,
@@ -43,12 +38,9 @@ from ASR.streaming_contracts import (
     StreamingChunkProfile,
     StreamingSessionState,
 )
-from ASR.streaming_protocol import StreamingASRBackendProtocol, StreamingASRSessionProtocol
-from VAD.pipeline.asr_contracts import SpeechSegmentAudio, make_speech_segment_audio
+from VAD.pipeline.asr_contracts import make_speech_segment_audio
 from VAD.pipeline.contracts import VADSegment
-from VAD.pipeline.ingest import SampleDiscontinuityError, SpeechSpan
-from VAD.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
-
+from VAD.pipeline.ingest import SampleDiscontinuityError
 
 # ===========================================================================
 # Deterministic Fakes for Stage A Unit Testing

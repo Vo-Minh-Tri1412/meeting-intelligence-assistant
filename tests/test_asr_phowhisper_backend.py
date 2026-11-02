@@ -19,7 +19,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -32,17 +32,12 @@ from ASR import (
     ASRBackendProtocol,
     ASRRequest,
     ASRResult,
-    ASRResultProjector,
     ASRTranscriptionService,
-    MODEL_TARGET_SAMPLE_RATE,
     PhoWhisperConfig,
     PhoWhisperOfflineBackend,
     SpeechSegmentAudio,
-    prepare_audio_for_asr,
-    resolve_phowhisper_model_dir,
 )
 from VAD.pipeline.contracts import VADSegment
-
 
 # ---------------------------------------------------------------------------
 # Test Helpers & Fake Whisper Models

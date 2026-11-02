@@ -33,16 +33,14 @@ import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable
 
 from ASR.audio_utils import (
-    MODEL_TARGET_SAMPLE_RATE,
     prepare_audio_for_asr,
     validate_segment_audio,
 )
 from ASR.backends.sherpa_offline import (
     ASRBackendClosedError,
-    ASRBackendError,
     ASRBackendInferenceError,
     ASRBackendInitializationError,
     BackendLicenseInfo,
