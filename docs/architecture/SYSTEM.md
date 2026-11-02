@@ -20,7 +20,9 @@
 
 A standalone Gemini terminal conversation starter is implemented in `packages/intelligence`.
 An untrained PyTorch router baseline and DVC corpus tooling are also implemented. Live
-ML/ASR/retrieval/tool/workspace integration remains pending. See the
+ML routing, live microphone, retrieval/tool/workspace integration remains pending.
+The WAV VAD/ASR-to-Gemini flow is composed in `apps/api`; see the
+[audio runbook](../../packages/audio/docs/RUNBOOK.md). See the
 [starter scope and commands](../../packages/intelligence/README.md).
 
 ## Package layers

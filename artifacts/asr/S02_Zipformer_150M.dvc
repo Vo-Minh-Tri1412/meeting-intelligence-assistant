@@ -1,0 +1,7 @@
+outs:
+- md5: cae78daee6782f0d360fd09e4ef50605.dir
+  size: 157041967
+  nfiles: 6
+  hash: md5
+  path: S02_Zipformer_150M
+  push: false

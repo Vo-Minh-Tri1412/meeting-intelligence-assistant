@@ -2,10 +2,13 @@
 
 A Computational Thinking project organized into three teams of two people.
 
-**Status:** architecture and development environment foundation, plus a standalone
-[Gemini terminal agent](packages/intelligence/README.md) for module 2. Live ASR, a trained ML
-router, RAG, tool execution, calendar updates and assistant proposal-review UI are not implemented. The
-API health endpoint remains an environment check; API/web flows do not call this agent yet.
+**Status:** a local WAV MVP connects VAD, S01/S02 ASR, the shared transcript contract
+and an explicit Gemini call. Start with the [audio runbook](packages/audio/docs/RUNBOOK.md).
+The annotation studio and untrained PyTorch router are also available. Live browser
+microphone ingestion, automatic ML routing, diarization and validated task/calendar
+application remain future work.
+
+The `/audio-demo` UI is for integration testing only, not the official product interface.
 
 ## Ownership
 
@@ -53,7 +56,8 @@ uv run uvicorn meeting_api.main:app --reload --host 127.0.0.1 --port 8000
 npm --prefix apps/web run dev
 ```
 
-The web shell runs on port 5174 and proxies `/api` to port 8000.
+The imported React/WebRTC frontend uses port 3000 and its Node backend conventions.
+The Python WAV MVP runs independently at `http://127.0.0.1:8001/audio-demo` using the audio runbook.
 
 ## Verify
 
@@ -68,7 +72,7 @@ npm --prefix apps/web run build
 Team 2 uses PyTorch through an optional ML/GPU environment; the web app uses React/Vite. SQLite is the accepted single-backend MVP database, not an implemented adapter.
 
 Use `.env` to configure the two distinct LLM profiles: fast/low effort and deep/high effort.
-The terminal starter supplies configurable Gemini defaults and selects a profile manually.
-Only running the agent makes external inference requests; API/web integration remains pending.
+The terminal starter and WAV flow use configurable Gemini defaults and select profiles manually.
+The WAV API invokes Gemini only when explicitly requested; the ML gate has not been trained.
 
 Existing learning-book and course-reference materials remain local and are excluded from this repository. Empty directories use `.gitkeep` to preserve the architectural layout.

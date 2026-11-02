@@ -1,0 +1,7 @@
+outs:
+- md5: 3f089ac0130a1d072e8616cd0f9d05eb.dir
+  size: 30417
+  nfiles: 3
+  hash: md5
+  path: verification_legacy
+  push: false

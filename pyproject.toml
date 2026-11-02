@@ -2,7 +2,14 @@
 name = "meeting-intelligence-assistant"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["meeting-api", "meeting-audio", "meeting-intelligence", "meeting-workspace", "meeting-contracts", "meeting-labeler"]
+dependencies = [
+    "meeting-api",
+    "meeting-audio",
+    "meeting-intelligence",
+    "meeting-workspace",
+    "meeting-contracts",
+    "meeting-labeler",
+]
 
 [tool.uv]
 package = false
