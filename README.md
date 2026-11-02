@@ -8,6 +8,8 @@ The annotation studio and untrained PyTorch router are also available. Live brow
 microphone ingestion, automatic ML routing, diarization and validated task/calendar
 application remain future work.
 
+The `/audio-demo` UI is for integration testing only, not the official product interface.
+
 ## Ownership
 
 | Team | Responsibilities | Primary paths |

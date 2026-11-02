@@ -23,6 +23,9 @@ Open `http://127.0.0.1:8001/audio-demo` to upload a WAV. The underlying endpoint
 `Content-Type: audio/wav`. `invoke_llm=false` by default; `profile=fast|deep` and
 timezone-aware `meeting_started_at` are optional query parameters.
 
+The `/audio-demo` UI is only an integration test harness, added during PR
+normalization. It is not the official product interface.
+
 The response preserves successful transcripts when Gemini fails. See the
 [audio runbook](../../packages/audio/docs/RUNBOOK.md) for formats, DVC/model setup,
 CLI, transcript revisions, error handling and current limits. Health reports

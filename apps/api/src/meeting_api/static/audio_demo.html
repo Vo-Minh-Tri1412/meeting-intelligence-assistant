@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Thử phân tích cuộc họp</title>
+<title>Kiểm thử tích hợp âm thanh cuộc họp</title>
 <link rel="icon" href="data:,">
 <style>
 body{font:16px/1.6 system-ui;background:#f6f7f4;color:#20372f;margin:0}main{max-width:850px;margin:50px auto;padding:24px}h1{font-size:32px;line-height:1.2}form,article{background:white;border:1px solid #dbe2da;border-radius:14px;padding:24px;margin:20px 0}label{display:block;margin:14px 0}input,select,button{font:inherit;padding:8px;border:1px solid #a4b8aa;border-radius:6px}input[type=text],input[type=datetime-local]{width:80%}button{background:#234b3a;color:white;cursor:pointer;padding:10px 20px}button:disabled{opacity:.5}small{display:block;color:#5b6e62}pre{white-space:pre-wrap;overflow-wrap:anywhere}.segment{border-bottom:1px solid #e4e9e2;padding:12px 0}.stamp{font-size:13px;color:#5b6e62}#state{min-height:24px}
 </style>
-<main><small>TRỢ LÝ CUỘC HỌP · BẢN THỬ</small><h1>Từ âm thanh đến nội dung cuộc họp.</h1>
+<main><small>TRỢ LÝ CUỘC HỌP · UI KIỂM THỬ TÍCH HỢP</small><h1>Kiểm thử luồng âm thanh cuộc họp.</h1>
+<p><strong>UI hiện tại chỉ dùng để kiểm thử tích hợp WAV → ASR → Gemini, không phải giao diện sản phẩm chính thức.</strong></p>
 <p>Chọn một đoạn WAV để xem transcript. Bạn có thể gửi transcript cho Gemini phân tích tiếp.</p>
 <form id="form"><label>Mã cuộc họp<br><input id="meeting" type="text" value="audio-demo" pattern="[A-Za-z0-9_.\-]+" required></label>
 <label>Âm thanh WAV <small>PCM 16-bit · mono/stereo · tối đa 120 giây và 24 MiB</small><input id="file" type="file" accept=".wav,audio/wav" required></label>

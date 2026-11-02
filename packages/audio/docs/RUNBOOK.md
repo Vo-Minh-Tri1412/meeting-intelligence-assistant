@@ -35,6 +35,9 @@ uv run --no-sync uvicorn meeting_api.main:app --host 127.0.0.1 --port 8001
 Open `http://127.0.0.1:8001/audio-demo`, select a WAV and optionally enable Gemini.
 The included smoke WAV is `data/raw/asr/sherpa_demo/test_wavs/0.wav`.
 
+The `/audio-demo` UI is for integration testing only. It was added during PR
+normalization to exercise WAV → ASR → Gemini; it is not the official product UI.
+
 The same use case is available from the terminal:
 
 ```powershell
