@@ -8,6 +8,7 @@ Provides:
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -95,6 +96,7 @@ def create_canonical_coordinator(
     session_id: Optional[str] = None,
     event_listener: Optional[Callable[[TranscriptEvent], None]] = None,
     enable_s06b_refinement: bool = True,
+    async_offline: bool = True,
 ) -> DualTrackASRCoordinator:
     """Instantiate and return a production-wired DualTrackASRCoordinator using canonical defaults.
 
@@ -111,27 +113,28 @@ def create_canonical_coordinator(
     sr = cfg.sample_rate
     chunk_samples = int(round(cfg.streaming_chunk_ms * 1e-3 * sr))
 
-    s01_backend = SherpaZipformerStreamingBackend(cfg.s01_config)
-    s02_backend = SherpaZipformerOfflineBackend(cfg.s02_config)
-    s06b_backend = PhoWhisperOfflineBackend(cfg.s06b_config) if enable_s06b_refinement else None
-
-    handoff = StreamingAudioHandoffBuffer(
-        sample_rate=sr,
-        state_machine_config=cfg.state_machine_config,
-    )
-
-    return DualTrackASRCoordinator(
-        streaming_backend=s01_backend,
-        offline_service=s02_backend,
-        refinement_service=s06b_backend,
-        sample_rate=sr,
-        session_id=session_id,
-        handoff_buffer=handoff,
-        streaming_chunk_samples=chunk_samples,
-        event_listener=event_listener,
-        async_offline=True,
-        max_offline_workers=cfg.s02_scheduler_config.max_workers,
-        max_offline_queue_size=cfg.s02_scheduler_config.max_queue_size,
-        refinement_max_workers=cfg.s06b_scheduler_config.max_workers,
-        refinement_max_queue_size=cfg.s06b_scheduler_config.max_queue_size,
-    )
+    with ExitStack() as cleanup:
+        s01_backend = SherpaZipformerStreamingBackend(cfg.s01_config)
+        cleanup.callback(s01_backend.close)
+        s02_backend = SherpaZipformerOfflineBackend(cfg.s02_config)
+        cleanup.callback(s02_backend.close)
+        s06b_backend = None
+        if enable_s06b_refinement:
+            s06b_backend = PhoWhisperOfflineBackend(cfg.s06b_config)
+            cleanup.callback(s06b_backend.close)
+        handoff = StreamingAudioHandoffBuffer(
+            sample_rate=sr, state_machine_config=cfg.state_machine_config,
+        )
+        coordinator = DualTrackASRCoordinator(
+            streaming_backend=s01_backend, offline_service=s02_backend,
+            refinement_service=s06b_backend, sample_rate=sr, session_id=session_id,
+            handoff_buffer=handoff, streaming_chunk_samples=chunk_samples,
+            event_listener=event_listener, async_offline=async_offline,
+            max_offline_workers=cfg.s02_scheduler_config.max_workers,
+            max_offline_queue_size=cfg.s02_scheduler_config.max_queue_size,
+            refinement_max_workers=cfg.s06b_scheduler_config.max_workers,
+            refinement_max_queue_size=cfg.s06b_scheduler_config.max_queue_size,
+            close_backends=True,
+        )
+        cleanup.pop_all()
+        return coordinator

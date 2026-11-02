@@ -226,6 +226,7 @@ class DualTrackASRCoordinator:
         max_offline_queue_size: int = 4,
         streaming_chunk_samples: Optional[int] = None,
         event_listener: Optional[Callable[[TranscriptEvent], None]] = None,
+        close_backends: bool = False,
     ) -> None:
         self._sample_rate = validate_sample_rate(sample_rate)
         self._session_id = str(session_id or f"session_{id(self):x}")
@@ -233,6 +234,7 @@ class DualTrackASRCoordinator:
         if not isinstance(streaming_backend, StreamingASRBackendProtocol):
             raise TypeError("streaming_backend must implement StreamingASRBackendProtocol")
         self._streaming_backend = streaming_backend
+        self._close_backends = close_backends
 
         if isinstance(offline_service, ASRTranscriptionService):
             self._offline_service = offline_service
@@ -302,6 +304,8 @@ class DualTrackASRCoordinator:
         # Thread synchronization
         self._lock = threading.RLock()
         self._streaming_lock = threading.RLock()
+        # Serialize ingestion/lifecycle, while worker callbacks only need _lock.
+        self._lifecycle_lock = threading.RLock()
 
         # Scheduler for asynchronous offline transcription (bounded admission)
         if self._async_offline:
@@ -401,7 +405,7 @@ class DualTrackASRCoordinator:
         Accept contiguous source audio chunk and dispatch synchronously to VAD and S01 Streaming.
         Returns all newly generated TranscriptEvents.
         """
-        with self._lock:
+        with self._lifecycle_lock, self._lock:
             if self._is_closed:
                 raise RuntimeError("DualTrackASRCoordinator is closed; cannot feed audio.")
 
@@ -1049,6 +1053,10 @@ class DualTrackASRCoordinator:
 
     # ------------------------------------------------------------------ flush & lifecycle
     def flush(self) -> List[TranscriptEvent]:
+        with self._lifecycle_lock:
+            return self._flush()
+
+    def _flush(self) -> List[TranscriptEvent]:
         """
         Finalize all buffered audio, flush VAD, finalize S01, and drain pending offline tasks.
         """
@@ -1071,7 +1079,8 @@ class DualTrackASRCoordinator:
             with self._streaming_lock:
                 utt_id = self._active_utterance_id
                 utt = self._utterances.get(utt_id)
-                if utt and self._current_stream_session.state == StreamingSessionState.ACTIVE:
+                if (utt and self._current_stream_session.state == StreamingSessionState.ACTIVE
+                        and self._current_stream_session.total_source_samples > 0):
                     try:
                         fin_result = self._current_stream_session.finalize()
                         utt.streaming_final = fin_result
@@ -1122,43 +1131,50 @@ class DualTrackASRCoordinator:
         return self._refinement_scheduler.wait_for_all(timeout=timeout)
 
     def resync(self, first_sample_index: int) -> List[TranscriptEvent]:
-        """
-        Acknowledge an upstream timeline gap and resynchronize at first_sample_index.
-        Flushes pending speech and resets streaming session to start fresh at first_sample_index.
-        """
-        with self._lock:
+        """Flush before acknowledging a gap; pending workers can complete callbacks."""
+        with self._lifecycle_lock:
+            if self._is_closed:
+                raise RuntimeError("Coordinator is closed")
             flushed_events = self.flush()
-            self._handoff_buffer.resync(first_sample_index)
-
-            with self._streaming_lock:
+            with self._lock, self._streaming_lock:
+                self._handoff_buffer.resync(first_sample_index)
                 self._active_utterance_id += 1
                 next_id = self._active_utterance_id
-                next_session_id = f"{self._session_id}_stream_utt_{next_id}"
-
                 self._current_stream_session.reset(
-                    sample_rate=self._sample_rate,
-                    start_sample=first_sample_index,
+                    sample_rate=self._sample_rate, start_sample=first_sample_index,
                 )
                 self._utterances[next_id] = UtteranceRecord(
-                    utterance_id=next_id,
-                    segment_id=next_id,
-                    session_id=self._session_id,
+                    utterance_id=next_id, segment_id=next_id, session_id=self._session_id,
                     state=UtteranceState.CREATED,
-                    streaming_session_id=next_session_id,
+                    streaming_session_id=f"{self._session_id}_stream_utt_{next_id}",
                 )
-
-            self._next_expected_sample = first_sample_index
+                self._next_expected_sample = first_sample_index
             return flushed_events
 
     def reset(self) -> None:
-        """Reset coordinator, handoff buffer, and backends to begin a new meeting stream."""
-        with self._lock:
+        """Drain old workers before reusing utterance IDs for a new meeting stream."""
+        with self._lifecycle_lock:
+            if self._is_closed:
+                raise RuntimeError("Coordinator is closed")
             self.flush()
+            # Never join workers with _lock held: their final callbacks acquire it.
             if self._refinement_scheduler is not None:
-                try:
-                    self._refinement_scheduler.shutdown(wait=True, cancel_queued=True)
-                except Exception:
-                    pass
+                self._refinement_scheduler.shutdown(wait=True, cancel_queued=True)
+            if self._offline_scheduler is not None:
+                self._offline_scheduler.shutdown(wait=True, cancel_queued=True)
+            with self._lock, self._streaming_lock:
+                self._handoff_buffer.reset()
+                self._utterances.clear()
+                self._events.clear()
+                self._active_utterance_id = 0
+                self._next_expected_sample = 0
+                self._source_samples_processed = 0
+                self._current_stream_session.reset(sample_rate=self._sample_rate, start_sample=0)
+                self._utterances[0] = UtteranceRecord(
+                    utterance_id=0, segment_id=0, session_id=self._session_id,
+                    state=UtteranceState.CREATED,
+                    streaming_session_id=f"{self._session_id}_stream_utt_0",
+                )
                 if self._refinement_service is not None:
                     self._refinement_scheduler = AsyncRefinementScheduler(
                         self._refinement_service,
@@ -1166,82 +1182,41 @@ class DualTrackASRCoordinator:
                         max_queue_size=self._refinement_max_queue_size,
                         on_state_change=self._on_refinement_state_change,
                     )
-
-            if self._offline_scheduler is not None:
-                try:
-                    self._offline_scheduler.shutdown(wait=True, cancel_queued=True)
-                except Exception:
-                    pass
-                self._offline_scheduler = AsyncOfflineScheduler(
-                    self._offline_service,
-                    max_workers=self._max_offline_workers,
-                    max_queue_size=self._max_offline_queue_size,
-                    on_state_change=self._on_offline_state_change,
-                )
-
-            self._handoff_buffer.reset()
-            self._utterances.clear()
-            self._events.clear()
-            self._active_utterance_id = 0
-            self._next_expected_sample = 0
-            self._source_samples_processed = 0
-
-            with self._streaming_lock:
-                sess_id = f"{self._session_id}_stream_utt_0"
-                self._current_stream_session.reset(
-                    sample_rate=self._sample_rate,
-                    start_sample=0,
-                )
-                self._utterances[0] = UtteranceRecord(
-                    utterance_id=0,
-                    segment_id=0,
-                    session_id=self._session_id,
-                    state=UtteranceState.CREATED,
-                    streaming_session_id=sess_id,
-                )
+                if self._async_offline:
+                    self._offline_scheduler = AsyncOfflineScheduler(
+                        self._offline_service,
+                        max_workers=self._max_offline_workers,
+                        max_queue_size=self._max_offline_queue_size,
+                        on_state_change=self._on_offline_state_change,
+                    )
 
     def close(self) -> None:
-        """Idempotently shut down coordinator and release thread pool and backends."""
-        with self._lock:
+        """Flush the tail and close workers; factory-created backends are owned here."""
+        with self._lifecycle_lock:
             if self._is_closed:
                 return
-            self._is_closed = True
-
             try:
                 self.flush()
-            except Exception:
-                pass
-
-            refinement_scheduler = self._refinement_scheduler
-            self._refinement_scheduler = None
-
-            offline_scheduler = self._offline_scheduler
-            self._offline_scheduler = None
-
-        # Shut down schedulers outside self._lock to prevent deadlocks with ongoing or cancelled jobs
-        if refinement_scheduler is not None:
-            try:
-                refinement_scheduler.shutdown(wait=True, cancel_queued=True)
-            except Exception:
-                pass
-
-        if offline_scheduler is not None:
-            try:
-                offline_scheduler.shutdown(wait=True, cancel_queued=True)
-            except Exception:
-                pass
-
-        with self._streaming_lock:
-            try:
-                self._current_stream_session.close()
-            except Exception:
-                pass
-
-        with self._streaming_lock:
-            try:
-                self._current_stream_session.close()
-            except Exception:
-                pass
+            finally:
+                with self._lock:
+                    self._is_closed = True
+                    schedulers = (self._refinement_scheduler, self._offline_scheduler)
+                    self._refinement_scheduler = self._offline_scheduler = None
+                for scheduler in schedulers:
+                    if scheduler is not None:
+                        scheduler.shutdown(wait=True, cancel_queued=True)
+                with self._streaming_lock:
+                    self._current_stream_session.close()
+                if self._close_backends:
+                    backends = [self._streaming_backend, self._offline_service.backend]
+                    if self._refinement_service is not None:
+                        backends.append(self._refinement_service.backend)
+                    closed = set()
+                    for backend in backends:
+                        close = getattr(backend, "close", None)
+                        if close is not None and id(backend) not in closed:
+                            close()
+                            closed.add(id(backend))
 
     def __enter__(self) -> DualTrackASRCoordinator:
         return self

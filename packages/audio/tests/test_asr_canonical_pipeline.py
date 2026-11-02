@@ -49,7 +49,9 @@ def test_canonical_config_defaults() -> None:
     assert cfg.state_machine_config.min_silence_ms == 100.0
 
 
-@pytest.mark.skipif(not _has_real_models(), reason="Sherpa-ONNX real models unavailable")
+@pytest.mark.skipif(not _has_real_models() or importlib.util.find_spec("faster_whisper") is None
+                   or not (models_root() / "S06_PhoWhisper/S06B_SMALL/ct2_int8/model.bin").is_file(),
+                   reason="Three-track models/runtime unavailable")
 def test_create_canonical_coordinator_lifecycle() -> None:
     """Verify end-to-end lifecycle using create_canonical_coordinator with real models."""
     events: list[TranscriptEvent] = []
