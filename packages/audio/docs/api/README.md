@@ -1,9 +1,9 @@
 # Meeting Intelligence Assistant (MIA) — API Documentation Index
 
 **Phase:** 7C.6 — Public API Documentation & Developer Handoff  
-**Repository:** `VAD_ASR_Diarization`  
-**Branch:** `feat/vad-ingest-adapter`  
-**Status:** Pre-Release Verified (Gate 7C.5.5 Passed)  
+**Repository:** Meeting Intelligence Assistant
+**Status:** Component interface guide. Start with the [current WAV runbook](../RUNBOOK.md).
+Historical phase reports describe the original development environment.
 
 ---
 
@@ -57,11 +57,11 @@ For complete runnable scripts, see the [Runnable Code Examples](#4-runnable-code
 ### 3.1. Python & Runtime Requirements
 - **Python:** 3.12 64-bit recommended (Python 3.13 supported for DSP/VAD).
 - **Core Dependencies:**
-  - `numpy >= 1.26.0`
-  - `soundfile >= 0.12.1`
+  - `numpy >= 2` and `scipy >= 1.13` (declared by `meeting-audio`)
+  - `soundfile >= 0.13` (optional `asr` extra)
   - `sherpa-onnx >= 2.0.1` (Native ONNX Runtime bindings for S01 & S02)
   - `faster-whisper >= 1.0.0` / `ctranslate2 >= 4.0.0` (Native transformer engine for S06B)
-  - `torch >= 2.0.0`
+  - PyTorch is optional for the separate ML module, not required by ONNX ASR.
 
 ### 3.2. Model Checkpoints & Licensing Disclosure
 The production backends utilize pretrained acoustic models:
@@ -76,12 +76,12 @@ The production backends utilize pretrained acoustic models:
 
 ## 4. Runnable Code Examples
 
-Five self-contained, verified examples are provided in `examples/api/`:
+Five self-contained, verified examples are provided in `packages/audio/examples/`:
 
 | Example File | Description | Execution Command | Audio Source / Dependencies |
 |---|---|---|---|
-| [`vad_streaming_example.py`](../../examples/api/vad_streaming_example.py) | Causal online VAD processing with simulated live streaming chunks. | `& "ASR_Benchmark/.venv/Scripts/python.exe" examples/api/vad_streaming_example.py` | In-memory synthetic tone (self-contained, no external files required) |
-| [`vad_offline_example.py`](../../examples/api/vad_offline_example.py) | Batch audio processing comparing causal vs non-causal bidirectional meeting_audio.vad. | `& "ASR_Benchmark/.venv/Scripts/python.exe" examples/api/vad_offline_example.py` | In-memory synthetic tone with noise step (self-contained) |
-| [`asr_streaming_example.py`](../../examples/api/asr_streaming_example.py) | Standalone Track 1 (S01 Zipformer 30M) streaming decoding session. | `& "ASR_Benchmark/.venv/Scripts/python.exe" examples/api/asr_streaming_example.py` | Real audio (`FPTOpenSpeechData_Set001_V0.1_000004.mp3`) with synthetic fallback |
-| [`asr_offline_example.py`](../../examples/api/asr_offline_example.py) | Standalone Track 2 (S02 Zipformer 150M) offline transcription and timeline projection. | `& "ASR_Benchmark/.venv/Scripts/python.exe" examples/api/asr_offline_example.py` | Real audio (`FPTOpenSpeechData_Set001_V0.1_000004.mp3`) with synthetic fallback |
-| [`vad_asr_pipeline_example.py`](../../examples/api/vad_asr_pipeline_example.py) | Complete end-to-end continuous meeting pipeline (VAD + S01 + S02 + S06B). | `& "ASR_Benchmark/.venv/Scripts/python.exe" examples/api/vad_asr_pipeline_example.py` | Real audio (`FPTOpenSpeechData_Set001_V0.1_000004.mp3`) with synthetic fallback |
+| [`vad_streaming_example.py`](../../examples/vad_streaming_example.py) | Causal online VAD processing with simulated live streaming chunks. | `uv run --no-sync python packages/audio/examples/vad_streaming_example.py` | In-memory synthetic tone (self-contained, no external files required) |
+| [`vad_offline_example.py`](../../examples/vad_offline_example.py) | Batch audio processing comparing causal vs non-causal bidirectional VAD. | `uv run --no-sync python packages/audio/examples/vad_offline_example.py` | In-memory synthetic tone with noise step (self-contained) |
+| [`asr_streaming_example.py`](../../examples/asr_streaming_example.py) | Standalone Track 1 (S01 Zipformer 30M) streaming decoding session. | `uv run --no-sync python packages/audio/examples/asr_streaming_example.py` | Real audio (`FPTOpenSpeechData_Set001_V0.1_000004.mp3`) with synthetic fallback |
+| [`asr_offline_example.py`](../../examples/asr_offline_example.py) | Standalone Track 2 (S02 Zipformer 150M) offline transcription and timeline projection. | `uv run --no-sync python packages/audio/examples/asr_offline_example.py` | Real audio (`FPTOpenSpeechData_Set001_V0.1_000004.mp3`) with synthetic fallback |
+| [`vad_asr_pipeline_example.py`](../../examples/vad_asr_pipeline_example.py) | Complete end-to-end continuous meeting pipeline (VAD + S01 + S02 + S06B). | `uv run --no-sync python packages/audio/examples/vad_asr_pipeline_example.py` | Real audio (`FPTOpenSpeechData_Set001_V0.1_000004.mp3`) with synthetic fallback |

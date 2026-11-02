@@ -1,3 +1,10 @@
+# Historical handoff record
+
+This original phase report is retained for provenance. Its test counts and environment
+claims are historical; see the [current runbook](../RUNBOOK.md) for the integrated checkout.
+
+---
+
 # PHASE 7C.6 — VAD & ASR PUBLIC API DOCUMENTATION REPORT
 ## Independent Developer Experience Audit & API Handoff
 
@@ -17,7 +24,7 @@
 Phase 7C.6 executes the formal API documentation, developer experience auditing, and handoff package creation for the Multi-Band Voice Activity Detection (VAD) and Three-Track Automated Speech Recognition (ASR) subsystems.
 
 ### Core Auditing Principles Applied:
-- **Zero Production Mutations:** Preserved 100% of existing production code in `VAD/`, `ASR/`, and `Dictionary/`. All deliverables are strictly isolated to `docs/api/` and `examples/api/`.
+- **Zero Production Mutations:** Preserved 100% of existing production code in `VAD/`, `ASR/`, and `Dictionary/`. All deliverables are strictly isolated to `docs/api/` and `packages/audio/examples/`.
 - **Inspected Reality over Presumed Architecture:** Documented the classes, signatures, and contracts that genuinely exist in the tested working tree snapshot, not imagined or planned abstractions.
 - **Runnable Empirical Verification:** Every example was authored with real imports, executed against the production environment, and verified to run without errors or unhandled exceptions.
 
@@ -109,7 +116,7 @@ Every runnable example was independently executed in the Python 3.12 target virt
 
 To guarantee that documenting and testing the public API caused zero regressions across the codebase:
 - **Full Repository Test Suite Re-Execution:**  
-  Command: `& "ASR_Benchmark/.venv/Scripts/python.exe" -m pytest (Get-ChildItem tests/test_*.py)`  
+  Command: `uv run --no-sync python -m pytest (Get-ChildItem packages/audio/tests/test_*.py)`
   Result: **514 passed in 209.31s** (Task `task-484`, exit code 0).  
   Pass Rate: **100.0% (514/514 tests passed)**.
 - **150 ASR & Integration Regression Tests:**  

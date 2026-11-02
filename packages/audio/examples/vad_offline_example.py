@@ -9,8 +9,6 @@ import sys
 
 import numpy as np
 
-# Ensure repository root is on sys.path
-
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 

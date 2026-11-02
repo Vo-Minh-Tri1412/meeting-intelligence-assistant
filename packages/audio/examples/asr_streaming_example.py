@@ -13,8 +13,6 @@ import numpy as np
 
 from meeting_audio.paths import project_root
 
-# Ensure repository root is on sys.path
-
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -27,33 +25,16 @@ from meeting_audio.asr.backends.sherpa_streaming import (  # noqa: E402
 )
 
 
-def load_or_synthesize_audio(sample_rate: int = 16000) -> np.ndarray:
-    """Load a real speech sample from test_data if available, otherwise synthesize a tone burst."""
-    sample_path = project_root() / "test_data" / "mp3" / "FPTOpenSpeechData_Set001_V0.1_000004.mp3"
-    if sample_path.is_file():
-        try:
-            import soundfile as sf
-            from scipy.signal import resample_poly
-
-            data, sr = sf.read(str(sample_path), dtype="float32")
-            if data.ndim > 1:
-                data = data.mean(axis=1)
-            if sr != sample_rate:
-                # E.g. 48000 -> 16000 (down=3, up=1)
-                data = resample_poly(data, up=sample_rate, down=sr).astype(np.float32)
-            peak = float(np.max(np.abs(data))) if data.size > 0 else 0.0
-            if peak > 1.0:
-                data = data / peak
-            print(f"Loaded real Vietnamese audio: {sample_path.name} ({len(data)/sample_rate:.2f}s)")
-            return np.ascontiguousarray(data, dtype=np.float32)
-        except Exception as exc:
-            print(f"Notice: Failed to load soundfile fixture ({exc}); falling back to synthetic audio.")
-
-    # Fallback synthetic tone
-    duration_s = 3.0
-    t = np.arange(int(duration_s * sample_rate), dtype=np.float32) / sample_rate
-    print("Synthesizing fallback test audio (3.0s tone burst)...")
-    return (0.2 * np.sin(2.0 * np.pi * 300.0 * t)).astype(np.float32)
+def load_demo_audio(sample_rate: int = 16000) -> np.ndarray:
+    """Load the pinned Vietnamese smoke WAV, without synthesizing speech substitutes."""
+    from meeting_audio.application.wav_transcription import decode_wav
+    path = project_root() / "data/raw/asr/sherpa_demo/test_wavs/0.wav"
+    if not path.is_file():
+        raise RuntimeError("Run scripts/fetch_audio_artifacts.py first")
+    audio = decode_wav(path.read_bytes())
+    if audio.sample_rate != sample_rate:
+        raise ValueError("This example uses the pinned 16 kHz demo")
+    return audio.waveform
 
 
 def main() -> None:
@@ -66,7 +47,7 @@ def main() -> None:
     chunk_samples = int(round(chunk_ms * 1e-3 * sample_rate))
 
     # 1. Load audio fixture
-    waveform = load_or_synthesize_audio(sample_rate=sample_rate)
+    waveform = load_demo_audio(sample_rate=sample_rate)
 
     # 2. Configure and instantiate S01 Streaming Backend
     config = StreamingASRConfig(

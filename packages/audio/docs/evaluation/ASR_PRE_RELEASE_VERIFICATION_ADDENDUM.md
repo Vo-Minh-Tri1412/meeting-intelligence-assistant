@@ -1,3 +1,10 @@
+# Historical evaluation addendum
+
+This original report is preserved as historical evidence, not a new certification of the
+packaged checkout. See the [current runbook](../RUNBOOK.md) for current verification scope.
+
+---
+
 # ASR Pre-Release Verification Addendum (Phase 7C.5.5)
 **Document ID:** `ASR-VERIF-7C-5-5-ADDENDUM-01`  
 **Target:** Meeting Intelligence Assistant (MIA) — Multi-Band VAD + Three-Track ASR MVP  

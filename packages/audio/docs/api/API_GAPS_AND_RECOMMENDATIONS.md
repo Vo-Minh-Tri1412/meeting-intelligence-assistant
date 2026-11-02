@@ -1,5 +1,8 @@
 # VAD & ASR Public API Gaps and Recommendations
 
+> Historical audit before package normalization. Packaging, the VAD facade and lifecycle
+> handling have since changed. Use the [current runbook](../RUNBOOK.md) for current behavior.
+
 **Phase:** 7C.6 — Developer Experience Audit  
 **Scope:** Architectural analysis of existing public interfaces in `VAD/` and `ASR/`  
 **Constraint:** Zero production code modifications in Phase 7C.6; recommendations are proposed for future milestones.  

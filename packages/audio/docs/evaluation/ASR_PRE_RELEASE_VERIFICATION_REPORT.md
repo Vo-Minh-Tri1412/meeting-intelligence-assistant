@@ -1,3 +1,11 @@
+# Historical evaluation record
+
+The measurements below describe the original author's benchmark environment. The full
+benchmark corpus and original Vietnamese word-segmentation implementation were not supplied
+in this PR. See the [current runbook](../RUNBOOK.md) for independently runnable checks.
+
+---
+
 # ASR Pre-Release Verification Gate Report (Phase 7C.5.5)
 **Document ID:** `ASR-VERIF-7C-5-5-RELEASE-GATE`  
 **Target:** Meeting Intelligence Assistant (MIA) — Multi-Band VAD + Three-Track ASR MVP  

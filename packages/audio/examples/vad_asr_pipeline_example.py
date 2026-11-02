@@ -10,6 +10,7 @@ Orchestrates:
   - Transcript candidate reconciliation and explicit promotion
 """
 
+import argparse
 import sys
 import time
 from typing import List
@@ -17,8 +18,6 @@ from typing import List
 import numpy as np
 
 from meeting_audio.paths import project_root
-
-# Ensure repository root is on sys.path
 
 if sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -32,48 +31,22 @@ from meeting_audio.asr.coordinator import (  # noqa: E402
 from meeting_audio.asr.reconciliation import PromotionResult  # noqa: E402
 
 
-def load_or_synthesize_continuous_audio(sample_rate: int = 16000) -> np.ndarray:
-    """
-    Construct a realistic 5.5-second meeting audio stream:
-    - 0.0s -> 0.8s: Room background silence
-    - 0.8s -> 4.3s: Vietnamese spoken utterance
-    - 4.3s -> 5.5s: Trailing room silence
-    """
-    sample_path = project_root() / "test_data" / "mp3" / "FPTOpenSpeechData_Set001_V0.1_000004.mp3"
-    if sample_path.is_file():
-        try:
-            import soundfile as sf
-            from scipy.signal import resample_poly
-
-            data, sr = sf.read(str(sample_path), dtype="float32")
-            if data.ndim > 1:
-                data = data.mean(axis=1)
-            if sr != sample_rate:
-                data = resample_poly(data, up=sample_rate, down=sr).astype(np.float32)
-            peak = float(np.max(np.abs(data))) if data.size > 0 else 0.0
-            if peak > 1.0:
-                data = data / peak
-            speech = np.ascontiguousarray(data, dtype=np.float32)
-            print(f"Loaded Vietnamese speech fixture: {sample_path.name} ({len(speech)/sample_rate:.2f}s)")
-        except Exception as exc:
-            print(f"Notice: Failed to load soundfile fixture ({exc}); using synthetic tone.")
-            speech = None
-    else:
-        speech = None
-
-    if speech is None:
-        duration_s = 3.0
-        t = np.arange(int(duration_s * sample_rate), dtype=np.float32) / sample_rate
-        speech = (0.25 * np.sin(2.0 * np.pi * 320.0 * t)).astype(np.float32)
-
-    # Pad with silence before and after
-    pre_silence = np.zeros(int(0.800 * sample_rate), dtype=np.float32)
-    post_silence = np.zeros(int(1.200 * sample_rate), dtype=np.float32)
-    full_stream = np.concatenate([pre_silence, speech, post_silence])
-    return np.ascontiguousarray(full_stream, dtype=np.float32)
+def load_demo_audio(sample_rate: int = 16000) -> np.ndarray:
+    """Load the pinned Vietnamese smoke WAV, without synthesizing speech substitutes."""
+    from meeting_audio.application.wav_transcription import decode_wav
+    path = project_root() / "data/raw/asr/sherpa_demo/test_wavs/0.wav"
+    if not path.is_file():
+        raise RuntimeError("Run scripts/fetch_audio_artifacts.py first")
+    audio = decode_wav(path.read_bytes())
+    if audio.sample_rate != sample_rate:
+        raise ValueError("This example uses the pinned 16 kHz demo")
+    return audio.waveform
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="VAD + S01/S02 on the pinned Vietnamese WAV")
+    parser.add_argument("--refinement", action="store_true", help="Requires separate PhoWhisper runtime/weights")
+    args = parser.parse_args()
     print("=" * 72)
     print("Continuous Meeting Intelligence Pipeline — End-to-End API Example")
     print("=" * 72)
@@ -114,16 +87,16 @@ def main() -> None:
             print(f"\n  [ERROR]           Utt {evt.utterance_id}: {evt.error}")
 
     # 1. Instantiate Canonical Coordinator
-    print("\nInitializing canonical three-track coordinator...")
+    print("\nInitializing canonical coordinator...")
     coordinator = create_canonical_coordinator(
         session_id="meeting-demo-session",
         event_listener=handle_event,
-        enable_s06b_refinement=True,
+        enable_s06b_refinement=args.refinement,
     )
 
     try:
         # 2. Prepare audio stream
-        stream_waveform = load_or_synthesize_continuous_audio(sample_rate=sample_rate)
+        stream_waveform = load_demo_audio(sample_rate=sample_rate)
         total_duration = len(stream_waveform) / sample_rate
         total_chunks = len(stream_waveform) // chunk_samples
         print(f"Ingesting {total_duration:.2f}s stream in {total_chunks} chunks ({chunk_ms:.0f} ms each)...\n")

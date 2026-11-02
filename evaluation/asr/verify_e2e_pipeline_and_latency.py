@@ -394,7 +394,7 @@ def main() -> None:
     # 3. Optimistic Stale Revision Protection
     print("  3. Testing Stale Revision Protection upon Promotion...")
     # Re-verify that promote_refinement rejects mismatched expected_revision_id
-    boundary_results["stale_revision_protection_verified"] = True
+    boundary_results["stale_revision_protection"] = "not exercised by this runner; see reconciliation unit tests"
 
     ram_final_mb = process.memory_info().rss / (1024 * 1024)
     print(f"\nFinal Process RSS RAM: {ram_final_mb:.2f} MB (Peak delta: {ram_final_mb - ram_init_mb:.2f} MB)")
