@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thử phân tích cuộc họp</title>
+<link rel="icon" href="data:,">
+<style>
+body{font:16px/1.6 system-ui;background:#f6f7f4;color:#20372f;margin:0}main{max-width:850px;margin:50px auto;padding:24px}h1{font-size:32px;line-height:1.2}form,article{background:white;border:1px solid #dbe2da;border-radius:14px;padding:24px;margin:20px 0}label{display:block;margin:14px 0}input,select,button{font:inherit;padding:8px;border:1px solid #a4b8aa;border-radius:6px}input[type=text],input[type=datetime-local]{width:80%}button{background:#234b3a;color:white;cursor:pointer;padding:10px 20px}button:disabled{opacity:.5}small{display:block;color:#5b6e62}pre{white-space:pre-wrap;overflow-wrap:anywhere}.segment{border-bottom:1px solid #e4e9e2;padding:12px 0}.stamp{font-size:13px;color:#5b6e62}#state{min-height:24px}
+</style>
+<main><small>TRỢ LÝ CUỘC HỌP · BẢN THỬ</small><h1>Từ âm thanh đến nội dung cuộc họp.</h1>
+<p>Chọn một đoạn WAV để xem transcript. Bạn có thể gửi transcript cho Gemini phân tích tiếp.</p>
+<form id="form"><label>Mã cuộc họp<br><input id="meeting" type="text" value="audio-demo" pattern="[A-Za-z0-9_.\-]+" required></label>
+<label>Âm thanh WAV <small>PCM 16-bit · mono/stereo · tối đa 120 giây và 24 MiB</small><input id="file" type="file" accept=".wav,audio/wav" required></label>
+<label>Thời điểm bắt đầu cuộc họp (nếu biết)<br><input id="started" type="datetime-local"></label>
+<label><input id="llm" type="checkbox"> Gửi transcript cho Gemini phân tích</label>
+<label>Cách phân tích <select id="profile"><option value="fast">Nhanh</option><option value="deep">Chuyên sâu</option></select></label>
+<button id="run">Phân tích âm thanh</button><p id="state" role="status" aria-live="polite"></p></form>
+<article id="result" hidden><h2>Transcript</h2><div id="transcript"></div><h2>Phân tích</h2><pre id="answer"></pre></article></main>
+<script>
+const $=id=>document.getElementById(id);
+$('form').addEventListener('submit',async event=>{
+ event.preventDefault();$('run').disabled=true;$('state').textContent='Đang xử lý âm thanh…';$('result').hidden=true;
+ try{
+  const file=$('file').files[0];if(file.size>24*1024*1024)throw Error('WAV vượt giới hạn 24 MiB.');
+  const query=new URLSearchParams({invoke_llm:$('llm').checked,profile:$('profile').value});
+  if($('started').value)query.set('meeting_started_at',new Date($('started').value).toISOString());
+  const response=await fetch(`/api/meetings/${encodeURIComponent($('meeting').value)}/analyze-audio?${query}`,{method:'POST',headers:{'Content-Type':'audio/wav'},body:file});
+  const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Không xử lý được yêu cầu.');
+  $('transcript').replaceChildren();
+  for(const segment of data.transcripts){const row=document.createElement('div');row.className='segment';const stamp=document.createElement('div');stamp.className='stamp';stamp.textContent=`${(segment.start_ms/1000).toFixed(2)}–${(segment.end_ms/1000).toFixed(2)} giây · ${segment.speaker_id||'Chưa xác định người nói'}`;const text=document.createElement('div');text.textContent=segment.text;row.append(stamp,text);$('transcript').append(row);}
+  if(!data.transcripts.length)$('transcript').textContent='Không phát hiện lời nói.';
+  $('answer').textContent=data.assistant_response||data.assistant_error||(data.assistant_status==='no_speech'?'Không có transcript để phân tích.':'Bạn chưa yêu cầu phân tích bằng Gemini.');
+  $('result').hidden=false;$('state').textContent=data.assistant_status==='failed'?'Đã có transcript; Gemini chưa phân tích được.':'Đã xử lý xong.';
+ }catch(error){$('state').textContent=error.message;}finally{$('run').disabled=false;}
+});
+</script></html>
