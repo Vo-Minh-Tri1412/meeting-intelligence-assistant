@@ -10,7 +10,8 @@ def main() -> None:
         "data/raw/", "data/annotations/", "data/processed/", "artifacts/",
         "runtime/", "evaluation/reports/", ".secrets/", ".dvc/cache/", ".dvc/tmp/",
     )
-    binary_suffixes = {".pt", ".pth", ".ckpt", ".safetensors", ".npz", ".db", ".sqlite", ".sqlite3"}
+    binary_suffixes = {".pt", ".pth", ".ckpt", ".safetensors", ".npz", ".db", ".sqlite", ".sqlite3",
+                       ".onnx", ".bin", ".wav", ".flac", ".mp3"}
     rejected = []
     for value in filter(None, paths):
         path = PurePosixPath(value)

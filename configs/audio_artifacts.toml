@@ -1,0 +1,39 @@
+schema_version = "1.0"
+
+[artifacts.s01]
+repo = "hynt/Zipformer-30M-RNNT-Streaming-6000h"
+revision = "c122fdc21cea4894fd775e9d3fe66ebbc787e26b"
+target = "artifacts/asr/S01_Zipformer_30M/streaming"
+push_allowed = false
+license = "CC-BY-NC-ND-4.0"
+files = [
+  { path = "encoder-epoch-31-avg-11-chunk-32-left-128.fp16.onnx", sha256 = "49577079b22ace4ade7a994743279ce9128c92803dd04b5e7ead809a30107358" },
+  { path = "decoder-epoch-31-avg-11-chunk-32-left-128.fp16.onnx", sha256 = "12274189a3ef638905e0d966a4f1ab090c96447f165190c4aa6b8053ac49b014" },
+  { path = "joiner-epoch-31-avg-11-chunk-32-left-128.fp16.onnx", sha256 = "54f469ec6841deca336e33808514640be9bc1cb222dedfda312cdb2155ae37df" },
+  { path = "config.json", sha256 = "ca8171f8bbd516c050b627582f2125c8f5f1f6ed967ab41b0fa9aae2cf61b492" },
+  { path = "README.md", sha256 = "9a406a4f34764a166ef6611193adeb808f73559f821dda7b8ba7de590a43e795" },
+]
+
+[artifacts.s02]
+repo = "hynt/ZipFormer-150M-CR-CTC-RNNT-6000h"
+revision = "8c3d474d3d74cb247f4b8c7b0f8b48598ac8c1c6"
+target = "artifacts/asr/S02_Zipformer_150M"
+push_allowed = false
+license = "CC-BY-NC-ND-4.0"
+files = [
+  { path = "encoder-epoch-11-avg-2.int8.onnx", sha256 = "827db843495b35ba1153a92494f89e5e58ec31f5393b4f199b39b508f5a9d025" },
+  { path = "decoder-epoch-11-avg-2.int8.onnx", sha256 = "af6c029366f12c1feef320e601d80e6b797a0b3b23d5013b110402bde53991e3" },
+  { path = "joiner-epoch-11-avg-2.int8.onnx", sha256 = "7d0417a93de825ab0002de19acb30500406bb7224074493387f616180b1807f0" },
+  { path = "config.json", sha256 = "ca8171f8bbd516c050b627582f2125c8f5f1f6ed967ab41b0fa9aae2cf61b492" },
+  { path = "README.md", sha256 = "241605ffed8f26369013a755800eaa09da2ca0c5c8d6891965a82e9dcf1f420f" },
+]
+
+[artifacts.demo_audio]
+repo = "csukuangfj/sherpa-onnx-zipformer-vi-2025-04-20"
+revision = "0fc3fea3ccd9c50b439755fa8a6aba546cb3a7d4"
+target = "data/raw/asr/sherpa_demo"
+push_allowed = false
+license = "upstream test fixture; local smoke use only"
+files = [
+  { path = "test_wavs/0.wav", sha256 = "8df4b0109649125ea0c8415bd10a23ad3dc9aa393432021c815a0bafba04cfd7" },
+]

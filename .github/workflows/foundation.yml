@@ -26,6 +26,7 @@ jobs:
       - run: uv run pytest
       - run: uv run ruff check .
       - run: uv run python scripts/check_git_data.py
+      - run: uv run python scripts/check_repository_layout.py
       - run: uv run python scripts/export_contracts.py --check
       - run: npm --prefix apps/web ci
       - run: npm --prefix apps/web run contracts:check
