@@ -178,7 +178,6 @@ def test_chunk16_and_chunk32_artifact_resolution_and_provenance(tmp_path: Path) 
     assert meta_16.joiner_path.name == "joiner-epoch-31-avg-11-chunk-16-left-128.fp16.onnx"
 
     # 3. Real repository artifacts verify SHA-256 provenance against Round 1 benchmark
-    project_root()
     real_s01_dir = models_root() / "S01_Zipformer_30M" / "streaming"
     if real_s01_dir.exists():
         real_meta_32 = resolve_sherpa_streaming_model_paths(
@@ -189,6 +188,7 @@ def test_chunk16_and_chunk32_artifact_resolution_and_provenance(tmp_path: Path) 
         assert real_meta_32.decoder_sha256_prefix == "12274189a3ef6389"
         assert real_meta_32.joiner_sha256_prefix == "54f469ec6841deca"
 
+    if (real_s01_dir / "encoder-epoch-31-avg-11-chunk-16-left-128.fp16.onnx").is_file():
         real_meta_16 = resolve_sherpa_streaming_model_paths(
             StreamingASRConfig(profile=StreamingChunkProfile.CHUNK16)
         )
@@ -561,7 +561,6 @@ def test_independent_multi_session_isolation_and_error_separation(tmp_path: Path
 def _has_sherpa_and_s01_streaming_artifacts() -> bool:
     if importlib.util.find_spec("sherpa_onnx") is None:
         return False
-    project_root()
     s01_dir = models_root() / "S01_Zipformer_30M" / "streaming"
     return (
         (s01_dir / "encoder-epoch-31-avg-11-chunk-16-left-128.fp16.onnx").is_file()

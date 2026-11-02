@@ -9,6 +9,7 @@ and measures detailed latency distributions (P50, P95, Max) and RTF.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -85,7 +86,7 @@ class TelemetryCollector:
 def load_and_prep_audio(rel_path: str, target_sr: int) -> Tuple[np.ndarray, int]:
     """Load audio file from repo, convert to mono float32, and resample if necessary."""
     if rel_path.startswith("../"):
-        audio_path = (REPO_ROOT / "ASR_Benchmark" / rel_path).resolve()
+        audio_path = (REPO_ROOT / "data/raw/asr/benchmark" / rel_path).resolve()
     else:
         audio_path = (REPO_ROOT / rel_path).resolve()
 
@@ -238,6 +239,10 @@ def run_pipeline_scenario(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Historical multi-condition benchmark; requires the separately supplied ASR fixture corpus")
+    parser.parse_args()
+    if not (REPO_ROOT / "data/raw/asr/benchmark/manifests/test_manifest.jsonl").is_file():
+        parser.error("Missing benchmark manifests under data/raw/asr/benchmark; the pinned demo WAV is a separate smoke fixture")
     print("=" * 80)
     print("Phase 7C.5.5 — WP4 & WP5: End-to-End Reliability, Failure Handling & Latency")
     print("=" * 80)

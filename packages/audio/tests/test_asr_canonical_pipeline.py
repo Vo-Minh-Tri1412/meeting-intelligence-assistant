@@ -13,13 +13,12 @@ from meeting_audio.asr import (
     TranscriptEvent,
     create_canonical_coordinator,
 )
-from meeting_audio.paths import models_root, project_root
+from meeting_audio.paths import models_root
 
 
 def _has_real_models() -> bool:
     if importlib.util.find_spec("sherpa_onnx") is None:
         return False
-    project_root()
     s01_dir = models_root() / "S01_Zipformer_30M" / "streaming"
     s02_dir = models_root() / "S02_Zipformer_150M"
     return (

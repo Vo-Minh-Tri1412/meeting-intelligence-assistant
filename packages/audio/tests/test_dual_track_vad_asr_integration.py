@@ -714,7 +714,6 @@ def test_asynchronous_out_of_order_offline_completion() -> None:
 def _has_real_sherpa_s01_and_s02_models() -> bool:
     if importlib.util.find_spec("sherpa_onnx") is None:
         return False
-    project_root()
     s01_dir = models_root() / "S01_Zipformer_30M" / "streaming"
     s02_dir = models_root() / "S02_Zipformer_150M"
     return (
@@ -724,7 +723,13 @@ def _has_real_sherpa_s01_and_s02_models() -> bool:
 
 
 def _load_real_speech_fixture() -> np.ndarray:
-    """Load a short clean meeting fixture from dev manifest or fallback synthesis."""
+    """Load genuine speech; a tone cannot establish transcription correctness."""
+    demo = project_root() / "data/raw/asr/sherpa_demo/test_wavs/0.wav"
+    if demo.is_file() and importlib.util.find_spec("soundfile") is not None:
+        import soundfile as sf
+        audio, rate = sf.read(demo, dtype="float32")
+        assert rate == 16000
+        return np.ascontiguousarray(audio)
     repo_root = project_root()
     dev_manifest = repo_root / "data/raw/asr/benchmark" / "manifests" / "dev_manifest.jsonl"
     if dev_manifest.is_file() and importlib.util.find_spec("soundfile") is not None:
@@ -744,7 +749,7 @@ def _load_real_speech_fixture() -> np.ndarray:
                         if sr != 16000:
                             data = resample_poly(data, up=16000, down=sr).astype(np.float32)
                         return np.ascontiguousarray(data[: 16000 * 3], dtype=np.float32)
-    return synth_burst_audio(seconds=3.0, bursts=((0.5, 2.2),), sr=16000)
+    pytest.skip("No genuine speech fixture available; fetch_audio_artifacts.py provides the pinned WAV")
 
 
 @pytest.mark.skipif(

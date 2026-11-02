@@ -44,7 +44,6 @@ from meeting_audio.vad.pipeline.contracts import VADSegment
 def _has_s01_streaming() -> bool:
     if importlib.util.find_spec("sherpa_onnx") is None:
         return False
-    project_root()
     s01_dir = models_root() / "S01_Zipformer_30M" / "streaming"
     return (
         (s01_dir / "encoder-epoch-31-avg-11-chunk-32-left-128.fp16.onnx").is_file()
@@ -55,7 +54,6 @@ def _has_s01_streaming() -> bool:
 def _has_s02_offline() -> bool:
     if importlib.util.find_spec("sherpa_onnx") is None:
         return False
-    project_root()
     s02_dir = models_root() / "S02_Zipformer_150M"
     return (
         (s02_dir / "encoder-epoch-11-avg-2.int8.onnx").is_file()
@@ -66,7 +64,6 @@ def _has_s02_offline() -> bool:
 def _has_s06b_phowhisper() -> bool:
     if importlib.util.find_spec("faster_whisper") is None:
         return False
-    project_root()
     s06b_dir = models_root() / "S06_PhoWhisper" / "S06B_SMALL" / "ct2_int8"
     return (s06b_dir / "model.bin").is_file() and (s06b_dir / "config.json").is_file()
 

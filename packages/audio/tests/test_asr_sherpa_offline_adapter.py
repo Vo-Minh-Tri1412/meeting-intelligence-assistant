@@ -594,7 +594,6 @@ def test_lifecycle_close_and_context_manager(tmp_path: Path) -> None:
 def test_repository_model_paths_and_probed_variant_metadata() -> None:
     assert EMPIRICALLY_PROBED_SHORT_INPUT_MODELS == ("S02_OFF_INT8_T4", "S01_OFF_INT8")
 
-    project_root()
     s02_dir = models_root() / "S02_Zipformer_150M"
     if s02_dir.exists():
         paths = resolve_sherpa_offline_model_paths(SherpaOfflineConfig(model_variant="S02_OFF_INT8_T4"))
@@ -612,11 +611,9 @@ def test_repository_model_paths_and_probed_variant_metadata() -> None:
 def _has_sherpa_and_s02_artifacts() -> bool:
     if importlib.util.find_spec("sherpa_onnx") is None:
         return False
-    repo_root = project_root()
+    project_root()
     s02_encoder = (
-        repo_root
-        / "ASR_Benchmark"
-        / "Models"
+        models_root()
         / "S02_Zipformer_150M"
         / "encoder-epoch-11-avg-2.int8.onnx"
     )
