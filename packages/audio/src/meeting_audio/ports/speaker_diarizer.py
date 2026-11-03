@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 
 from meeting_audio.domain.audio_slice import AudioSlice
 from meeting_audio.domain.speaker_result import SpeakerResult
+from meeting_audio.domain.speaker_turn import SpeakerTurn
 
 
 class SpeakerDiarizerPort(ABC):
@@ -27,3 +28,25 @@ class SpeakerDiarizerPort(ABC):
         SpeakerResult
             Speaker identification with confidence score.
         """
+
+    async def diarize_turns(self, audio_slice: AudioSlice) -> list[SpeakerTurn]:
+        """Segment an audio window into time-bounded speaker turns.
+
+        Default implementation wraps ``diarize(audio_slice)`` as a single turn
+        spanning ``[audio_slice.start_ms, audio_slice.end_ms]``.
+        """
+        result = await self.diarize(audio_slice)
+        if result.speaker_id is None and result.confidence == 0.0:
+            return []
+        return [
+            SpeakerTurn(
+                start_ms=audio_slice.start_ms,
+                end_ms=audio_slice.end_ms,
+                speaker_id=result.speaker_id,
+                confidence=result.confidence,
+            )
+        ]
+
+    def reset_session(self) -> None:
+        """Reset session-scoped speaker state (no-op by default for stateless mocks)."""
+        return None

@@ -99,3 +99,62 @@ def test_hardware_factory_selects_gpu_only_when_cuda_and_vram_budget_met() -> No
 
     detected = detect_hardware_capabilities()
     assert isinstance(detected, HardwareCapabilities)
+
+
+def _synth_voice_slice(
+    f0_hz: float,
+    formants_hz: tuple[float, float],
+    *,
+    start_ms: int,
+    duration_ms: int = 2000,
+    sample_rate: int = 16000,
+) -> AudioSlice:
+    n_samples = (sample_rate * duration_ms) // 1000
+    t = np.arange(n_samples, dtype=np.float64) / float(sample_rate)
+    sig = (
+        0.6 * np.sin(2.0 * np.pi * f0_hz * t)
+        + 0.3 * np.sin(2.0 * np.pi * formants_hz[0] * t)
+        + 0.2 * np.sin(2.0 * np.pi * formants_hz[1] * t)
+    )
+    sig = (sig / max(float(np.max(np.abs(sig))), 1e-6) * 0.25).astype(np.float32)
+    return AudioSlice(
+        samples=sig,
+        sample_rate=sample_rate,
+        start_ms=start_ms,
+        end_ms=start_ms + duration_ms,
+    )
+
+
+@pytest.mark.asyncio
+async def test_diarizers_distinguish_multiple_speakers_and_segment_turns() -> None:
+    diarizer = PyannoteDiarizer(subwindow_ms=500, step_ms=250)
+
+    slice_spk1 = _synth_voice_slice(115.0, (450.0, 1150.0), start_ms=0, duration_ms=1000)
+    slice_spk2 = _synth_voice_slice(235.0, (850.0, 2350.0), start_ms=1000, duration_ms=1000)
+    slice_spk1_again = _synth_voice_slice(115.0, (450.0, 1150.0), start_ms=2000, duration_ms=1000)
+
+    r1 = await diarizer.diarize(slice_spk1)
+    r2 = await diarizer.diarize(slice_spk2)
+    r3 = await diarizer.diarize(slice_spk1_again)
+
+    assert r1.speaker_id == "speaker-01"
+    assert r2.speaker_id == "speaker-02"
+    assert r3.speaker_id == "speaker-01"
+
+    # Combine Speaker 1 (first 1000ms) + Speaker 2 (next 1000ms) in one 2000ms slice
+    combined_samples = np.concatenate([slice_spk1.samples, slice_spk2.samples])
+    combined_slice = AudioSlice(
+        samples=combined_samples,
+        sample_rate=16000,
+        start_ms=3000,
+        end_ms=5000,
+    )
+    turns = await diarizer.diarize_turns(combined_slice)
+    assert len(turns) >= 2
+    assert turns[0].speaker_id == "speaker-01"
+    assert turns[-1].speaker_id == "speaker-02"
+    assert turns[0].start_ms == 3000
+    assert turns[-1].end_ms == 5000
+
+    diarizer.reset_session()
+    assert diarizer.registry.num_speakers == 0
