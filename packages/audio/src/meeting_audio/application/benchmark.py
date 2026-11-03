@@ -6,6 +6,7 @@ multi-objective Pareto selection for candidate ASR + Diarization model pairs.
 
 from __future__ import annotations
 
+import itertools
 import math
 import unicodedata
 from collections.abc import Sequence
@@ -40,22 +41,79 @@ def compute_wer(reference: str, hypothesis: str) -> float:
     return float(dp[m]) / float(n)
 
 
+def compute_optimal_speaker_mapping(
+    reference_turns: Sequence[tuple[int, int, str]],
+    hypothesis_turns: Sequence[tuple[int, int, str]],
+) -> dict[str, str]:
+    """Find the 1-to-1 hypothesis->reference speaker label mapping that maximizes overlap time."""
+    valid_ref = [(s, e, spk) for s, e, spk in reference_turns if e > s]
+    valid_hyp = [(s, e, spk) for s, e, spk in hypothesis_turns if e > s]
+    if not valid_ref or not valid_hyp:
+        return {}
+
+    ref_labels = sorted({spk for _, _, spk in valid_ref})
+    hyp_labels = sorted({spk for _, _, spk in valid_hyp})
+
+    overlap_matrix: dict[tuple[str, str], int] = {}
+    for hs, he, h_spk in valid_hyp:
+        for rs, re, r_spk in valid_ref:
+            ov = max(0, min(he, re) - max(hs, rs))
+            if ov > 0:
+                overlap_matrix[(h_spk, r_spk)] = overlap_matrix.get((h_spk, r_spk), 0) + ov
+
+    best_score = -1
+    best_map: dict[str, str] = {}
+
+    if len(hyp_labels) <= len(ref_labels):
+        for perm in itertools.permutations(ref_labels, len(hyp_labels)):
+            cand = dict(zip(hyp_labels, perm, strict=False))
+            score = sum(overlap_matrix.get((h, r), 0) for h, r in cand.items())
+            if score > best_score:
+                best_score = score
+                best_map = cand
+    else:
+        for perm in itertools.permutations(hyp_labels, len(ref_labels)):
+            cand = dict(zip(perm, ref_labels, strict=False))
+            score = sum(overlap_matrix.get((h, r), 0) for h, r in cand.items())
+            if score > best_score:
+                best_score = score
+                best_map = cand
+
+    return best_map
+
+
 def compute_der(
     reference_turns: Sequence[tuple[int, int, str]],
     hypothesis_turns: Sequence[tuple[int, int, str]],
+    *,
+    collar_ms: int = 0,
+    optimal_mapping: bool = False,
 ) -> float:
     """Compute time-weighted Diarization Error Rate (DER) over millisecond intervals.
 
-    Supports multi-speaker overlapping segments and deduplicates redundant interval tuples
-    on each elementary sub-interval [t0, t1]:
+    Supports multi-speaker overlapping segments, optional NIST forgiveness collar
+    around reference boundaries, and optional permutation-invariant speaker mapping:
       error(t0, t1) = (t1 - t0) * (max(|Ref|, |Hyp|) - |Ref ∩ Hyp|)
-    normalized by total reference speaker-time.
+    normalized by total evaluated reference speaker-time.
     """
+    if collar_ms < 0:
+        raise ValueError("collar_ms must be non-negative")
+
     valid_ref = [(s, e, spk) for s, e, spk in reference_turns if e > s]
     valid_hyp = [(s, e, spk) for s, e, spk in hypothesis_turns if e > s]
 
     if not valid_ref:
         return 0.0 if not valid_hyp else 1.0
+
+    if optimal_mapping and valid_hyp:
+        mapping = compute_optimal_speaker_mapping(valid_ref, valid_hyp)
+        valid_hyp = [(s, e, mapping.get(spk, spk)) for s, e, spk in valid_hyp]
+
+    collar_zones: list[tuple[int, int]] = []
+    if collar_ms > 0:
+        for s, e, _ in valid_ref:
+            collar_zones.append((max(0, s - collar_ms), s + collar_ms))
+            collar_zones.append((max(0, e - collar_ms), e + collar_ms))
 
     boundaries: set[int] = set()
     for start, end, _ in valid_ref:
@@ -64,6 +122,9 @@ def compute_der(
     for start, end, _ in valid_hyp:
         boundaries.add(start)
         boundaries.add(end)
+    for cs, ce in collar_zones:
+        boundaries.add(cs)
+        boundaries.add(ce)
 
     sorted_pts = sorted(boundaries)
     total_ref_ms = 0
@@ -73,6 +134,9 @@ def compute_der(
         t0, t1 = sorted_pts[k], sorted_pts[k + 1]
         dur = t1 - t0
         if dur <= 0:
+            continue
+
+        if collar_zones and any(cs <= t0 and ce >= t1 for cs, ce in collar_zones):
             continue
 
         ref_spks = {spk for s, e, spk in valid_ref if s <= t0 and e >= t1}

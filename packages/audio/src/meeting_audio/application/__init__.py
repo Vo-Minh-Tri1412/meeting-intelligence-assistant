@@ -3,6 +3,7 @@
 from meeting_audio.application.benchmark import (
     CandidateBenchmarkMetrics,
     compute_der,
+    compute_optimal_speaker_mapping,
     compute_pareto_objective,
     compute_rtf,
     compute_wer,
@@ -57,6 +58,7 @@ __all__ = [
     "VADIngestPort",
     "assign_speakers_to_words",
     "compute_der",
+    "compute_optimal_speaker_mapping",
     "compute_pareto_objective",
     "compute_rtf",
     "compute_wer",
