@@ -18,6 +18,10 @@ from meeting_audio.application.segment_handoff import (
     SegmentAudioHandoff,
 )
 from meeting_audio.application.sliding_window import SlidingWindowSlicer
+from meeting_audio.application.speaker_registry import (
+    OnlineSpeakerRegistry,
+    SpeakerClusterSnapshot,
+)
 from meeting_audio.application.streaming_pipeline import StreamingPipeline
 from meeting_audio.application.transcript_serializer import to_transcript_segment
 from meeting_audio.application.vad_handoff_bridge import (
@@ -30,12 +34,14 @@ __all__ = [
     "BufferUnderrunError",
     "CandidateBenchmarkMetrics",
     "FinalizedSpeechInterval",
+    "OnlineSpeakerRegistry",
     "ReconciliationFSM",
     "RingBuffer",
     "RingBufferVADCoordinator",
     "SegmentAudioHandoff",
     "SegmentSnapshot",
     "SlidingWindowSlicer",
+    "SpeakerClusterSnapshot",
     "StreamingPipeline",
     "VADIngestPort",
     "compute_der",
