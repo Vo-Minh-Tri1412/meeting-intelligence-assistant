@@ -43,15 +43,19 @@ from meeting_audio.domain import (
     AudioWindowNotReadyError,
     PipelineConfig,
     SegmentState,
+    SpeakerEmbedding,
     SpeakerResult,
+    SpeakerTurn,
     SpeechSegmentAudio,
     WaveformBuffer,
     WordResult,
+    compute_cosine_similarity,
     make_speech_segment_audio,
 )
 from meeting_audio.ports import (
     AudioSourcePort,
     SpeakerDiarizerPort,
+    SpeakerEmbeddingExtractorPort,
     SpeechRecognizerPort,
 )
 
@@ -81,7 +85,10 @@ __all__ = [
     "SileroVadDiarizer",
     "SlidingWindowSlicer",
     "SpeakerDiarizerPort",
+    "SpeakerEmbedding",
+    "SpeakerEmbeddingExtractorPort",
     "SpeakerResult",
+    "SpeakerTurn",
     "SpeechRecognizerPort",
     "SpeechSegmentAudio",
     "StreamingPipeline",
@@ -90,6 +97,7 @@ __all__ = [
     "WaveformBuffer",
     "WhisperCppRecognizer",
     "WordResult",
+    "compute_cosine_similarity",
     "compute_der",
     "compute_pareto_objective",
     "compute_rtf",
