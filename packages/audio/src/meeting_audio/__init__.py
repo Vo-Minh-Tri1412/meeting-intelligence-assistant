@@ -1,9 +1,11 @@
 """meeting-audio package: Layer 1 real-time audio streaming, reconciliation, and VAD handoff."""
 
 from meeting_audio.adapters import (
+    AcousticSpectralEmbeddingExtractor,
     FasterWhisperRecognizer,
     HardwareCapabilities,
     PcmStreamAudioSource,
+    PretrainedSpeakerEmbeddingExtractor,
     PyannoteDiarizer,
     SileroVadDiarizer,
     WavFileAudioSource,
@@ -12,6 +14,7 @@ from meeting_audio.adapters import (
     create_speaker_diarizer,
     create_speech_recognizer,
     detect_hardware_capabilities,
+    extract_active_speech_samples,
 )
 from meeting_audio.application import (
     BufferUnderrunError,
@@ -62,6 +65,7 @@ from meeting_audio.ports import (
 )
 
 __all__ = [
+    "AcousticSpectralEmbeddingExtractor",
     "AudioBufferError",
     "AudioDataUnavailableError",
     "AudioSlice",
@@ -77,6 +81,7 @@ __all__ = [
     "OnlineSpeakerRegistry",
     "PcmStreamAudioSource",
     "PipelineConfig",
+    "PretrainedSpeakerEmbeddingExtractor",
     "PyannoteDiarizer",
     "ReconciliationFSM",
     "RingBuffer",
@@ -110,6 +115,7 @@ __all__ = [
     "create_speaker_diarizer",
     "create_speech_recognizer",
     "detect_hardware_capabilities",
+    "extract_active_speech_samples",
     "make_speech_segment_audio",
     "select_pareto_optimal_model",
     "speech_segment_to_audio_slice",
