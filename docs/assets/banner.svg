@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="430" viewBox="0 0 1440 430" role="img" aria-labelledby="title desc">
+  <title id="title">Meeting Intelligence Assistant</title>
+  <desc id="desc">A Vietnamese-first research MVP. The implemented audio path reads WAV, produces source-linked transcripts and invokes Gemini explicitly.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#10232e"/><stop offset="1" stop-color="#193b42"/></linearGradient>
+    <linearGradient id="mint"><stop stop-color="#67dfba"/><stop offset="1" stop-color="#a4f3da"/></linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#cde9e4" stroke-opacity=".035"/></pattern>
+  </defs>
+  <rect width="1440" height="430" rx="24" fill="url(#bg)"/>
+  <rect width="1440" height="430" rx="24" fill="url(#grid)"/>
+  <circle cx="1340" cy="-10" r="310" fill="#68d8b8" opacity=".035"/>
+  <g fill="url(#mint)"><rect x="64" y="52" width="6" height="18" rx="3"/><rect x="75" y="43" width="6" height="36" rx="3"/><rect x="86" y="48" width="6" height="26" rx="3"/><rect x="97" y="55" width="6" height="12" rx="3"/></g>
+  <text x="120" y="66" fill="#b5cdc9" font-family="Segoe UI,Arial,sans-serif" font-size="14" letter-spacing="3">COMPUTATIONAL THINKING · RESEARCH MVP</text>
+  <text x="64" y="151" fill="#f2f7f3" font-family="Segoe UI,Arial,sans-serif" font-size="55" font-weight="700" letter-spacing="-1">Meeting Intelligence</text>
+  <text x="64" y="218" fill="#8ee8ca" font-family="Segoe UI,Arial,sans-serif" font-size="55" font-weight="700" letter-spacing="-1">Assistant</text>
+  <text x="67" y="270" fill="#bdcfce" font-family="Segoe UI,Arial,sans-serif" font-size="21">From recorded conversation to traceable next steps.</text>
+  <g font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="600" letter-spacing="1.2">
+    <rect x="65" y="308" width="133" height="32" rx="16" fill="#315449"/><text x="84" y="329" fill="#b4f2dc">PYTHON CORE</text>
+    <rect x="210" y="308" width="176" height="32" rx="16" fill="#444552"/><text x="230" y="329" fill="#e4d4ac">WEBRTC PROTOTYPE</text>
+    <rect x="398" y="308" width="150" height="32" rx="16" fill="#294754"/><text x="417" y="329" fill="#bedce9">VERSIONED DATA</text>
+  </g>
+  <text x="67" y="386" fill="#799e9d" font-family="Segoe UI,Arial,sans-serif" font-size="13">VIETNAMESE AUDIO  /  EXPLICIT AI CALLS  /  HUMAN LABEL PROVENANCE</text>
+  <g transform="translate(914,70)" font-family="Segoe UI,Arial,sans-serif">
+    <rect width="458" height="290" rx="18" fill="#0d222b" stroke="#456269"/>
+    <text x="26" y="35" fill="#8babae" font-size="12" letter-spacing="2">IMPLEMENTED AUDIO PATH</text>
+    <circle cx="415" cy="29" r="5" fill="#7ce1bd"/>
+    <path d="M50 97V228" stroke="#49676c" stroke-width="2"/>
+    <g><rect x="25" y="61" width="408" height="55" rx="10" fill="#1d3b43"/><circle cx="50" cy="89" r="12" fill="#91e8ca"/><text x="45" y="94" fill="#14352d" font-size="12" font-weight="700">1</text><text x="77" y="94" fill="#e1f3ed" font-size="17">Read &amp; transcribe WAV</text></g>
+    <g><rect x="25" y="130" width="408" height="55" rx="10" fill="#1c3541"/><circle cx="50" cy="158" r="12" fill="#a4ccdf"/><text x="45" y="163" fill="#193340" font-size="12" font-weight="700">2</text><text x="77" y="163" fill="#e1f0f6" font-size="17">Versioned transcript evidence</text></g>
+    <g><rect x="25" y="199" width="408" height="55" rx="10" fill="#3a3b3b"/><circle cx="50" cy="227" r="12" fill="#ebcf94"/><text x="45" y="232" fill="#3c3321" font-size="12" font-weight="700">3</text><text x="77" y="232" fill="#f7ead0" font-size="17">Explicit Gemini analysis</text></g>
+  </g>
+</svg>

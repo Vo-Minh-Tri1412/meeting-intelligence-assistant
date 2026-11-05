@@ -6,7 +6,7 @@ It contains a common overview and three module sections.
 | Section | Source | Owners | Status |
 |---|---|---|---|
 | 1: Project overview | sections/overview.tex | Shared review | Problem, teams and detailed system design |
-| 2: Audio and ASR | sections/audio_asr.tex | Nguyễn Minh Quân, Nguyễn Tấn Tài | Empty |
+| 2: Audio and ASR | sections/audio_asr.tex | Nguyễn Minh Quân, Nguyễn Tấn Tài | CT/concept draft; MVP implementation/test evidence needs updating |
 | 3: ML and LLM | sections/ml_llm.tex | Võ Minh Trí, Trần Hải Thiên | Six-page CT and mathematical design |
 | 4: Workspace and web application | sections/workspace_ui.tex | Nguyễn Hoàng Long, Tô Phúc Thành | Draft concept and review-first design |
 
@@ -38,8 +38,9 @@ split into six focused sources under sections/intelligence/. Its wrapper records
 labels so the page span can be checked after compilation. Each module begins on a fresh page.
 
 Keep diagrams with their explanations and inspect the rendered PDF after edits; a short
-paragraph overflow must not create a nearly empty page. Sections 2 and 4 remain empty for
-their owners. References are shared in refs.bib and appear at the end of the full report.
+paragraph overflow must not create a nearly empty page. Sections 2 and 4 contain concept
+drafts; their owners must align implementation/completion claims with current code and tests.
+References are shared in refs.bib and appear at the end of the full report.
 The completed group report remains subject to the course limit of 30 pages.
 
 Section 3 connects CT to transcript abstraction, context-aware features, masked two-head
