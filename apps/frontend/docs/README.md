@@ -1,8 +1,16 @@
-# Web documentation
+# Web UI implementation notes
 
-Team 3 owns the web UI and integration. The accepted starter is **React + TypeScript + Vite**.
-Changing frameworks is allowed through a coordinated architecture update, with the same contracts.
+Team 3 owns the React/JSX workspace and two-party WebRTC prototype in `apps/frontend`,
+plus the Express/MongoDB/Socket.IO service in `apps/backend`.
 
-Local docs describe project/member views, live transcript revisions, draft proposals, approval,
-calendar/tasks, history and user-visible errors. Transport details belong to Teams 1 and 3.
-The current checked-in page is an environment shell. It is not the meeting application.
+`Workspace` uses server meeting/call-history data. `MeetingRoom` at `/meet/:id` uses real
+WebRTC signaling. The separate `/calendar`, `/history`, `/meeting/:id` and `/media/:id`
+pages are visual previews. Their AI panels, records and processing progress use mocks;
+approval edits remain local. A visible notice links back to `/workspace`.
+They do not indicate that live ASR, proposal execution or calendar persistence is implemented.
+
+Keep UI and shared contract generation synchronized using `contracts:check`. Document an
+actual feature/API connection separately from a visual component or a screenshot fixture.
+Current stack/status and runtime ports are authoritative in the shared
+[tech inventory](../../../docs/architecture/TECH_STACK.md) and
+[implementation matrix](../../../docs/architecture/IMPLEMENTATION_STATUS.md).

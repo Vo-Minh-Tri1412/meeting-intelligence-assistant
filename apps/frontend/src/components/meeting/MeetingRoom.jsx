@@ -10,7 +10,7 @@ const socketUrl = `${window.location.protocol}//${window.location.hostname}:8000
 function MeetingRoom() {
   const { meetingId } = useParams();
   const navigate = useNavigate();
-  const { loggedIn } = useAuth();
+  const { loggedIn, logoutHandle } = useAuth();
   const socketRef = useRef(null);
   const peerRef = useRef(null);
   const localVideoRef = useRef(null);
@@ -35,6 +35,10 @@ function MeetingRoom() {
     const socket = io(socketUrl, { withCredentials: true });
     socketRef.current = socket;
     const pendingCandidates = [];
+    let mediaReady = false;
+    const joinWhenReady = () => {
+      if (active && mediaReady && socket.connected) socket.emit("meeting:join", meetingId);
+    };
 
     const createPeer = () => {
       const peer = new RTCPeerConnection({
@@ -77,8 +81,13 @@ function MeetingRoom() {
       } catch {
         setError("Camera or microphone access is unavailable. You can still join, but video/audio will be disabled.");
       }
-      socket.emit("meeting:join", meetingId);
+      if (!active) return;
+      mediaReady = true;
+      joinWhenReady();
     };
+
+    socket.on("connect", joinWhenReady);
+    socket.on("meeting:error", ({ message }) => setError(message));
 
     socket.on("meeting:joined", ({ participants: existingParticipants = [] }) => {
       setParticipants(existingParticipants);
@@ -125,8 +134,18 @@ function MeetingRoom() {
     socket.on("meeting:chat", (message) => {
       setMessages((current) => [...current, message]);
     });
+    socket.on("disconnect", () => {
+      setRemotePresent(false);
+      setParticipants([]);
+      pendingCandidates.length = 0;
+      peerRef.current?.close();
+      peerRef.current = null;
+      if (remoteVideoRef.current) remoteVideoRef.current.srcObject = null;
+    });
     socket.on("connect_error", (connectionError) => {
       if (connectionError.message === "Not authorized") {
+        logoutHandle();
+        navigate("/login", { replace: true });
         setError("Your login session expired. Return to login and sign in again.");
       } else {
         setError("Unable to connect to the meeting server.");

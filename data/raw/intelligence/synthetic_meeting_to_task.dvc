@@ -1,0 +1,7 @@
+outs:
+- md5: 8039291e5c23200a03a05a3d88435005.dir
+  size: 1414121
+  nfiles: 346
+  hash: md5
+  path: synthetic_meeting_to_task
+  push: false

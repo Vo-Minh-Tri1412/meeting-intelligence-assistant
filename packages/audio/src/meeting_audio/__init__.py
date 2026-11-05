@@ -1,1 +1,1 @@
-"""meeting-audio import namespace. Product implementation is pending."""
+"""Audio processing: VAD, ASR and shared-transcript production."""

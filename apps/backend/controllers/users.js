@@ -4,7 +4,7 @@ import { validEmail, validPassword } from "../utils/validatiton.js";
 
 export const postLogin = async(req, res)=>{  
     console.log("login route")
-    console.log(req.body);             
+             
     //validate the input
     let {emaildId: email, password} = req.body;
 
@@ -48,7 +48,7 @@ export const postSignup = async(req, res)=>{
     } catch (error) {
         return res.status(400).json({msg:error});  
     }
-    console.log(req.body);
+
 
     //fetch user
     try {
@@ -73,10 +73,10 @@ export const postSignup = async(req, res)=>{
     return res.status(201).json({msg: "sign up successful"});
 }
 
-export const getLogout =(req, res)=>{
-    //destroy session;
-    req.session.destroy();
-    return res.session(200).json({msg: "Successfully logouts"})
-}
-
- 
+export const getLogout = (req, res) => {
+    req.session.destroy((error) => {
+        if (error) return res.status(500).json({msg: "Could not end session"});
+        res.clearCookie("AuthCookie");
+        return res.status(200).json({msg: "Successfully logged out"});
+    });
+};

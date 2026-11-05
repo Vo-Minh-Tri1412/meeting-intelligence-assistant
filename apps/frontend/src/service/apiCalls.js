@@ -35,7 +35,7 @@ const ping = async () => {
 };
 
 const logoutApiCall = async () => {
-  let response = await backend.get("logout");
+  let response = await backend.get("/user/logout");
   return response;
 };
 

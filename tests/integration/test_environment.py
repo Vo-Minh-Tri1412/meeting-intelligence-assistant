@@ -26,7 +26,7 @@ def test_health_is_available_without_provider_credentials(monkeypatch):
     assert response.status_code == 200
     assert response.json()["status"] == "foundation_ready"
     assert response.json()["llm_profiles_configured"] is False
-    assert response.json()["inference_implemented"] is False
+    assert response.json()["inference_implemented"] is True
 
 
 def test_configured_profiles_are_distinct_and_secrets_stay_out_of_health():

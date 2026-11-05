@@ -8,7 +8,7 @@
     "start": "nodemon app.js",
     "list-users": "node scripts/list-users.js",
     "reset-password": "node scripts/reset-password.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test tests/*.test.mjs"
   },
   "author": "Bhavin Pragji Patanwadia",
   "license": "ISC",

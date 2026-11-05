@@ -5,10 +5,10 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const require = createRequire(path.join(root, "apps/web/package.json"));
+const require = createRequire(path.join(root, "apps/frontend/package.json"));
 const { compile } = require("json-schema-to-typescript");
 const schemaPath = path.join(root, "packages/contracts/generated/json_schema/transcript.schema.json");
-const destination = path.join(root, "apps/web/src/shared/contracts.generated.ts");
+const destination = path.join(root, "apps/frontend/src/shared/contracts.generated.ts");
 const schema = JSON.parse(await readFile(schemaPath, "utf8"));
 const output = await compile(schema, "TranscriptSegment", {
   bannerComment: "/* Generated from the shared Python contract. Do not edit manually. */",

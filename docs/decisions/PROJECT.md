@@ -4,6 +4,13 @@ Updated: 2026-10-14. The project owner selected PyTorch and authorized resolutio
 architecture choices. The choices below form the current baseline. Feature implementation remains
 a separate task.
 
+Runtime clarification, 2026-11-06: the integrated web prototype uses React/JSX, Express,
+MongoDB and optional Redis for accounts/meeting records; annotation uses SQLite. Generated
+TypeScript contracts do not make the UI a full TS implementation. The task/calendar store
+and execution lifecycle remain pending. Use the [current stack](../architecture/TECH_STACK.md)
+and [implementation status](../architecture/IMPLEMENTATION_STATUS.md) for executable scope;
+the October choices below retain their historical decision context.
+
 ## Scope and ownership
 
 - Live audio is the product input. Team 1 provides timestamped, speaker-labelled transcript segments.
@@ -35,8 +42,8 @@ a separate task.
 | 10: retrieval | Query structured current state directly. Use source-linked keyword/time/entity retrieval for historical meeting text, backed by SQLite FTS5 for the MVP. Semantic retrieval can replace the search adapter when evaluation justifies it. |
 | 14: GPU | Keep accelerator libraries in an optional, isolated ML environment and GPU worker process. API, storage and UI remain independent of GPU imports. The initial Windows/Linux PyTorch profile uses CUDA 12.8 wheels; placement and batch sizes are deployment configuration. |
 
-The web baseline is **React + TypeScript + Vite**. Team 3 may change it through a coordinated
-architecture update while keeping shared interfaces stable.
+The original web baseline was **React + TypeScript + Vite**. The integrated prototype uses
+React/JSX + Vite and generated TypeScript boundary contracts, as clarified above.
 
 ## Streaming, context and state
 
@@ -70,7 +77,8 @@ architecture update while keeping shared interfaces stable.
 - OAuth clients/tokens remain local. Each member authorizes its own account with folder access.
 - Shared docs live under docs; module docs live beside their package. The English LaTeX report
   is shared by all six members: a written common overview and an ML/LLM CT design section.
-  Audio/ASR and workspace module sections remain empty for their owners.
+  Audio/ASR and workspace sections now contain concept drafts; actual implementation/test
+  and individual completion evidence must be updated for the MVP submission.
 
 ## Configuration and delegated implementation choices
 
@@ -79,6 +87,7 @@ architecture, corpus selection, label design and numerical hyperparameters are a
 owning teams. They are not unresolved project approvals and are not reported as completed work.
 No training or evaluation strategy is being prescribed in this decision pass.
 
-Implemented now: environment/configuration, transcript shape validation, shared DVC tooling and
-the report template. ASR, ML training, LLM execution, retrieval indexes, persistence and product UI
-are not implemented merely because their architecture is accepted.
+At the original foundation pass, implementation covered environment/configuration, transcript
+shape validation, DVC tooling and the report template. Current implementation has expanded;
+the linked status/stack inventory records what is runnable. Architecture acceptance alone
+continues to make no claim of implementation or evaluation results.

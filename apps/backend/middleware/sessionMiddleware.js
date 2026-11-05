@@ -9,7 +9,7 @@ const sessionMiddleware =session({
     store: redisStore,
     name: 'AuthCookie',
     credentials:true, 
-    secret: "ThefamousSecretOfWebPrograming#$",
+    secret: process.env.SESSION_SECRET || "development-only-change-me",
     saveUninitialized: false,
     resave: false,
     cookie: { 

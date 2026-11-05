@@ -1,0 +1,8 @@
+outs:
+- md5: 1f70fe25d802e32eb71c8ab4d014bd15.dir
+  size: 40953005
+  nfiles: 2
+  hash: md5
+  path: kncn_group5_20200110
+  push: true
+  remote: gdrive

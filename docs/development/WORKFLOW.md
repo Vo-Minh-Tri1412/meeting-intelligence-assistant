@@ -2,7 +2,7 @@
 
 ## Environments
 
-Default Python environment: uv sync --locked. Web: npm --prefix apps/web ci.
+Default Python environment: uv sync --locked. Web: npm --prefix apps/frontend ci.
 Data tools: uv sync --locked --group data; invoke DVC with uv run --locked --group data dvc.
 PyTorch is an optional ml extra in a separate environment; see
 [ML setup](../../packages/intelligence/docs/ml/README.md).

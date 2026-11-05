@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { LogOut, Settings } from "lucide-react";
 import { useAuth } from "../conextAPI/authContext";
+import { logoutApiCall } from "../../service/apiCalls";
 
 const FALLBACK_EMAIL = "developer@meeting.ai";
 
@@ -11,9 +12,10 @@ export default function AccountMenu() {
   const email = localStorage.getItem("username") || FALLBACK_EMAIL;
   const initials = email.slice(0, 2).toUpperCase();
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await logoutApiCall(); } catch { /* Expired sessions still clear local auth. */ }
     logoutHandle();
-    navigate("/login");
+    navigate("/login", { replace: true });
   };
 
   return (

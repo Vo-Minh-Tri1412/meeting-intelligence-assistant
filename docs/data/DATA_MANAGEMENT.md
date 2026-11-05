@@ -42,8 +42,15 @@ The configured remote is gdrive, pointing to the team's
 [dedicated folder](https://drive.google.com/drive/folders/14R6kkHOmvNQ1ZVZ2FjrZFY21PldDu5-l).
 On 2026-10-13, configuration verified the owner account and folder write access.
 A fictional payload passed add/push/pull through Google Drive with a fresh local cache.
-Real corpora and models have not been selected or registered yet.
+Module 2 corpora are now registered; see the [dataset registry](INTELLIGENCE_DATASETS.md).
+No trained model is registered.
 Members need Drive folder access and their own local OAuth authorization.
+
+On 2026-11-06, the full Vietnamese meeting fixture (MP4, automatic subtitles, derived WAV
+and receipts) was uploaded and verified by a fresh-cache restore. Its explicit private-team
+sharing policy is separate from immutable source receipts and from public redistribution.
+See the [meeting recording catalog](MEETING_TEST_RECORDINGS.md) for the targeted pull command.
+Other corpora and model pointers retain their existing sharing policies.
 
 To verify local tooling or the authorized Drive transfer:
 

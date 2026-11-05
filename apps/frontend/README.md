@@ -1,18 +1,34 @@
-# Connect Me client
+# Meeting Intelligence frontend
 
-This is the React frontend from `C:\Connect_Me-main\client`.
-
-## Run
-
-Install dependencies and start the Vite development server:
+React 18 / JavaScript (JSX), Vite 5, Tailwind CSS and DaisyUI. Shared transcript types
+are generated TypeScript; the application itself has not migrated fully to TypeScript.
 
 ```powershell
-npm install
-npm run dev
+npm --prefix apps/frontend ci
+npm --prefix apps/frontend run dev
 ```
 
-The client runs on `http://localhost:3000` and connects to the Express
-backend at `http://localhost:8000`.
+The default UI is `http://localhost:3000`, with Express/Socket.IO on port 8000.
+MongoDB is required for web accounts and meeting records; Redis is optional for development.
+The [backend](../backend/README.md) reads the repository-root `.env`.
 
-The backend requires MongoDB and Redis using the configuration in
-`server/config`.
+Backend-connected routes are `/login`, `/signup`, `/workspace` and `/meet/:meetingId`.
+The room is a two-party WebRTC prototype with chat and mic/camera controls. Server-side
+membership checks protect room entry/signaling. An expired HTTP session clears local auth;
+reconnected sockets rejoin after local media preparation.
+
+The default `/` opens `/calendar`. `/calendar`, `/history`, `/meeting/:meetingId` and
+`/media/:mediaId` are visual test pages with an explicit preview notice. Calendar/history,
+AI transcripts/proposals, upload/analysis progress and approvals use mock data or local state.
+AI panels are mounted in `/meeting` and `/media`; these are distinct from the real `/meet`
+signaling route. Uploads in this preview do not invoke ASR/Gemini or persist server records.
+Browser-call audio does not yet feed Python ASR/Gemini.
+The separate `/audio-demo` screen on port 8001 is an integration test UI.
+
+```powershell
+npm --prefix apps/frontend run contracts:check
+npm --prefix apps/frontend run build
+```
+
+See [current tech stack](../../docs/architecture/TECH_STACK.md) and
+[implementation status](../../docs/architecture/IMPLEMENTATION_STATUS.md).

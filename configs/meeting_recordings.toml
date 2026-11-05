@@ -1,0 +1,23 @@
+schema_version = "1.0"
+
+[recordings.kncn_group5_20200110]
+url = "https://www.youtube.com/watch?v=2DKM1Vu6F1k"
+video_id = "2DKM1Vu6F1k"
+title = "Họp nhóm 5 làm báo cáo cuối khóa KNCN CĐT13A"
+meeting_date = "2020-01-10"
+expected_duration_seconds = 1280
+max_video_height = 720
+raw_target = "data/raw/asr/meeting_recordings/kncn_group5_20200110"
+processed_target = "data/processed/asr/meeting_recordings/kncn_group5_20200110"
+purpose = "Held-out full-meeting integration testing"
+training_allowed = false
+push_allowed = false
+license = "Upstream YouTube content; redistribution permission not asserted"
+
+# Owner authorized transfer to the existing private team DVC folder on 2026-11-06.
+# Separate sharing policy preserves the immutable acquisition/source receipt above.
+[private_remote.kncn_group5_20200110]
+enabled = true
+remote = "gdrive"
+scope = "team-private"
+authorization = "Project owner explicitly requested Google Drive upload in this chat, 2026-11-06"

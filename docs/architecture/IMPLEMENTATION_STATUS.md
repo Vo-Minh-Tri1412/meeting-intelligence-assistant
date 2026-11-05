@@ -1,0 +1,65 @@
+# Implementation status
+
+Updated: 2026-11-06. This page describes executable code; the decision record and CT report
+also contain design goals. A configured model or written contract is not an implemented tool.
+
+## LLM capability count
+
+There are **three real invocation workflows**, **two manually selected profiles**, and
+**zero executable task/calendar tools**. HTTP, CLI and browser transports of the WAV use case
+count as one workflow, not three separate AI features.
+
+| Workflow | Input → output | Actual integration |
+|---|---|---|
+| Meeting agent | Interactive messages or a UTF-8 transcript → assistant text | `meeting-agent`; official `google-genai` SDK, multi-turn memory and explicit context guard |
+| Audio analysis | WAV → VAD/S01/S02 → shared transcript → optional assistant text | `meeting-audio-demo`, `/audio-demo` and `POST /api/meetings/{id}/analyze-audio` share one use case |
+| Annotation suggestion | Dialogue prefix ending at a selected anchor → `non/fast/deep` plus reason | Context Annotation Studio; structured schema, AI provenance and human review |
+
+The fast profile uses low thinking effort; deep uses high effort. Model IDs come from
+configuration. Selection is manual. The documentation update does not establish current
+account access/quota or a new live deep-model benchmark.
+
+The agent prompt can describe proposed changes, cite evidence and ask for missing owners,
+dates or identities. Its prose is not a validated canonical proposal batch.
+
+## Six designed operations, no execution handlers yet
+
+| Operation in the proposal design | Executable validator/tool/workspace mutation |
+|---|---|
+| `create_task`, `update_task`, `cancel_task` | Not implemented |
+| `create_event`, `update_event`, `cancel_event` | Not implemented |
+
+Provider automatic function calling is disabled. The tool-definition/handler directories
+are placeholders; no approved task/calendar writes are connected to Gemini. RAG, automatic
+ML gating/escalation, final reconciliation and durable LLM checkpoints are also future work.
+
+## Module status
+
+| Area | Implemented | Remaining boundary |
+|---|---|---|
+| Audio | VAD/STFT, S01 streaming backend, S02 offline backend, optional PhoWhisper adapter, file normalization and shared transcript output | Live browser PCM → ASR transport and diarization |
+| Full-file test | Disk-backed uploads, bounded reader blocks, configurable budgets, one source timeline; 21-minute fixture acquired and processed | Recognition output remains fragmented; no human reference or WER claim |
+| Intelligence | Gemini adapter, manual profiles, bounded conversation context and safe provider errors | Executable proposals, retrieval and automatic routing |
+| ML/data | Untrained two-head PyTorch baseline, DVC acquisition, source policy and split/leakage guards | Reviewed router labels, training and measured model evaluation |
+| Annotation | Human/AI labels, selection anchors, append-only history, SQLite WAL and DVC exports | Confidence/curation drafts in a separate local checkout are not merged features |
+| Web workspace | React/JSX views, account login, meeting records, two-party WebRTC and chat prototype | Browser meeting audio does not feed Python ASR/Gemini; AI panel files still contain mocks |
+| Business workspace | Shared proposal design and ownership boundaries | Task/calendar application, conflict handling, undo and durable proposal lifecycle |
+
+## UI boundaries
+
+- `/audio-demo` is explicitly an **integration test UI**, added while normalizing the audio work.
+- The React workspace and meeting UI originate in PR #12. The integration follow-up repairs
+  path/contract synchronization, room authorization, password/session handling and optional Redis behavior.
+- `/calendar`, `/history`, `/meeting/:id` and `/media/:id` are visual test pages with a visible
+  preview notice. AI panels are mounted in the meeting/media previews; their mock data,
+  simulated processing and local approve/edit state do not represent live model calls or saved changes.
+- `/workspace` and `/meet/:id` retain the backend-connected meeting prototype. The latter
+  is distinct from the mock `/meeting/:id` route and has no live ASR/Gemini panel connection.
+- README screenshots use fictional API responses and synthetic media. See the asset provenance note.
+
+## Evidence and limits
+
+The full-file run produced 209 non-empty segments over a 1279.745-second fixture. It verifies
+file handling/timeline continuity, not recognition or extraction accuracy. See
+[full-meeting verification](../../packages/audio/docs/FULL_MEETING_TEST.md).
+Dataset payloads, private Drive credentials, live SQLite state and model weights remain outside Git.

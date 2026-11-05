@@ -1,0 +1,7 @@
+outs:
+- md5: 056eed3f8f73ba8b909c8f64f13e6070.dir
+  size: 50838212
+  nfiles: 6
+  hash: md5
+  path: streaming
+  push: false

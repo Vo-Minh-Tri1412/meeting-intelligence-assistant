@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerMeetingHandlers} from '../websocket/meetingHandlers.js';
+import {createMeetingJoin} from '../controllers/meetingJoin.js';
+import {createCallEndHandler} from '../websocket/callEndHandler.js';
+
+const meeting={owner:{emailId:'owner@example.test'},user:{emailId:'guest@example.test'},password:'hashed'};
+function environment(){
+  const broadcasts=[];
+  const io={sockets:{adapter:{rooms:new Map()},sockets:new Map()},
+    to:room=>({emit:(event,payload)=>broadcasts.push({room,event,payload})})};
+  function socket(id,email){
+    const handlers=new Map(),sent=[];
+    const s={id,connected:true,data:{},rooms:new Set([id]),sent,
+      request:{session:{user:{emailId:email}}},
+      on:(event,fn)=>handlers.set(event,fn),emit:(event,payload)=>sent.push({event,payload}),
+      to:room=>({emit:(event,payload)=>broadcasts.push({room,event,payload})}),
+      join(room){this.rooms.add(room);if(!io.sockets.adapter.rooms.has(room))io.sockets.adapter.rooms.set(room,new Set());io.sockets.adapter.rooms.get(room).add(id);},
+      leave(room){this.rooms.delete(room);io.sockets.adapter.rooms.get(room)?.delete(id);},
+      fire:(event,payload)=>handlers.get(event)?.(payload)};
+    io.sockets.sockets.set(id,s);
+    registerMeetingHandlers(io,s,async id=>{if(id!=='room-a')throw Error('missing');return meeting;});
+    return s;
+  }
+  return {io,socket,broadcasts};
+}
+
+test('non-members cannot join or forward an SDP offer',async()=>{
+  const e=environment(),s=e.socket('outsider','outsider@example.test');
+  await s.fire('meeting:join','room-a');
+  s.fire('meeting:offer',{type:'offer'});
+  assert.equal(s.rooms.has('meeting:room-a'),false);
+  assert.equal(s.sent[0].event,'meeting:error');
+  assert.equal(e.broadcasts.length,0);
+});
+test('authorized peers relay only in their joined room and cannot leave another room',async()=>{
+  const e=environment(),owner=e.socket('owner','owner@example.test'),guest=e.socket('guest','guest@example.test');
+  await owner.fire('meeting:join','room-a');await guest.fire('meeting:join','room-a');
+  guest.fire('meeting:offer',{type:'offer'});
+  assert.equal(e.broadcasts.at(-1).room,'meeting:room-a');
+  assert.equal(e.broadcasts.at(-1).event,'meeting:offer');
+  const count=e.broadcasts.length;
+  guest.fire('meeting:leave','another-room');assert.equal(e.broadcasts.length,count);
+  guest.fire('meeting:leave','room-a');assert.equal(guest.data.meetingRoom,undefined);
+  const after=e.broadcasts.length;guest.fire('meeting:offer',{});assert.equal(e.broadcasts.length,after);
+});
+test('a third socket is rejected by the two-party room limit',async()=>{
+  const e=environment();
+  await e.socket('one','owner@example.test').fire('meeting:join','room-a');
+  await e.socket('two','guest@example.test').fire('meeting:join','room-a');
+  const third=e.socket('three','owner@example.test');await third.fire('meeting:join','room-a');
+  assert.equal(third.rooms.has('meeting:room-a'),false);
+  assert.match(third.sent.at(-1).payload.message,/two connected/);
+});
+test('a failed meeting lookup produces a safe error instead of a rejected promise',async()=>{
+  const s=environment().socket('one','owner@example.test');
+  await assert.doesNotReject(()=>s.fire('meeting:join','missing'));
+  assert.equal(s.sent.at(-1).event,'meeting:error');
+});
+
+function response(){return {statusCode:200,status(value){this.statusCode=value;return this;},json(value){this.body=value;return this;}};}
+function joinHandler(comparePassword,claimParticipant=async()=>{}){
+  return createMeetingJoin({getMeeting:async()=>({...meeting,user:{emailId:''}}),claimParticipant,
+    comparePassword,validUUID:x=>x,validPassword:x=>x});
+}
+test('a wrong password never claims a slot or mutates the session',async()=>{
+  let claimed=false;const req={session:{user:{emailId:'new@example.test'}},body:{meetId:'room-a',password:'wrong1'}},res=response();
+  await joinHandler(async()=>false,async()=>{claimed=true;})(req,res);
+  assert.equal(res.statusCode,403);assert.equal(claimed,false);assert.equal(req.session.user.meetId,undefined);
+});
+test('a valid password claims the participant before committing session membership',async()=>{
+  const req={session:{user:{emailId:'new@example.test'}},body:{meetId:'room-a',password:'valid1'}},res=response();
+  await joinHandler(async()=>true,async()=>{assert.equal(req.session.user.meetId,undefined);})(req,res);
+  assert.equal(res.statusCode,200);assert.equal(req.session.user.meetId,'room-a');
+});
+test('a simultaneous room claim cannot grant membership after the slot is full',async()=>{
+  const req={session:{user:{emailId:'new@example.test'}},body:{meetId:'room-a',password:'valid1'}},res=response();
+  await joinHandler(async()=>true,async()=>{throw Object.assign(Error('full'),{code:'MEETING_FULL'});})(req,res);
+  assert.equal(res.statusCode,409);assert.equal(req.session.user.meetId,undefined);
+});
+test('callEnd without Redis remains a safe no-op',async()=>{
+  await assert.doesNotReject(createCallEndHandler(null,{emailId:'owner@example.test'},{emit(){throw Error('unexpected');}}));
+});
+test('a Redis command failure is caught and reported safely',async()=>{
+  const sent=[];const client={get:async()=>{throw Error('disconnected');}};
+  await assert.doesNotReject(createCallEndHandler(client,{emailId:'owner@example.test'},{emit:(...args)=>sent.push(args)}));
+  assert.equal(sent[0][0],'call:error');
+});

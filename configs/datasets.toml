@@ -1,0 +1,75 @@
+schema_version = "1.0"
+
+[datasets.massive_vi]
+kind = "massive_tar"
+version = "1.1"
+url = "https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz"
+archive_sha256 = "4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577"
+target = "data/raw/intelligence/massive_vi_1_1"
+homepage = "https://github.com/alexa/massive"
+license = "CC-BY-4.0"
+push_allowed = true
+training_allowed = true
+expected_records = 16521
+
+[datasets.phoatis]
+kind = "github_zip"
+repo = "VinAIResearch/JointIDSF"
+revision = "6576fc3d40fbb8de35c9ad468b37bcbb14e6a9bb"
+prefix = "PhoATIS/"
+target = "data/raw/intelligence/phoatis"
+homepage = "https://github.com/VinAIResearch/JointIDSF"
+license = "research-education-only; no redistribution"
+push_allowed = false
+training_allowed = true
+
+[datasets.phoatis_disfluency]
+kind = "github_zip"
+repo = "VinAIResearch/PhoATIS_Disfluency"
+revision = "256b700a970a0c228ba904d36e329fa018031652"
+prefix = "data/"
+target = "data/raw/intelligence/phoatis_disfluency"
+homepage = "https://github.com/VinAIResearch/PhoATIS_Disfluency"
+license = "research-education-only; no redistribution"
+push_allowed = false
+training_allowed = true
+
+[datasets.synthetic_meeting_to_task]
+kind = "huggingface"
+repo = "pibblescripter/synthetic-meeting-to-task"
+revision = "44ad014c1b016a4cbbaea84754c9569ecc446c04"
+target = "data/raw/intelligence/synthetic_meeting_to_task"
+homepage = "https://huggingface.co/datasets/pibblescripter/synthetic-meeting-to-task"
+license = "unspecified; quarantine"
+push_allowed = false
+training_allowed = false
+expected_cases = 86
+
+[datasets.viwoz]
+kind = "unavailable"
+homepage = "https://arxiv.org/abs/2203.07742"
+license = "dataset license not verified; article license is not a dataset license"
+push_allowed = false
+training_allowed = false
+reason = "Paper verified; no authoritative downloadable dataset artifact verified."
+
+[datasets.qmsum]
+kind = "github_zip"
+repo = "Yale-LILY/QMSum"
+revision = "83d7768c1f2b4dfeb091385d3dc7e239b8e5bb7e"
+prefix = "data/ALL/jsonl/"
+target = "data/raw/intelligence/qmsum"
+homepage = "https://github.com/Yale-LILY/QMSum"
+license = "MIT; retain source corpus attribution"
+push_allowed = false
+training_allowed = true
+
+[datasets.seadialogues]
+kind = "huggingface"
+repo = "SEACrowd/SEADialogues"
+revision = "b31c2e8adaf85dbab2fd147faf9dc9bf7aef500a"
+target = "data/raw/intelligence/seadialogues"
+homepage = "https://huggingface.co/datasets/SEACrowd/SEADialogues"
+license = "CC-BY-SA-4.0; synthetic dialogue variants"
+push_allowed = false
+training_allowed = true

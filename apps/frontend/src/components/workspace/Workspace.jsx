@@ -17,7 +17,7 @@ const formatDate = (value) => {
 const initials = (email = "") => email.slice(0, 2).toUpperCase();
 
 function Workspace() {
-  const { loggedIn } = useAuth();
+  const { loggedIn, logoutHandle } = useAuth();
   const navigate = useNavigate();
   const [activeView, setActiveView] = useState("Meetings");
   const [workspace, setWorkspace] = useState(null);
@@ -41,7 +41,8 @@ function Workspace() {
       setWorkspace(response.data);
     } catch (requestError) {
       if (requestError.response?.status === 403) {
-        navigate("/login");
+        logoutHandle();
+        navigate("/login", { replace: true });
       } else {
         setError(requestError.response?.data?.msg || "Unable to load workspace data.");
       }

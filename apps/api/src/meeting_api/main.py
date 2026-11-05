@@ -1,13 +1,16 @@
 """HTTP health and WebRTC signaling endpoints."""
 
 from collections import defaultdict
+from pathlib import Path
 from typing import DefaultDict
 
-from fastapi import FastAPI
-from fastapi import WebSocket
+from fastapi import FastAPI, WebSocket
+from fastapi.responses import FileResponse
 from starlette.websockets import WebSocketDisconnect
 
+from meeting_api.orchestration.audio_analysis import AudioAnalysisService
 from meeting_api.settings import Settings
+from meeting_api.transport.http.audio import audio_router
 
 
 class RoomManager:
@@ -34,10 +37,15 @@ class RoomManager:
                 await client.send_json(message)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, audio_service: AudioAnalysisService | None = None) -> FastAPI:
     active_settings = settings if settings is not None else Settings()
     app = FastAPI(title="Meeting Intelligence Assistant", version="0.1.0")
     rooms = RoomManager()
+    app.include_router(audio_router(audio_service or AudioAnalysisService()))
+
+    @app.get("/audio-demo", include_in_schema=False)
+    def audio_demo():
+        return FileResponse(Path(__file__).parent / "static/audio_demo.html")
 
     @app.get("/api/health")
     def health() -> dict[str, str | bool]:
@@ -45,7 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": "foundation_ready",
             "environment": active_settings.app_env,
             "llm_profiles_configured": active_settings.profiles_configured,
-            "inference_implemented": False,
+            "inference_implemented": True,
         }
 
     @app.websocket("/api/ws/{room_id}")

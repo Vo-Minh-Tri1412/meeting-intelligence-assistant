@@ -13,7 +13,7 @@ export const storeMeetId =async(meetId, emailId, password, name = "")=>{
     password = validString(password, "password", 6);
     password = await hash.generateHash(password);
 
-    console.log(`in data function: ${meetId} ${emailId} ${password}`)
+    
  
     //databse reference
     const meetsCollection = await meets();
@@ -43,7 +43,7 @@ export const storeMeetId =async(meetId, emailId, password, name = "")=>{
     }
     else{
         //if the meet information exist then update the meet id and password
-        let result = await meetsCollection.findOneAndUpdate({"owner.emailId": emailId},{$set: {meetId: meetId, password: password, name: name}}, {returnDocument: 'after'});
+        let result = await meetsCollection.findOneAndUpdate({"owner.emailId": emailId},{$set: {meetId: meetId, password: password, name: name, user: {emailId: "", permision: ""}}}, {returnDocument: 'after'});
 
         //if the query fails
         if(result.lastErrorObject.n === 0){
@@ -100,11 +100,12 @@ export const updateStoredMeetInfo =async(meetId, emailId)=>{
     let result;
 
     //Query the databse
-    result = await meetsCollection.findOneAndUpdate({meetId:meetId},{$set: {"user.emailId":emailId}},{returnDocument: 'after'});
+    result = await meetsCollection.findOneAndUpdate({meetId:meetId, "user.emailId": {$in: ["", emailId]}},{$set: {"user.emailId":emailId}},{returnDocument: 'after'});
     
-    //if query failed
-    if(result.lastErrorObject.n === 0){
-        throw `could not Join`;
+    if (!result.value) {
+        const error = new Error("Meeting is full");
+        error.code = "MEETING_FULL";
+        throw error;
     }
     return result;
 }
