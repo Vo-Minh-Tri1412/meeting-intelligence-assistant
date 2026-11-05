@@ -1,7 +1,7 @@
 # Full-meeting file verification — 2026-11-05
 
 The registered KNCN group-5 recording was downloaded as a 720p MP4 with Vietnamese
-automatic captions, then converted to 16 kHz mono PCM WAV. Both versions have local-only
+automatic captions, then converted to 16 kHz mono PCM WAV. Both versions have
 DVC pointers and SHA-256/source/derivation receipts; see the
 [recording catalog](../../../docs/data/MEETING_TEST_RECORDINGS.md).
 
@@ -36,3 +36,11 @@ No human transcript or task/owner/deadline reference has been prepared. The YouT
 are automatic and contain visible recognition errors; neither WER nor extraction accuracy
 is claimed. Raw audio, video, captions and runtime results remain outside Git. No training
 or automatic workspace changes were run.
+
+## Drive transfer completed — 2026-11-06
+
+The owner subsequently authorized private Google Drive transfer. Both pointers now enable
+push to the configured `gdrive` remote. All seven referenced cache objects were uploaded;
+a disposable repository with an empty workspace and fresh cache fetched them and restored
+the video, captions, WAV and both receipts with matching hashes. This completes the fixture
+backup/restore work; recognition-quality limitations described above remain separate.

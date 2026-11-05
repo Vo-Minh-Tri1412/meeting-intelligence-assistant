@@ -46,6 +46,12 @@ Module 2 corpora are now registered; see the [dataset registry](INTELLIGENCE_DAT
 No trained model is registered.
 Members need Drive folder access and their own local OAuth authorization.
 
+On 2026-11-06, the full Vietnamese meeting fixture (MP4, automatic subtitles, derived WAV
+and receipts) was uploaded and verified by a fresh-cache restore. Its explicit private-team
+sharing policy is separate from immutable source receipts and from public redistribution.
+See the [meeting recording catalog](MEETING_TEST_RECORDINGS.md) for the targeted pull command.
+Other corpora and model pointers retain their existing sharing policies.
+
 To verify local tooling or the authorized Drive transfer:
 
     uv run --locked --group data python scripts/verify_dvc.py

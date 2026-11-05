@@ -13,3 +13,11 @@ purpose = "Held-out full-meeting integration testing"
 training_allowed = false
 push_allowed = false
 license = "Upstream YouTube content; redistribution permission not asserted"
+
+# Owner authorized transfer to the existing private team DVC folder on 2026-11-06.
+# Separate sharing policy preserves the immutable acquisition/source receipt above.
+[private_remote.kncn_group5_20200110]
+enabled = true
+remote = "gdrive"
+scope = "team-private"
+authorization = "Project owner explicitly requested Google Drive upload in this chat, 2026-11-06"

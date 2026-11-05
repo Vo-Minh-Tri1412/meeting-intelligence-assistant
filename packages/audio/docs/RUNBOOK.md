@@ -91,8 +91,18 @@ uv run --no-sync meeting-audio-demo data/processed/asr/meeting_recordings/kncn_g
 ```
 
 The downloader uses FFmpeg and Node.js 22+ on PATH. Source/derived receipts include hashes,
-tool versions and the derivation link. Both DVC pointers disable remote push. Automatic
+tool versions and the derivation link. The owner authorized private team Drive sharing for
+this recording on 2026-11-06; its two DVC pointers now target `gdrive` with push enabled.
+Source acquisition receipts remain unchanged and training stays disabled. Automatic
 YouTube captions are reference material for review, not human ground truth or training labels.
+
+The video, captions and WAV were pushed and restored successfully using a fresh cache.
+Members with Drive folder access and local OAuth can pull the fixture directly:
+
+```powershell
+uv run --locked --group data dvc pull -r gdrive data/raw/asr/meeting_recordings/kncn_group5_20200110.dvc data/processed/asr/meeting_recordings/kncn_group5_20200110.dvc
+uv run --locked --group data python scripts/fetch_meeting_recording.py --verify
+```
 
 ## Scope
 
