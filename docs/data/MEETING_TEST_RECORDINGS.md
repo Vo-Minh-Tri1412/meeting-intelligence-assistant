@@ -1,7 +1,9 @@
 # Full-meeting evaluation recordings
 
 Registry: `configs/meeting_recordings.toml`. These recordings are held out for integration
-testing; `training_allowed=false` and `push_allowed=false` are explicit source policies.
+testing. Training remains disabled. Source/acquisition facts remain immutable; the separate
+`private_remote` policy records the owner's authorization to upload this fixture to the
+existing private team Google Drive DVC remote on 2026-11-06.
 
 ## KNCN group 5 — 2020-01-10
 
@@ -18,9 +20,29 @@ testing; `training_allowed=false` and `push_allowed=false` are explicit source p
 The video and Vietnamese automatic VTT captions live under
 `data/raw/asr/meeting_recordings/kncn_group5_20200110/`.
 The WAV lives under `data/processed/asr/meeting_recordings/kncn_group5_20200110/`.
-Both folders include SHA-256 receipts and adjacent local-only DVC pointers. Source/derived
+Both folders include SHA-256 receipts and adjacent DVC pointers targeting `gdrive`. Source/derived
 payloads stay outside Git. The acquisition script preserves the source ID, selected format,
 tool versions and conversion link, and `--verify` checks all receipt hashes.
+
+## Verified Google Drive transfer — 2026-11-06
+
+Video, Vietnamese automatic subtitles, derived WAV and both receipts have been uploaded to
+the configured [meeting-intelligence-data folder](https://drive.google.com/drive/folders/14R6kkHOmvNQ1ZVZ2FjrZFY21PldDu5-l).
+DVC uploaded seven cache objects, including the two directory manifests. A disposable repo
+with an empty workspace and a separate fresh cache fetched all seven objects and restored
+all five files. MP4/VTT/WAV SHA-256 values matched the acquisition receipts, and both restored
+receipts matched the originals byte-for-byte. Cloud status reports the cache and remote in sync.
+
+The sharing policy enables `push: true` only for these two pointers and pins them to `remote: gdrive`.
+It does not grant public redistribution or change other datasets' upload/training policies.
+DVC stores content-addressed cache objects in Drive, rather than a normal named-video folder.
+
+After updating Git and configuring local Drive OAuth/folder access:
+
+```powershell
+uv run --locked --group data dvc pull -r gdrive data/raw/asr/meeting_recordings/kncn_group5_20200110.dvc data/processed/asr/meeting_recordings/kncn_group5_20200110.dvc
+uv run --locked --group data python scripts/fetch_meeting_recording.py --verify
+```
 
 This is a real recording candidate for full-meeting testing. It has not yet been fully
 human-transcribed or annotated with task/owner/deadline ground truth. Automatic captions
