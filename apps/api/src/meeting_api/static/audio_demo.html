@@ -9,7 +9,7 @@ body{font:16px/1.6 system-ui;background:#f6f7f4;color:#20372f;margin:0}main{max-
 <p><strong>UI hiện tại chỉ dùng để kiểm thử tích hợp WAV → ASR → Gemini, không phải giao diện sản phẩm chính thức.</strong></p>
 <p>Chọn một đoạn WAV để xem transcript. Bạn có thể gửi transcript cho Gemini phân tích tiếp.</p>
 <form id="form"><label>Mã cuộc họp<br><input id="meeting" type="text" value="audio-demo" pattern="[A-Za-z0-9_.\-]+" required></label>
-<label>Âm thanh WAV <small>PCM 16-bit · mono/stereo · tối đa 120 giây và 24 MiB</small><input id="file" type="file" accept=".wav,audio/wav" required></label>
+<label>Âm thanh WAV <small id="limits">PCM 16-bit · mono/stereo · đang đọc cấu hình giới hạn…</small><input id="file" type="file" accept=".wav,audio/wav" required></label>
 <label>Thời điểm bắt đầu cuộc họp (nếu biết)<br><input id="started" type="datetime-local"></label>
 <label><input id="llm" type="checkbox"> Gửi transcript cho Gemini phân tích</label>
 <label>Cách phân tích <select id="profile"><option value="fast">Nhanh</option><option value="deep">Chuyên sâu</option></select></label>
@@ -17,10 +17,18 @@ body{font:16px/1.6 system-ui;background:#f6f7f4;color:#20372f;margin:0}main{max-
 <article id="result" hidden><h2>Transcript</h2><div id="transcript"></div><h2>Phân tích</h2><pre id="answer"></pre></article></main>
 <script>
 const $=id=>document.getElementById(id);
+const audioLimits=fetch('/api/audio-limits').then(async response=>{
+ if(!response.ok)throw Error('Không đọc được cấu hình giới hạn audio.');
+ const limits=await response.json();
+ const duration=limits.max_duration_seconds===null?'không chặn cứng thời lượng':`tối đa ${limits.max_duration_seconds} giây`;
+ $('limits').textContent=`PCM 16-bit · mono/stereo · ${duration} · tối đa ${(limits.max_upload_bytes/1024**3).toFixed(2)} GiB`;
+ return limits;
+});
 $('form').addEventListener('submit',async event=>{
  event.preventDefault();$('run').disabled=true;$('state').textContent='Đang xử lý âm thanh…';$('result').hidden=true;
  try{
-  const file=$('file').files[0];if(file.size>24*1024*1024)throw Error('WAV vượt giới hạn 24 MiB.');
+  const limits=await audioLimits;
+  const file=$('file').files[0];if(file.size>limits.max_upload_bytes)throw Error('WAV vượt giới hạn dung lượng đã cấu hình.');
   const query=new URLSearchParams({invoke_llm:$('llm').checked,profile:$('profile').value});
   if($('started').value)query.set('meeting_started_at',new Date($('started').value).toISOString());
   const response=await fetch(`/api/meetings/${encodeURIComponent($('meeting').value)}/analyze-audio?${query}`,{method:'POST',headers:{'Content-Type':'audio/wav'},body:file});

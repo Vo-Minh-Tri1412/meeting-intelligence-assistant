@@ -43,6 +43,7 @@ data = [
     "pyarrow>=18,<25",
     "pyopenssl>=24.2.1,<24.3",
 ]
+media = ["yt-dlp[default]>=2025.11,<2027"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests", "apps/labeler/tests"]

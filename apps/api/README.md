@@ -23,6 +23,11 @@ Open `http://127.0.0.1:8001/audio-demo` to upload a WAV. The underlying endpoint
 `Content-Type: audio/wav`. `invoke_llm=false` by default; `profile=fast|deep` and
 timezone-aware `meeting_started_at` are optional query parameters.
 
+Full meetings are read in bounded WAV blocks, using one ASR session and source timeline.
+Uploads spool to temporary files instead of being held entirely in RAM. The default
+upload budget is 2 GiB, with no fixed duration cutoff; `/api/audio-limits` exposes the
+configured budgets used by the demo UI. CLI inputs are read directly from their path.
+
 The `/audio-demo` UI is only an integration test harness, added during PR
 normalization. It is not the official product interface.
 

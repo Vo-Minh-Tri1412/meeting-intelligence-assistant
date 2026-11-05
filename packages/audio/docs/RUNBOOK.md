@@ -55,9 +55,19 @@ HTTP accepts the WAV bytes directly:
 Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8001/api/meetings/demo/analyze-audio?invoke_llm=false' -ContentType 'audio/wav' -InFile 'data/raw/asr/sherpa_demo/test_wavs/0.wav'
 ```
 
-Inputs: PCM 16-bit WAV, mono/stereo, 8–48 kHz, at most 120 seconds and 24 MiB.
-Stereo is mixed to mono; 44.1/48 kHz is resampled before ASR. Uploads use synchronous
-S02 processing so a fast file upload cannot saturate the live bounded queue.
+Inputs: PCM 16-bit WAV, mono/stereo, 8–48 kHz. There is no fixed duration cutoff by default.
+The configurable upload budget defaults to 2 GiB. `GET /api/audio-limits` supplies the UI
+with the effective limits. Set `MEETING_AUDIO_MAX_UPLOAD_BYTES` or optionally
+`MEETING_AUDIO_MAX_DURATION_SECONDS` in `.env`; blank/zero duration disables that cutoff.
+
+Uploads roll from an 8 MiB memory spool into temporary files under `runtime/uploads`.
+The files are removed when the request finishes, including on failure. CLI inputs stay
+on disk. WAV data is read in blocks (default 10 seconds, configured by
+`MEETING_AUDIO_READ_BLOCK_SECONDS`). Stereo mixing and 44.1/48 kHz resampling preserve
+the source timeline; aligned filter halos avoid zero-padding artifacts at block joins.
+One coordinator session spans the entire recording. Completed S02 waveforms are released,
+while the ordered transcript and its source references remain available for final analysis.
+Uploads use synchronous S02 so burst ingestion cannot saturate the live bounded queue.
 One analysis runs at a time in each API process; concurrent requests receive HTTP 429.
 
 The response contains validated `TranscriptSegment` records and an optional assistant
@@ -65,6 +75,24 @@ response. Segment IDs/order remain stable; the final S02 revision replaces the S
 preview. Speech timestamps use the source audio timeline. Unknown speakers stay null.
 An ASR failure produces an error instead of sending provisional text to Gemini.
 Provider failures preserve the completed transcript and set `assistant_status=failed`.
+Gemini still enforces its explicit `GEMINI_MAX_HISTORY_CHARS` context budget. The application
+does not silently truncate a long meeting to fit; provider/context errors preserve the ASR result.
+
+## Full Vietnamese meeting fixture
+
+The [recording catalog](../../../docs/data/MEETING_TEST_RECORDINGS.md) describes the selected
+21-minute meeting, source video, automatic subtitles and derived WAV. Acquire/verify it with:
+
+```powershell
+uv sync --locked --all-packages --extra asr --group data --group media
+uv run --no-sync python scripts/fetch_meeting_recording.py
+uv run --no-sync python scripts/fetch_meeting_recording.py --verify
+uv run --no-sync meeting-audio-demo data/processed/asr/meeting_recordings/kncn_group5_20200110/audio_16k_mono.wav --meeting-id kncn-group5-full --output runtime/audio_demo/kncn-group5-full.json
+```
+
+The downloader uses FFmpeg and Node.js 22+ on PATH. Source/derived receipts include hashes,
+tool versions and the derivation link. Both DVC pointers disable remote push. Automatic
+YouTube captions are reference material for review, not human ground truth or training labels.
 
 ## Scope
 

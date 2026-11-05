@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from meeting_api.main import create_app
 from meeting_api.orchestration.audio_analysis import AudioAnalysisService
+from meeting_audio.settings import AudioSettings
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.ports.chat import AgentError
 
@@ -32,7 +33,7 @@ def test_http_transcript_then_explicit_llm_preserves_shared_contract_and_meeting
     calls = []
 
     def transcribe(payload, meeting_id):
-        calls.append(payload)
+        calls.append(payload.read())
         return [fixture_segment(meeting_id)]
 
     service = AudioAnalysisService(transcriber=transcribe, agent_factory=lambda _: agent)
@@ -90,3 +91,38 @@ def test_audio_demo_page_is_served():
     response = TestClient(create_app()).get("/audio-demo")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
+
+
+def test_large_upload_is_seekable_on_disk_and_closed_after_analysis():
+    received = []
+
+    def transcribe(stream, mid):
+        stream.seek(0, 2)
+        received.append((stream, stream.tell()))
+        stream.seek(-1, 2)
+        assert stream.read(1) == b"z"
+        return [fixture_segment(mid)]
+
+    settings = AudioSettings(upload_memory_bytes=1024)
+    service = AudioAnalysisService(transcriber=transcribe, audio_settings=settings)
+    client = TestClient(create_app(audio_service=service))
+    data = b"z" * (24 * 1024**2 + 1)
+    response = client.post("/api/meetings/long/analyze-audio", content=data,
+                           headers={"Content-Type": "audio/wav"})
+    assert response.status_code == 200
+    assert received[0][1] == len(data) and received[0][0].closed
+    limits = client.get("/api/audio-limits").json()
+    assert limits["max_duration_seconds"] is None
+    assert limits["max_upload_bytes"] == 2 * 1024**3
+
+
+def test_configured_upload_budget_rejects_before_asr():
+    def unexpected(*_):
+        raise AssertionError("Over-budget uploads must not reach ASR")
+
+    service = AudioAnalysisService(transcriber=unexpected,
+                                   audio_settings=AudioSettings(max_upload_bytes=64))
+    client = TestClient(create_app(audio_service=service))
+    response = client.post("/api/meetings/long/analyze-audio", content=b"x" * 65,
+                           headers={"Content-Type": "audio/wav"})
+    assert response.status_code == 413
