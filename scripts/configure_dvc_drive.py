@@ -57,8 +57,8 @@ def main() -> None:
         auth.LocalWebserverAuth(port_numbers=[8080, 8090, 8100])
     elif auth.access_token_expired:
         auth.Refresh()
-    else:
-        auth.Authorize()
+    # Refresh renews credentials but does not construct GoogleAuth.service.
+    auth.Authorize()
     auth.SaveCredentialsFile(str(credentials_file))
 
     account = auth.service.about().get(fields="user(emailAddress)").execute()
