@@ -1,5 +1,13 @@
 \section{Audio and ASR Module}
 \label{sec:audio}
+\begingroup
+\linespread{1.08}\selectfont
+\setlength{\parskip}{5pt}
+\setlength{\abovedisplayskip}{6pt}
+\setlength{\belowdisplayskip}{6pt}
+\setlength{\abovedisplayshortskip}{4pt}
+\setlength{\belowdisplayshortskip}{4pt}
+\renewcommand{\arraystretch}{1.15}
 
 \subsection{Module Scope and Division of Responsibilities}
 \label{subsec:audio_scope}
@@ -10,10 +18,10 @@ The core design principle is \textbf{causality-preserving streaming perception}:
 
 Figure~\ref{fig:audio_pipeline} illustrates the proposed streaming pipeline topology. Table~\ref{tab:audio_division} defines the decoupled division of responsibilities between the two module members.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \centering
 \small
-\begin{tabularx}{\linewidth}{@{}p{32mm}p{40mm}YY@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{29mm}>{\raggedright\arraybackslash}p{34mm}YY@{}}
 \toprule
 \textbf{Member} & \textbf{Proposed Scope} & \textbf{Core Technical Focus} & \textbf{Architectural Boundary} \\
 \midrule
@@ -32,44 +40,7 @@ Figure~\ref{fig:audio_pipeline} illustrates the proposed streaming pipeline topo
 \label{tab:audio_division}
 \end{table}
 
-\begin{figure}[H]
-\centering
-\resizebox{\linewidth}{!}{
-\begin{tikzpicture}[x=1mm,y=1mm,
-  box/.style={rounded corners=1.5mm,draw=Navy!40,fill=Panel,text width=30mm,
-              minimum height=14mm,align=center,inner sep=1.5mm,font=\sffamily\scriptsize,text=Navy},
-  subbox/.style={rounded corners=1mm,draw=Teal!50,fill=white,text width=28mm,
-                 minimum height=11mm,align=center,inner sep=1mm,font=\sffamily\tiny,text=Navy},
-  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy}]
 
-  % Nodes
-  \node[box] (input) at (0,20) {\textbf{Audio Ingestion}\\PCM Stream 16\,kHz\\(Client / WebRTC)};
-  \node[box] (ring) at (40,20) {\textbf{Ring Buffer}\\Circular Capacity\\$C = f_s \times 30\,\text{s}$};
-  \node[box] (window) at (80,20) {\textbf{Sliding Window}\\$W=2.0\,\text{s}, S=1.5\,\text{s}$\\Overlap $\Delta=0.5\,\text{s}$};
-  
-  \node[subbox] (asr) at (120,32) {\textbf{ASR Worker (Port)}\\Tokens + Cross-Attn\\(Faster-Whisper)};
-  \node[subbox] (diar) at (120,8) {\textbf{Diarizer (Port)}\\Speaker ID + Conf.\\(Pyannote / Silero)};
-
-  \node[box] (fsm) at (160,20) {\textbf{Reconciliation FSM}\\DTW + Anti-Flicker\\$N=3$ Stability Gate};
-  \node[box] (output) at (200,20) {\textbf{Contract Serializer}\\TranscriptSegment\\(Schema v0.1.0)};
-
-  % Connections
-  \draw[flow] (input) -- (ring);
-  \draw[flow] (ring) -- (window);
-  \draw[flow] (window.east) -- ++(4,0) |- (asr.west);
-  \draw[flow] (window.east) -- ++(4,0) |- (diar.west);
-  \draw[flow] (asr.east) -| ++(4,-12) -- (fsm.west);
-  \draw[flow] (diar.east) -| ++(4,12) -- (fsm.west);
-  \draw[flow] (fsm) -- (output);
-
-  % Downstream sinks
-  \node[font=\sffamily\tiny\bfseries,text=Teal] at (200,34) {$\longrightarrow$ Team 3 (Ledger \& Live UI)};
-  \node[font=\sffamily\tiny\bfseries,text=Navy] at (200,6) {$\longrightarrow$ Team 2 (Context Snapshot)};
-\end{tikzpicture}
-}
-\caption{Real-time audio processing topology: non-blocking ingestion, parallel inference workers, anti-flicker reconciliation, and contract serialization.}
-\label{fig:audio_pipeline}
-\end{figure}
 
 % ============================================================================
 \subsection{Computational Thinking: Mathematical Formulation and Abstraction}
@@ -106,6 +77,13 @@ b_j = t_k^{\text{start}} + \max_{w \in \mathcal{W}_{\text{tokens}}} t_{\text{rel
 This linear projection defines how local estimates map to the meeting timeline, preserving chronological consistency across network and inference delays.
 
 % ============================================================================
+\begin{figure}[!htbp]
+\centering
+\input{figures/audio-pipeline}
+\caption{Real-time audio processing topology: non-blocking ingestion, parallel inference workers, anti-flicker reconciliation, and contract serialization.}
+\label{fig:audio_pipeline}
+\end{figure}
+
 \subsection{Decomposition and Streaming Pipeline Topology}
 \label{subsec:audio_decomp}
 % ============================================================================
@@ -126,10 +104,10 @@ The streaming audio processing pipeline is decomposed into five decoupled comput
 
 Natural conversational audio exhibits distinctive physical and acoustic phenomena. Table~\ref{tab:audio_patterns} outlines four critical patterns anticipated in Vietnamese meeting speech and corresponding design responses.
 
-\begin{table}[H]
+\begin{table}[!htbp]
 \centering
 \small
-\begin{tabularx}{\linewidth}{@{}p{32mm}p{44mm}Y@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{32mm}>{\raggedright\arraybackslash}p{44mm}Y@{}}
 \toprule
 \textbf{Observed Pattern} & \textbf{Underlying Mechanism} & \textbf{Architectural Mitigation} \\
 \midrule
@@ -155,6 +133,7 @@ Natural conversational audio exhibits distinctive physical and acoustic phenomen
 \end{table}
 
 % ============================================================================
+\Needspace{9\baselineskip}
 \subsection{Abstraction Layers and Interfaces}
 \label{subsec:audio_abstraction}
 % ============================================================================
@@ -167,6 +146,7 @@ The proposed Hexagonal Architecture isolates model inference behind abstract bas
   \item \texttt{AudioSourcePort}: Defines the asynchronous ingestion interface from the WebRTC gateway.
 \end{itemize}
 
+\Needspace{9\baselineskip}
 \paragraph{Segment Lifecycle Automaton.}
 To prevent UI text flickering while allowing immediate downstream consumption, an utterance's lifecycle is modeled as a 3-state finite automaton:
 \begin{equation}
@@ -174,6 +154,7 @@ To prevent UI text flickering while allowing immediate downstream consumption, a
 \end{equation}
 New words enter as \texttt{TENTATIVE} ($r_j = 1, f_j = \mathbf{false}$). Later overlapping windows revise the segment as \texttt{INTERIM} ($r_j > 1, f_j = \mathbf{false}$); once stability ($N=3$) or a clause boundary is reached, it transitions to \texttt{FINALIZED} ($f_j = \mathbf{true}$).
 
+\noindent\begin{minipage}{\linewidth}
 \paragraph{Data Boundary Contract.}
 The pipeline output strictly adheres to the shared project schema v0.1.0:
 
@@ -194,8 +175,10 @@ The pipeline output strictly adheres to the shared project schema v0.1.0:
 }
 \end{lstlisting}
 \endgroup
+\end{minipage}
 
 % ============================================================================
+\Needspace{30\baselineskip}
 \subsection{Algorithm Design: Streaming Reconciliation and Meeting Closure Cycle}
 \label{subsec:audio_algorithm}
 % ============================================================================
@@ -234,12 +217,14 @@ Algorithm~\ref{alg:audio_reconciliation} sketches the streaming reconciliation c
 \end{algorithm}
 
 % ============================================================================
+\Needspace{12\baselineskip}
 \subsection{Proposed Repository Structure and Hardware Decoupling}
 \label{subsec:audio_hexagonal}
 % ============================================================================
 
 In accordance with Hexagonal Architecture, the module is structured inside \texttt{packages/\allowbreak audio} as follows:
 
+\noindent\begin{minipage}{\linewidth}
 \begin{lstlisting}
 packages/audio/
 |-- domain/       AudioSlice, WordResult, SpeakerResult, SegmentState
@@ -248,11 +233,13 @@ packages/audio/
 `-- adapters/     ASR: Faster-Whisper / whisper.cpp
                  Diarization: pyannote.audio / Silero VAD
 \end{lstlisting}
+\end{minipage}
 
 \paragraph{Dynamic Hardware Decoupling.}
 An adapter factory inspects CUDA availability and selects a compatible backend. Primary GPU execution utilizes Faster-Whisper \cite{fasterwhisper} and \texttt{pyannote.audio} \cite{pyannoteaudio}. For non-GPU environments or CI runners, candidate CPU fallbacks include \texttt{whisper.cpp} for quantized ASR and lightweight Silero VAD for segmentation.
 
 % ============================================================================
+\Needspace{10\baselineskip}
 \subsection{Deep ASR Engine and Token Alignment}
 This subsection develops the proposed Layer 2 design owned by Nguyễn Minh Quân (25127124). It extends the chunk-level interface with timestamped recognition, speaker intervals, and an alignment step. The techniques below are design candidates, not implemented features or measured findings.
 
@@ -312,3 +299,5 @@ can help compare segments, though noise, emotion, channel, and duration affect i
 
 \paragraph{Shared follow-up work.}
 The pair can next specify the chunk and transcript contracts, select representative Vietnamese meeting audio, implement the stream and inference adapters, and evaluate functional correctness, word error rate, diarization error, latency, and memory use. Proposed evaluation targets include $\text{WER} < 15\%$, $\text{DER} < 20\%$, $\text{RTF} < 0.5$, and latency $< 800\,\text{ms}$ as engineering benchmarks for future validation. This concept draft reports no implementation, tests, benchmarks, or measured results.
+\clearpage
+\endgroup

@@ -22,37 +22,7 @@ the three project modules.
 
 \begin{figure}[H]
 \centering
-\resizebox{\linewidth}{!}{
-\begin{tikzpicture}[x=1mm,y=1mm,
-  box/.style={rounded corners=1.5mm,draw=Navy!40,fill=Panel,text width=29mm,
-              minimum height=14mm,align=center,inner sep=1.5mm,font=\sffamily\scriptsize,text=Navy},
-  decision/.style={diamond,aspect=2.0,draw=Gold!70!Navy,fill=Gold!18,text width=22mm,
-                   minimum height=12mm,align=center,inner sep=1mm,font=\sffamily\scriptsize,text=Navy},
-  store/.style={cylinder,shape border rotate=90,aspect=0.28,draw=Teal!55,fill=white,
-                text width=26mm,minimum height=14mm,align=center,inner sep=1.5mm,
-                font=\sffamily\scriptsize,text=Navy},
-  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
-  back/.style={-{Stealth[length=2mm]},line width=0.7pt,draw=Teal,dashed}]
-  \node[box] (asr) at (0,20) {\textbf{Team 1}\\Transcript segments};
-  \node[store] (ledger) at (38,20) {\textbf{Transcript}\\ledger};
-  \node[box] (ai) at (76,20) {\textbf{Team 2}\\Proposals};
-  \node[store] (drafts) at (114,20) {\textbf{Drafts}\\and evidence};
-  \node[decision] (review) at (151,20) {User\\review};
-  \node[box] (validate) at (188,32) {\textbf{Validate}\\rules and versions};
-  \node[store] (workspace) at (226,32) {\textbf{Committed}\\workspace};
-  \node[store] (history) at (226,8) {\textbf{History}\\and audit};
-
-  \draw[flow] (asr) -- (ledger);
-  \draw[flow] (ledger) -- (ai);
-  \draw[flow] (ai) -- (drafts);
-  \draw[flow] (drafts) -- (review);
-  \draw[flow] (review.east) -- ++(7,0) |- node[pos=0.25,above,font=\sffamily\tiny]{approve} (validate.west);
-  \draw[flow] (validate) -- (workspace);
-  \draw[flow] (workspace) -- (history);
-  \draw[back] (validate.south) -- ++(0,-8) -| node[pos=0.25,below,font=\sffamily\tiny]{conflict or invalid} (review.south);
-  \draw[back] (workspace.north) -- ++(0,8) -| (ai.north);
-\end{tikzpicture}
-}
+\input{figures/workspace-flow}
 \caption{Review-first flow from transcript evidence to committed workspace state.}
 \label{fig:workspace_flow}
 \end{figure}
@@ -75,6 +45,7 @@ The module decomposes the post-proposal problem into four cooperating responsibi
     The database enforces this through a unique application result keyed by proposal identity.
 \end{enumerate}
 
+\Needspace{12\baselineskip}
 An evidence-linked proposal can be abstracted as
 \begin{equation}
   p = (id, op, F, E, s, v, r),
@@ -85,11 +56,11 @@ partially filled field set, $E$ is a set of transcript evidence references, $s$ 
 status, $v$ is the workspace version on which it was based and $r$ is the application result.
 The lifecycle is
 \[
-  \texttt{draft}
-  \longrightarrow
-  \{\texttt{approved},\texttt{rejected}\}
-  \longrightarrow
-  \{\texttt{applied},\texttt{failed}\}.
+  \begin{aligned}
+  \texttt{draft}&\longrightarrow\texttt{rejected},\\
+  \texttt{draft}&\longrightarrow\texttt{approved}
+    \longrightarrow\{\texttt{applied},\texttt{failed}\}.
+  \end{aligned}
 \]
 An approval is accepted only when the source version is still valid and all deterministic rules
 pass. Reverting a change creates a new history entry rather than deleting the original entry.
@@ -105,7 +76,7 @@ minimum records needed by the review flow.
 \begin{table}[H]
 \centering
 \small
-\begin{tabularx}{\linewidth}{@{}p{27mm}p{28mm}Y@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{25mm}>{\raggedright\arraybackslash}p{58mm}Y@{}}
 \toprule
 \textbf{Entity} & \textbf{Key fields} & \textbf{Purpose} \\
 \midrule
@@ -134,6 +105,7 @@ minimum records needed by the review flow.
 \label{tab:workspace_entities}
 \end{table}
 
+\Needspace{12\baselineskip}
 \subsection{Review Experience and MVP Screens}
 \label{subsec:workspace_screens}
 
@@ -143,7 +115,7 @@ The proposed MVP contains six connected views:
     selecting a project, then either uploads a pre-recorded audio or video file, starts a live
     browser-based audio/video capture session, or joins a short browser call where the local
     microphone and camera feed are streamed for meeting capture. The uploaded file is stored
-    under \texttt{runtime/uploads/\{meeting\_id\}/} and the meeting record is created with
+    under \path|runtime/uploads/{meeting_id}/| and the meeting record is created with
     status \texttt{uploaded}. The client then navigates to the live meeting view for that session.
   \item \textbf{Live meeting:} Three panes show the transcript, live video/audio call status,
     evidence-linked proposal cards and a status bar for listening, fast processing or deep
@@ -179,6 +151,7 @@ proposal identifier. If a proposal is stale because the workspace changed in the
 server returns a conflict response and the client refreshes the current record set before any new
 decision is made.
 
+\Needspace{15\baselineskip}
 \subsection{Implementation Plan and Validation}
 \label{subsec:workspace_plan}
 

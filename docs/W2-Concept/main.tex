@@ -4,7 +4,12 @@
 \begin{document}
 \input{sections/title}
 \pagenumbering{roman}
+\begingroup
+\small
+\setlength{\parskip}{0pt}
+\linespread{1.0}\selectfont
 \tableofcontents
+\endgroup
 \clearpage
 \pagenumbering{arabic}
 \input{sections/overview}
@@ -17,6 +22,10 @@
 \input{sections/workspace_ui}
 \clearpage
 \begingroup
+\small
+\linespread{1.05}\selectfont
+\setlength{\parskip}{0pt}
+\apptocmd{\thebibliography}{\setlength{\itemsep}{4pt}}{}{}
 \raggedright
 \bibliographystyle{ieeetr}
 \bibliography{refs}

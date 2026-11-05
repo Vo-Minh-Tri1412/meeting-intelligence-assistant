@@ -1,0 +1,34 @@
+% A folded review flow keeps every label near its actual connection.
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1mm,y=1mm,
+  box/.style={rounded corners=1.5mm,draw=Navy!35,fill=Panel,
+    text width=32mm,minimum height=17mm,align=center,inner sep=1.5mm,
+    font=\sffamily\fontsize{8.5}{10.5}\selectfont,text=Navy},
+  store/.style={box,cylinder,shape border rotate=90,aspect=0.25,
+    draw=Teal!55,fill=white},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  back/.style={flow,draw=Teal,dashed},
+  tag/.style={font=\sffamily\fontsize{8}{10}\selectfont,
+    text=Teal,fill=white,inner sep=0.7mm}]
+  \node[box] (asr) at (18,0) {\textbf{Team 1}\\Transcript segments};
+  \node[store] (ledger) at (61,0) {\textbf{Transcript}\\ledger};
+  \node[box,fill=Teal!9] (ai) at (104,0) {\textbf{Team 2}\\Proposals};
+  \node[store] (drafts) at (147,0) {\textbf{Drafts}\\and evidence};
+  \node[box,fill=Gold!15] (review) at (147,-33)
+    {\textbf{User review}\\Only approved changes\\proceed to validation};
+  \node[box] (validate) at (104,-33) {\textbf{Validate}\\Rules and versions};
+  \node[store] (workspace) at (61,-33) {\textbf{Committed}\\workspace};
+  \node[store] (history) at (18,-33) {\textbf{History}\\and audit};
+  \draw[flow] (asr.east) -- (ledger.west);
+  \draw[flow] (ledger.east) -- (ai.west);
+  \draw[flow] (ai.east) -- (drafts.west);
+  \draw[flow] (drafts.south) -- (review.north);
+  \draw[flow] (review.west) -- (validate.east);
+  \draw[flow] (validate.west) -- (workspace.east);
+  \draw[flow] (workspace.west) -- (history.east);
+  \draw[back] (workspace.north) -- (61,-17) -| (ai.south);
+  \node[tag] at (82,-17) {Saved state};
+  \draw[back] (validate.south) -- (104,-54) -| (review.south);
+  \node[tag] at (126,-54) {Conflict / invalid};
+\end{tikzpicture}%
+}
