@@ -1,9 +1,10 @@
 import { Route, Routes, useNavigate } from "react-router-dom";
 import LoginScreen from "./components/authentication/LoginScreen";
 import SignupScreen from "./components/authentication/SignupScreen";
-import Call from "./components/call/Call";
+import { Navigate } from "react-router-dom";
 import { NotFound } from "./NotFound";
 import Workspace from "./components/workspace/Workspace";
+import MeetingRoom from "./components/meeting/MeetingRoom";
 import { useAuth } from "./components/conextAPI/authContext";
 import "./App.css";
 
@@ -30,11 +31,6 @@ function App() {
               Workspace
             </span>
           )}
-          {loggedIn && (
-            <span className="mx-2 hover:cursor-pointer" onClick={() => navigate("/")}>
-              Live call
-            </span>
-          )}
           {loggedIn ? (
             <>
               <span className="opacity-80">{username}</span>
@@ -54,8 +50,9 @@ function App() {
         <Routes>
           <Route path="/login" element={<LoginScreen />} />
           <Route path="/signup" element={<SignupScreen />} />
-          <Route path="/" element={<Call />} />
+          <Route path="/" element={<Navigate to="/workspace" replace />} />
           <Route path="/workspace" element={<Workspace />} />
+          <Route path="/meet/:meetingId" element={<MeetingRoom />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </div>

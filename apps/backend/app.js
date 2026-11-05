@@ -123,6 +123,60 @@ io.on("connect", (socket) => {
       socket.join(meetId);
     }
   });
+
+  socket.on("meeting:join", (meetingId) => {
+    if (typeof meetingId !== "string" || !meetingId) return;
+    const room = `meeting:${meetingId}`;
+    const existingMembers = [...(io.sockets.adapter.rooms.get(room) || [])]
+      .map((id) => io.sockets.sockets.get(id)?.data.meetingName)
+      .filter(Boolean);
+    socket.data.meetingRoom = room;
+    socket.data.meetingName = user.emailId;
+    socket.join(room);
+    socket.emit("meeting:joined", { participants: existingMembers });
+    socket.to(room).emit("meeting:peer-joined", { name: user.emailId });
+  });
+
+  socket.on("meeting:offer", (offer) => {
+    const rooms = [...socket.rooms].filter((room) => room.startsWith("meeting:"));
+    rooms.forEach((room) => socket.to(room).emit("meeting:offer", offer));
+  });
+
+  socket.on("meeting:answer", (answer) => {
+    const rooms = [...socket.rooms].filter((room) => room.startsWith("meeting:"));
+    rooms.forEach((room) => socket.to(room).emit("meeting:answer", answer));
+  });
+
+  socket.on("meeting:ice", (candidate) => {
+    const rooms = [...socket.rooms].filter((room) => room.startsWith("meeting:"));
+    rooms.forEach((room) => socket.to(room).emit("meeting:ice", candidate));
+  });
+
+  socket.on("meeting:chat", (text) => {
+    if (typeof text !== "string" || !text.trim() || !socket.data.meetingRoom) return;
+    io.to(socket.data.meetingRoom).emit("meeting:chat", {
+      id: socket.id,
+      name: socket.data.meetingName,
+      text: text.trim().slice(0, 1000),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  socket.on("meeting:leave", (meetingId) => {
+    if (typeof meetingId !== "string") return;
+    const room = `meeting:${meetingId}`;
+    socket.data.meetingRoom = undefined;
+    socket.leave(room);
+    socket.to(room).emit("meeting:peer-left", { name: socket.data.meetingName });
+  });
+
+  socket.on("disconnect", () => {
+    if (socket.data.meetingRoom) {
+      socket.to(socket.data.meetingRoom).emit("meeting:peer-left", {
+        name: socket.data.meetingName,
+      });
+    }
+  });
 });
 httpServer.listen(8000, () => {
   console.log("Server is listening on port 8000 localhost");
