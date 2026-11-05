@@ -1,4 +1,4 @@
-"""Acquire a registered meeting video and derive a verified local-only DVC WAV."""
+"""Acquire a registered meeting and apply its explicit private-remote sharing policy."""
 
 import argparse
 import hashlib
@@ -41,16 +41,30 @@ def verify(folder, entry):
     return receipt
 
 
-def register(folder):
+def private_drive_policy(policy):
+    if not policy or not policy.get("enabled"):
+        return None
+    if (policy.get("remote") != "gdrive" or policy.get("scope") != "team-private"
+            or not policy.get("authorization")):
+        raise ValueError("Recording sharing requires explicit authorization for the private team gdrive remote")
+    return "gdrive"
+
+
+def register(folder, remote=None):
     subprocess.run([sys.executable, "-m", "dvc", "add", "--quiet",
                     folder.relative_to(ROOT).as_posix()], cwd=ROOT, check=True)
     pointer = folder.with_suffix(".dvc")
     value = yaml.safe_load(pointer.read_text(encoding="utf-8"))
-    value["outs"][0]["push"] = False
+    value["outs"][0]["push"] = remote is not None
+    if remote is not None:
+        value["outs"][0]["remote"] = remote
+    else:
+        value["outs"][0].pop("remote", None)
     pointer.write_text(yaml.safe_dump(value, sort_keys=False), encoding="utf-8")
 
 
-def acquire(entry, verify_only=False):
+def acquire(entry, verify_only=False, sharing_policy=None):
+    remote = private_drive_policy(sharing_policy)
     raw, processed = [(ROOT / entry[k]).resolve() for k in ("raw_target", "processed_target")]
     if not raw.is_relative_to(ROOT / "data/raw/asr") or not processed.is_relative_to(ROOT / "data/processed/asr"):
         raise ValueError("Meeting recordings must stay inside the ASR DVC namespaces")
@@ -60,9 +74,10 @@ def acquire(entry, verify_only=False):
         if derived["source_video_sha256"] != source["sha256"][source["video_file"]]:
             raise ValueError("Derived WAV points to a different source video")
         for folder in (raw, processed):
-            if yaml.safe_load(folder.with_suffix(".dvc").read_text())["outs"][0].get("push") is not False:
-                raise ValueError("Recording pointers must disable remote push")
-        print("Video and derived WAV verified; local-only DVC")
+            output = yaml.safe_load(folder.with_suffix(".dvc").read_text())["outs"][0]
+            if output.get("push") is not (remote is not None) or output.get("remote") != remote:
+                raise ValueError("Recording pointer differs from its explicit sharing policy")
+        print(f"Video and derived WAV verified; remote={remote or 'local-only'}")
         return
 
     if not shutil.which("ffmpeg"):
@@ -119,8 +134,8 @@ def acquire(entry, verify_only=False):
                                 "source_video_sha256": digest(video), "ffmpeg": version,
                                 "derivation": "ffmpeg -vn -ac 1 -ar 16000 -c:a pcm_s16le"})
     verify(processed, entry)
-    register(raw)
-    register(processed)
+    register(raw, remote)
+    register(processed, remote)
     print(f"Meeting ready: {video}\nASR WAV: {wav}")
 
 
@@ -129,10 +144,11 @@ def main():
     parser.add_argument("--source", default="kncn_group5_20200110")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
-    entries = tomllib.loads((ROOT / "configs/meeting_recordings.toml").read_text(encoding="utf-8"))["recordings"]
+    config = tomllib.loads((ROOT / "configs/meeting_recordings.toml").read_text(encoding="utf-8"))
+    entries = config["recordings"]
     if args.source not in entries:
         parser.error("Unknown registered recording")
-    acquire(entries[args.source], args.verify)
+    acquire(entries[args.source], args.verify, config.get("private_remote", {}).get(args.source))
 
 
 if __name__ == "__main__":
