@@ -7,6 +7,7 @@ import MediaPlayerPage from "../pages/MediaPlayerPage";
 import LoginScreen from "../components/authentication/LoginScreen";
 import SignupScreen from "../components/authentication/SignupScreen";
 import Workspace from "../components/workspace/Workspace";
+import MeetingRoom from "../components/meeting/MeetingRoom";
 import { NotFound } from "../NotFound";
 
 /**
@@ -16,6 +17,7 @@ import { NotFound } from "../NotFound";
  *   /history             → Menu · Lịch sử họp (?tab=online | uploads)
  *   /meeting/:meetingId  → Cuộc họp online + AI Panel
  *   /media/:mediaId      → Trang phát video/audio + AI Panel
+ *   /meet/:meetingId     → Phòng họp video WebRTC (MeetingRoom)
  */
 export default function AppRoutes() {
   return (
@@ -29,6 +31,7 @@ export default function AppRoutes() {
 
       <Route path="/meeting/:meetingId" element={<MeetingPage />} />
       <Route path="/media/:mediaId" element={<MediaPlayerPage />} />
+      <Route path="/meet/:meetingId" element={<MeetingRoom />} />
 
       {/* Màn hình cũ, giữ nguyên */}
       <Route path="/login" element={<div className="App h-full overflow-auto"><LoginScreen /></div>} />

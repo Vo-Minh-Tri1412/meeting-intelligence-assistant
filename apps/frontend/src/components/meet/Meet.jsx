@@ -25,10 +25,13 @@ const Meet = () => {
     }
   }, [loggedIn]);
 
-  const socket = new io("localhost:8000", {
+  const socket = new io(
+    `${window.location.protocol}//${window.location.hostname}:8000`,
+    {
     autoConnect: false,
     withCredentials: true,
-  });
+    }
+  );
 
   const peerConnection = useRef(null);
 

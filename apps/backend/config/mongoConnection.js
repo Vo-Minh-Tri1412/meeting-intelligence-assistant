@@ -17,7 +17,11 @@ const dbConnection = async () => {
 };
 
 const closeConnection = async () => {
-  await _connection.close();
+  if (_connection) {
+    await _connection.close();
+    _connection = undefined;
+    _db = undefined;
+  }
 };
 
 export { dbConnection, closeConnection };
