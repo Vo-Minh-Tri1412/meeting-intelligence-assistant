@@ -1,8 +1,9 @@
 import { useState } from "react";
 import {
   CheckCircle, XCircle, Pencil, Calendar,
-  User, Clock, AlertTriangle, Users,
+  User, Clock, AlertTriangle, Users, PlayCircle,
 } from "lucide-react";
+import { formatClock } from "../../lib/format";
 
 /**
  * ProposalCard — thẻ đề xuất AI (task hoặc event).
@@ -13,6 +14,7 @@ import {
  *   onReject: function,
  *   onEdit: function,
  *   onViewCalendar: function,
+ *   onPlayEvidence?: function,  // trang phát: tua tới đoạn bằng chứng và phát
  * }} props
  */
 export default function ProposalCard({
@@ -21,7 +23,9 @@ export default function ProposalCard({
   onReject,
   onEdit,
   onViewCalendar,
+  onPlayEvidence,
 }) {
+  const canPlayEvidence = Boolean(onPlayEvidence) && proposal.evidenceMs != null;
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(proposal.title);
   const [editDeadline, setEditDeadline] = useState(proposal.deadline ?? "");
@@ -128,11 +132,24 @@ export default function ProposalCard({
           </div>
         )}
 
-        {/* Evidence */}
-        {proposal.evidence && (
+        {/* Evidence — ở trang phát bấm vào để tua tới đó */}
+        {proposal.evidence && !canPlayEvidence && (
           <div className="bg-yellow-50 border-l-2 border-yellow-400 text-sm italic rounded px-2 py-1 text-base-content/70">
             💬 &ldquo;{proposal.evidence}&rdquo;
           </div>
+        )}
+        {proposal.evidence && canPlayEvidence && (
+          <button
+            type="button"
+            onClick={() => onPlayEvidence(proposal)}
+            aria-label={`Phát bằng chứng lúc ${formatClock(proposal.evidenceMs / 1000)}`}
+            className="w-full bg-yellow-50 border-l-2 border-yellow-400 text-left text-sm italic rounded px-2 py-1 text-base-content/70 hover:bg-yellow-100 focus-visible:ring-2 focus-visible:ring-primary-300 outline-none"
+          >
+            💬 &ldquo;{proposal.evidence}&rdquo;
+            <span className="ml-1 not-italic text-xs text-primary tabular-nums">
+              · {formatClock(proposal.evidenceMs / 1000)}
+            </span>
+          </button>
         )}
 
         {/* Nút hành động */}
@@ -154,6 +171,14 @@ export default function ProposalCard({
             </>
           ) : (
             <>
+              {canPlayEvidence && (
+                <button
+                  onClick={() => onPlayEvidence(proposal)}
+                  className="btn btn-ghost btn-xs text-primary"
+                >
+                  <PlayCircle size={12} aria-hidden /> Nghe lại đoạn này
+                </button>
+              )}
               {isEvent && proposal.conflict && (
                 <button
                   onClick={onViewCalendar}

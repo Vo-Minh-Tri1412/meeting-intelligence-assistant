@@ -1,404 +1,130 @@
-import { useRef } from "react";
-import { useCallback } from "react";
-import { useState, useEffect } from "react";
-import { io } from "socket.io-client";
-import ReactPlayer from "react-player";
-import {
-  callAcceptApiCall,
-  callApiCall,
-  callEndApiCall,
-  historyApiCall,
-} from "../../service/apiCalls";
-import { useAuth } from "../conextAPI/authContext";
-import { useNavigate } from "react-router-dom";
-import { IoIosSearch } from "react-icons/io";
-import { RxCross2 } from "react-icons/rx";
-import { Sidebar } from "./SideBar";
+import { useState, useCallback } from "react";
+import { MicOff } from "lucide-react";
+import SplitLayout from "../../layouts/SplitLayout";
+import CallControlBar from "./CallControlBar";
+import AIAssistantPanel from "../ai/AIAssistantPanel";
 
-const Call = () => {
-  const [localStream, setLocalStream] = useState(null);
-  const [remoteStream, setRemoteStream] = useState(null);
-  const [emailId, setEmailId] = useState("");
-  const navigate = useNavigate();
-  const { loggedIn, logoutHandle } = useAuth();
-  const socketRef = useRef(null);
-  const [gotCall, setGotCall] = useState(false);
-  const [inCommingEmailId, setInComingEmailId] = useState("");
-  const [history, setHistory] = useState([]);
-  const [reload, setReload] = useState();
+// Dữ liệu mock thành viên cuộc họp
+// TODO: nối API thật
+const MOCK_MEMBERS = [
+  { id: 1, initials: "VA", name: "Văn A", micOn: true, isSpeaking: true },
+  { id: 2, initials: "TB", name: "Thị B", micOn: false, isSpeaking: false },
+  { id: 3, initials: "LG", name: "Long", micOn: true, isSpeaking: false },
+];
 
-  useEffect(() => {
-    if (!loggedIn) {
-      return navigate("/login");
-    }
-  }, [loggedIn]);
-
-  socketRef.current = new io("localhost:8000", {
-    autoConnect: false,
-    withCredentials: true,
-  });
-  const { current: socket } = socketRef;
-
-  useEffect(() => {
-    socket.connect();
-    console.log(socket);
-  }, [socket]);
-
-  const peerConnection = useRef(null);
-
-  const connectPeerConnect = useCallback(async () => {
-    const configuration = {
-      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
-    };
-    peerConnection.current = new RTCPeerConnection(configuration);
-  }, [peerConnection]);
-
-  useEffect(() => {
-    connectPeerConnect();
-    // startVideoAudio();
-  }, []);
-
-  const startVideoAudio = async () => {
-    let stream = await navigator.mediaDevices.getUserMedia({
-      video: true,
-      audio: false,
-    });
-    // setLocalStream(stream);
-    stream.getTracks().forEach((track) => {
-      peerConnection.current.addTrack(track, stream);
-    });
-    return true;
-  };
-
-  const showMyStream = async () => {
-    let stream = await navigator.mediaDevices.getUserMedia({
-      video: true,
-      audio: false,
-    });
-    setLocalStream(stream);
-  };
-
-  const handleCall = useCallback(
-    async (calleeEmailId) => {
-      let media = await startVideoAudio();
-      if (media) {
-        try {
-          const response = await callApiCall({ emailId: calleeEmailId }); //initiate the call;
-          if (response) {
-            socket.emit("call-initiated-join-room", {
-              meetId: response.data.meetId,
-            });
-          }
-        } catch (error) {
-          console.log(error);
-        }
-      }
-    },
-    [socket]
-  );
-
-  const handleSendOffer = useCallback(async () => {
-    try {
-      setInComingEmailId("");
-      const offer = await peerConnection.current.createOffer();
-      await peerConnection.current.setLocalDescription(offer);
-      console.log("sent offer", { offer });
-      const data = { offer: offer };
-      socket.emit("offer", { data });
-    } catch (error) {
-      console.log(error);
-    }
-  }, [socket, peerConnection]);
-
-  const handleOffer = useCallback(
-    async (data) => {
-      const { msg: offer } = data;
-      console.log("handle offer", offer);
-      peerConnection.current.setRemoteDescription(
-        new RTCSessionDescription(offer)
-      );
-      const answer = await peerConnection.current.createAnswer();
-      await peerConnection.current.setLocalDescription(answer);
-      console.log(answer, "loacal answer");
-      socket.emit("answer", { answer: answer });
-    },
-    [socket, peerConnection]
-  );
-
-  const handleAnswer = useCallback(
-    async (data) => {
-      console.log("Got answer");
-      console.log(data);
-      const remoteDesc = new RTCSessionDescription(data.msg);
-      console.log(data.msg, "ANswer");
-      await peerConnection.current.setRemoteDescription(remoteDesc);
-    },
-    [peerConnection]
-  );
-
-  const handleIceCandidate = useCallback(
-    (event) => {
-      if (event.candidate) {
-        console.log("Ice generated");
-        if (event.candidate) {
-          const candiates = event.candidate;
-          socket.emit("icecandidate", { candiates, emailId });
-        }
-      }
-    },
-    [socket, peerConnection]
-  );
-
-  const handleIncomingIceCandidate = useCallback(
-    async (data) => {
-      console.log("Incomming ICe");
-      console.log(
-        peerConnection.current.remoteDescription,
-        "REMOTE DESCRIPTION"
-      );
-      if (peerConnection.current.remoteDescription) {
-        try {
-          await peerConnection.current.addIceCandidate(data.msg);
-        } catch (e) {
-          console.error("Error adding received ice candidate", e);
-        }
-      }
-    },
-    [peerConnection]
-  );
-
-  const handleIsConnected = useCallback(
-    async (event) => {
-      if (peerConnection.current.connectionState === "connected") {
-        console.log("connection stable");
-        setGotCall(false);
-        // setMakeCall(false);
-        await showMyStream();
-      }
-    },
-    [peerConnection]
-  );
-
-  const handleIncomingTracks = useCallback(async (event) => {
-    setRemoteStream(event.streams[0]);
-  }, []);
-
-  const handleAcceptCall = useCallback(
-    async (remoteEmailId) => {
-      if (!remoteEmailId) {
-        console.log("Remote EmailID missing");
-        return;
-      }
-      let media = await startVideoAudio();
-      if (media) {
-        try {
-          let response = await callAcceptApiCall({ emailId: remoteEmailId });
-          if (response) {
-            socket.emit("call-initiated-join-room", {
-              meetId: response.data.meetId,
-              tag: "callee",
-            });
-            await handleSendOffer();
-          }
-        } catch (error) {}
-      }
-    },
-    [socket]
-  );
-
-  const handleIncommingCall = async (data) => {
-    console.log(data.emailId, "is calling");
-    setGotCall(true);
-    setInComingEmailId(data.emailId);
-  };
-
-  const senderList = async () => {
-    if (peerConnection.current) {
-      const senders = peerConnection.current.getSenders();
-      console.log(senders);
-    }
-  };
-
-  const handleCallEnd = useCallback(async () => {
-    peerConnection.current.close();
-    setRemoteStream(null);
-    setLocalStream(null);
-    setReload(reload + 1);
-    setGotCall(false);
-
-    let response = await callEndApiCall();
-    if (response) {
-      connectPeerConnect();
-    }
-  }, [peerConnection]);
-
-  const handleLocalCallEnd = useCallback(async () => {
-    peerConnection.current.close();
-    setRemoteStream(null);
-    setLocalStream(null);
-    setReload(reload + 1);
-    setGotCall(false);
-
-    socket.emit("callEnd", { msg: "call end" });
-    let response = await callEndApiCall();
-    if (response) {
-      connectPeerConnect();
-    }
-  }, [peerConnection, socket]);
-
-  useEffect(() => {
-    socket.on("offer:receive", handleOffer);
-    socket.on("answer:received", handleAnswer);
-    socket.on("call", handleIncommingCall);
-    socket.on("icecandidate:receive", handleIncomingIceCandidate);
-    socket.on("callEnd:receive", handleCallEnd);
-
-    peerConnection.current.addEventListener("icecandidate", handleIceCandidate);
-    peerConnection.current.addEventListener(
-      "connectionstatechange",
-      handleIsConnected
-    );
-    peerConnection.current.addEventListener("track", handleIncomingTracks);
-    peerConnection.current.addEventListener("icecandidateerror", (event) => {
-      console.log(event.errorText);
-    });
-
-    return () => {
-      socket.off("offer:receive", handleOffer);
-      socket.off("answer:received", handleAnswer);
-      socket.off("icecandidate:receive", handleIncomingIceCandidate);
-      socket.off("call", handleIncommingCall);
-
-      if (peerConnection.current) {
-        peerConnection.current.removeEventListener(
-          "icecandidate",
-          handleIceCandidate
-        );
-        peerConnection.current.removeEventListener(
-          "connectionstatechange",
-          handleIsConnected
-        );
-        peerConnection.current.removeEventListener(
-          "track",
-          handleIncomingTracks
-        );
-      }
-    };
-  }, [
-    socket,
-    handleOffer,
-    handleAnswer,
-    handleIceCandidate,
-    handleIncomingIceCandidate,
-    handleIsConnected,
-    handleIncomingTracks,
-    peerConnection,
-  ]);
+/**
+ * Call — màn hình cuộc gọi chính.
+ * Hai cột: khu vực cuộc gọi (trái) + AIAssistantPanel (phải), qua SplitLayout
+ * (thanh kéo ở ≥1024px, drawer ở màn hình nhỏ).
+ *
+ * @param {{ onEnd?: () => void, panelOpen?: boolean, onPanelOpenChange?: (open: boolean) => void }} props
+ */
+export default function Call({ onEnd, panelOpen = false, onPanelOpenChange = () => {} }) {
+  const handleEnd = useCallback(() => {
+    // TODO: kết thúc cuộc gọi WebRTC thật
+    onEnd?.();
+  }, [onEnd]);
 
   return (
-    <>
-      <div>
-        <div className="flex h-screen">
-          <div className="w-2/3">
-            <div className="flex h-full justify-center items-center w-full">
-              {!remoteStream && (
-                <div className="flex w-full justify-center items-center">
-                  <p className="text-3xl"> Welcome</p>
-                </div>
-              )}
-              <div
-                className={`relative ${localStream ? "w-full" : "w-0"} h-full`}
-              >
-                {/* Local Stream - small video, positioned in the top left corner */}
-                {localStream && (
-                  <div
-                    className="absolute top-[7%] left-0 m-4 z-20"
-                    style={{ width: "20%", height: "20%" }}
-                  >
-                    <div className="card rounded-sm flex-col bg-custom-blue shadow-xl">
-                      <ReactPlayer
-                        playing
-                        muted
-                        width="100%"
-                        height="100%"
-                        url={localStream}
-                      />
-                      <p className="self-center text-white">You</p>
-                    </div>
-                  </div>
-                )}
+    <div className="flex h-full flex-col bg-base-200 text-base-content overflow-hidden">
+      <SplitLayout
+        left={<CallColumn onEnd={handleEnd} />}
+        right={<AIAssistantPanel />}
+        drawerOpen={panelOpen}
+        onDrawerOpenChange={onPanelOpenChange}
+      />
+    </div>
+  );
+}
 
-                {/* Remote Stream - big video */}
-                {remoteStream && (
-                  <div className="relative w-full h-full">
-                    <ReactPlayer
-                      className="absolute top-0 left-0 w-full h-full"
-                      playing
-                      muted
-                      width="100%"
-                      height="100%"
-                      style={{ objectFit: "fill" }}
-                      url={remoteStream}
-                    />
+/** Khu vực video cuộc gọi + thanh điều khiển */
+function CallColumn({ onEnd }) {
+  const [activeMemberId, setActiveMemberId] = useState(1);
 
-                    {/* Call End Button - positioned in the bottom center */}
-                    <div className="absolute bottom-[7%] left-1/2 transform -translate-x-1/2">
-                      <button
-                        className="px-4 py-4 bg-red-600 hover:bg-red-700 rounded-full text-white"
-                        onClick={() => handleLocalCallEnd()}
-                      >
-                        <RxCross2 />
-                      </button>
-                    </div>
-                  </div>
-                )}
+  const activeMember = MOCK_MEMBERS.find((m) => m.id === activeMemberId) ?? MOCK_MEMBERS[0];
+
+  return (
+    <div className="flex flex-col h-full bg-call-bg">
+      {/* Vùng video chính */}
+      <div className="flex flex-1 overflow-hidden gap-2 p-3">
+        {/* Màn hình chính (người đang nói / chia sẻ màn hình) */}
+        <div className="relative flex-1 rounded-2xl bg-call-surface overflow-hidden">
+          {/* Avatar / video */}
+          <div className="flex h-full items-center justify-center">
+            <div className="avatar placeholder">
+              <div className="w-24 rounded-full bg-primary-50 text-primary text-3xl font-bold">
+                <span>{activeMember.initials}</span>
               </div>
             </div>
           </div>
 
-          <div className="flex overflow-auto basis-1/3 bg-custom-white px-10 py-4">
-            <Sidebar
-              handleCall={handleCall}
-              remoteStream={remoteStream}
-              handleLocalCallEnd={handleLocalCallEnd}
-              reload={reload}
-            />
+          {/* Nhãn tên người nói */}
+          <div className="absolute bottom-2 left-2 rounded-md bg-black/50 px-2 py-0.5 text-sm text-white backdrop-blur">
+            {activeMember.name}
+            {activeMember.isSpeaking && (
+              <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-success animate-pulse" aria-hidden />
+            )}
           </div>
+
+          {/* Icon mic tắt */}
+          {!activeMember.micOn && (
+            <div className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-call-mic-off-side text-white">
+              <MicOff size={12} aria-label="Micro đang tắt" />
+            </div>
+          )}
         </div>
 
-        {/* Call Recived Pop Up */}
-        {gotCall && (
-          <dialog open id={"Call"} className="modal">
-            <div className="modal-box">
-              <p className="text-xl">{inCommingEmailId} is calling...</p>
-              <form method="dialog">
-                <div className="flex justify-evenly my-4">
-                  <button
-                    className="btn hover:bg-green-500"
-                    onClick={() => {
-                      handleAcceptCall(inCommingEmailId);
-                    }}
-                  >
-                    {" "}
-                    Accept
-                  </button>
-                  <button
-                    className="btn hover:bg-red-500"
-                    onClick={() => {
-                      setGotCall(false);
-                      setInComingEmailId("");
-                    }}
-                  >
-                    Reject
-                  </button>
-                </div>
-              </form>
-            </div>
-          </dialog>
-        )}
+        {/* Danh sách thành viên — cột dọc bên phải vùng chính */}
+        <div className="flex flex-col gap-2 w-24 shrink-0 overflow-y-auto">
+          {MOCK_MEMBERS.map((member) => (
+            <MemberTile
+              key={member.id}
+              member={member}
+              isActive={member.id === activeMemberId}
+              onClick={() => setActiveMemberId(member.id)}
+            />
+          ))}
+        </div>
       </div>
-    </>
-  );
-};
 
-export default Call;
+      {/* Thanh điều khiển */}
+      <CallControlBar onEnd={onEnd} />
+    </div>
+  );
+}
+
+/** Ô thành viên nhỏ */
+function MemberTile({ member, isActive, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={`Xem video của ${member.name}`}
+      aria-pressed={isActive}
+      className={[
+        "relative rounded-2xl bg-call-surface aspect-square flex items-center justify-center overflow-hidden",
+        "transition-all duration-150 outline-none",
+        isActive ? "ring-2 ring-primary" : "opacity-80 hover:opacity-100",
+        "focus-visible:ring-2 focus-visible:ring-primary-300",
+      ].join(" ")}
+    >
+      {/* Avatar */}
+      <div className="avatar placeholder">
+        <div className="w-12 rounded-full bg-primary-50 text-primary text-sm font-bold">
+          <span>{member.initials}</span>
+        </div>
+      </div>
+
+      {/* Tên nhỏ */}
+      <div className="absolute bottom-0 inset-x-0 text-center text-white text-xs bg-black/40 py-0.5 truncate px-1">
+        {member.name}
+      </div>
+
+      {/* Icon mic tắt */}
+      {!member.micOn && (
+        <div className="absolute right-1 top-1 grid h-4 w-4 place-items-center rounded-full bg-call-mic-off-side text-white">
+          <MicOff size={8} aria-label="Micro đang tắt" />
+        </div>
+      )}
+    </button>
+  );
+}

@@ -1,11 +1,13 @@
 import { historyMock } from "../../mock/proposalsMock";
+import { formatClock } from "../../lib/format";
 
 /**
  * ProposalHistory — tab lịch sử Duyệt / Từ chối / Sửa trong phiên.
  *
- * @param {{ history?: Array }} props
+ * @param {{ history?: Array, onSelectSource?: (item) => void }} props
+ *   onSelectSource — trang phát: bấm mục có `sourceMs` để tua tới đoạn nguồn
  */
-export default function ProposalHistory({ history = historyMock }) {
+export default function ProposalHistory({ history = historyMock, onSelectSource }) {
   const actionConfig = {
     approved: {
       label: "✅ Đã duyệt",
@@ -39,24 +41,41 @@ export default function ProposalHistory({ history = historyMock }) {
 
         {history.map((item) => {
           const cfg = actionConfig[item.action] ?? actionConfig.approved;
+          const seekable = Boolean(onSelectSource) && item.sourceMs != null;
+          const Wrapper = seekable ? "button" : "div";
           return (
-            <div
+            <Wrapper
               key={item.id}
-              className={`${cfg.borderClass} bg-base-100 rounded-r-xl px-3 py-2 shadow-sm`}
+              {...(seekable
+                ? {
+                    type: "button",
+                    onClick: () => onSelectSource(item),
+                    "aria-label": `${cfg.label}: ${item.title}. Bấm để tua tới đoạn nguồn lúc ${formatClock(item.sourceMs / 1000)}`,
+                  }
+                : {})}
+              className={[
+                `${cfg.borderClass} block w-full text-left bg-base-100 rounded-r-xl px-3 py-2 shadow-sm`,
+                seekable ? "hover:bg-primary-50 focus-visible:ring-2 focus-visible:ring-primary-300 outline-none" : "",
+              ].join(" ")}
             >
-              <div className="flex items-center justify-between mb-0.5">
+              <span className="flex items-center justify-between mb-0.5">
                 <span className={`text-xs font-semibold ${cfg.textClass}`}>
                   {cfg.label}
                 </span>
                 <span className="text-xs text-base-content/40">{item.time}</span>
-              </div>
-              <p className="text-sm font-medium text-base-content">
+              </span>
+              <span className="block text-sm font-medium text-base-content">
                 {item.proposalType === "task" ? "📋" : "📅"} {item.title}
-              </p>
+              </span>
               {item.detail && (
-                <p className="text-xs text-base-content/60 mt-0.5">→ {item.detail}</p>
+                <span className="block text-xs text-base-content/60 mt-0.5">→ {item.detail}</span>
               )}
-            </div>
+              {seekable && (
+                <span className="block text-xs text-primary mt-0.5 tabular-nums">
+                  ▶ Nghe đoạn nguồn · {formatClock(item.sourceMs / 1000)}
+                </span>
+              )}
+            </Wrapper>
           );
         })}
       </div>

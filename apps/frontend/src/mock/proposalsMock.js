@@ -14,7 +14,7 @@ export const proposalsMock = [
     status: "pending",
     title: "Hoàn thiện báo cáo BE",
     assignee: "Long",
-    deadline: "T6, 07/11",
+    deadline: "T6, 06/11",
     evidence: "Anh Long sẽ làm backend, xong trước thứ 6.",
     conflict: null,
   },
@@ -24,8 +24,8 @@ export const proposalsMock = [
     status: "pending",
     title: "Họp review sprint",
     timeRange: "14:00–15:00",
-    dateLabel: "T4, 05/11",
-    dateISO: "2026-11-05",
+    dateLabel: "T4, 04/11",
+    dateISO: "2026-11-04",
     attendees: ["Văn A", "Thị B", "Long"],
     evidence: "Chiều thứ 4 họp lại nhé, từ 2 đến 3 giờ.",
     conflict: {
@@ -53,7 +53,7 @@ export const historyMock = [
     time: "10:35",
     proposalType: "task",
     title: "Hoàn thiện báo cáo BE",
-    detail: "Long · T6 07/11",
+    detail: "Long · T6 06/11",
   },
   {
     id: "h2",

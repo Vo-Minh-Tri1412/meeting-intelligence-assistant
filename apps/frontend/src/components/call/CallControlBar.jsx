@@ -19,9 +19,9 @@ export default function CallControlBar({ onEnd }) {
   const [handRaised, setHandRaised] = useState(false);
 
   return (
-    <div className="flex items-center justify-between px-4 pb-4">
+    <div className="flex items-center justify-between gap-2 px-2 pb-3 sm:px-4 sm:pb-4">
       {/* Nhóm nút chính — khay bo tròn */}
-      <div className="mx-auto flex items-center gap-2 rounded-full bg-call-surface px-3 py-2 shadow-lg">
+      <div className="mx-auto flex items-center gap-1.5 rounded-full bg-call-surface px-2 py-2 shadow-lg sm:gap-2 sm:px-3">
 
         {/* Split-button Mic */}
         <div className="join" aria-label="Điều khiển micro">
@@ -77,7 +77,7 @@ export default function CallControlBar({ onEnd }) {
           </button>
         </div>
 
-        <div className="mx-1 h-7 w-px bg-white/10" role="separator" />
+        <div className="mx-1 hidden h-7 w-px bg-white/10 sm:block" role="separator" />
 
         {/* Chia sẻ màn hình */}
         <button
@@ -96,7 +96,7 @@ export default function CallControlBar({ onEnd }) {
         {/* Cảm xúc */}
         <button
           aria-label="Gửi cảm xúc"
-          className="btn btn-circle h-11 w-11 min-h-0 border-0 bg-call-control text-white hover:bg-primary-400/40 transition-colors duration-150"
+          className="btn btn-circle hidden h-11 w-11 min-h-0 border-0 bg-call-control text-white hover:bg-primary-400/40 transition-colors duration-150 sm:inline-flex"
         >
           <Smile size={20} strokeWidth={1.75} aria-hidden />
         </button>
@@ -118,7 +118,7 @@ export default function CallControlBar({ onEnd }) {
         {/* Dịch */}
         <button
           aria-label="Bật dịch thuật"
-          className="btn btn-circle h-11 w-11 min-h-0 border-0 bg-call-control text-white hover:bg-primary-400/40 transition-colors duration-150"
+          className="btn btn-circle hidden h-11 w-11 min-h-0 border-0 bg-call-control text-white hover:bg-primary-400/40 transition-colors duration-150 sm:inline-flex"
         >
           <Languages size={20} strokeWidth={1.75} aria-hidden />
         </button>
@@ -126,12 +126,12 @@ export default function CallControlBar({ onEnd }) {
         {/* Thêm */}
         <button
           aria-label="Thêm tuỳ chọn"
-          className="btn btn-circle h-11 w-11 min-h-0 border-0 bg-call-control text-white hover:bg-primary-400/40 transition-colors duration-150"
+          className="btn btn-circle hidden h-11 w-11 min-h-0 border-0 bg-call-control text-white hover:bg-primary-400/40 transition-colors duration-150 sm:inline-flex"
         >
           <MoreHorizontal size={20} strokeWidth={1.75} aria-hidden />
         </button>
 
-        <div className="mx-1 h-7 w-px bg-white/10" role="separator" />
+        <div className="mx-1 hidden h-7 w-px bg-white/10 sm:block" role="separator" />
 
         {/* Nút Kết thúc — viên thuốc đỏ */}
         <button
@@ -144,7 +144,7 @@ export default function CallControlBar({ onEnd }) {
       </div>
 
       {/* Nhóm phụ — góc dưới phải */}
-      <div className="flex gap-1 rounded-full bg-call-surface p-1">
+      <div className="hidden gap-1 rounded-full bg-call-surface p-1 md:flex">
         <button
           aria-label="Mở chat"
           className="btn btn-circle h-10 w-10 min-h-0 border-0 bg-transparent text-white hover:bg-call-control transition-colors duration-150"
