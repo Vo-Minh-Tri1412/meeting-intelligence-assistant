@@ -1234,6 +1234,18 @@ class DualTrackASRCoordinator:
         with self._lock:
             return [self._utterances[k] for k in sorted(self._utterances.keys())]
 
+    def release_completed_audio(self, utterance_id: int) -> None:
+        """Release decoded waveform storage after synchronous S02-only file processing."""
+        with self._lock:
+            if self._async_offline or self._refinement_service is not None:
+                raise RuntimeError("Audio may still be needed by asynchronous/refinement workers")
+            record = self._utterances[utterance_id]
+            if record.offline_state != OfflineState.COMPLETED:
+                raise RuntimeError("Cannot release audio before S02 completes")
+            record.segment_audio = None
+            record.offline_request = None
+            record.streaming_partials.clear()
+
     def get_events(self) -> List[TranscriptEvent]:
         with self._lock:
             return list(self._events)

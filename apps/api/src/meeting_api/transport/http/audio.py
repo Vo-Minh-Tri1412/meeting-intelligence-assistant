@@ -1,6 +1,7 @@
 """Bounded, explicit WAV-to-transcript/Gemini endpoint."""
 
 from datetime import datetime
+from tempfile import SpooledTemporaryFile
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
@@ -11,13 +12,17 @@ from meeting_api.orchestration.audio_analysis import (
     AudioAnalysisResult,
     AudioAnalysisService,
 )
-from meeting_audio.application.wav_transcription import MAX_AUDIO_BYTES
 from meeting_audio.asr.backends.sherpa_offline import ASRBackendInitializationError
+from meeting_audio.paths import project_root
 from meeting_intelligence.settings import ProfileName
 
 
 def audio_router(service: AudioAnalysisService) -> APIRouter:
     router = APIRouter()
+
+    @router.get("/api/audio-limits")
+    def limits():
+        return service.audio_settings.model_dump()
 
     @router.post("/api/meetings/{meeting_id}/analyze-audio", response_model=AudioAnalysisResult)
     async def analyze_audio(
@@ -29,16 +34,23 @@ def audio_router(service: AudioAnalysisService) -> APIRouter:
     ):
         if request.headers.get("content-type", "").split(";")[0] not in {"audio/wav", "audio/x-wav"}:
             raise HTTPException(415, "Gửi WAV bằng Content-Type: audio/wav.")
-        payload = bytearray()
-        async for chunk in request.stream():
-            if len(payload) + len(chunk) > MAX_AUDIO_BYTES:
-                raise HTTPException(413, "WAV vượt giới hạn 24 MiB.")
-            payload.extend(chunk)
         try:
-            return await run_in_threadpool(
-                service.analyze, bytes(payload), meeting_id, invoke_llm=invoke_llm,
-                profile=profile, meeting_started_at=meeting_started_at,
-            )
+            temporary = project_root() / "runtime/uploads/audio_analysis"
+            temporary.mkdir(parents=True, exist_ok=True)
+            settings = service.audio_settings
+            with SpooledTemporaryFile(max_size=settings.upload_memory_bytes, dir=temporary,
+                                      mode="w+b") as payload:
+                total = 0
+                async for chunk in request.stream():
+                    total += len(chunk)
+                    if total > settings.max_upload_bytes:
+                        raise HTTPException(413, f"WAV vượt giới hạn đã cấu hình: {settings.max_upload_bytes} byte.")
+                    await run_in_threadpool(payload.write, chunk)
+                payload.seek(0)
+                return await run_in_threadpool(
+                    service.analyze, payload, meeting_id, invoke_llm=invoke_llm,
+                    profile=profile, meeting_started_at=meeting_started_at,
+                )
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
         except AnalysisBusyError as exc:
