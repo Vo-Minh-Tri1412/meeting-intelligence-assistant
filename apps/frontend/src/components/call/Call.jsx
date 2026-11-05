@@ -33,10 +33,13 @@ const Call = () => {
     }
   }, [loggedIn]);
 
-  socketRef.current = new io("localhost:8000", {
+  socketRef.current = new io(
+    `${window.location.protocol}//${window.location.hostname}:8000`,
+    {
     autoConnect: false,
     withCredentials: true,
-  });
+    }
+  );
   const { current: socket } = socketRef;
 
   useEffect(() => {
