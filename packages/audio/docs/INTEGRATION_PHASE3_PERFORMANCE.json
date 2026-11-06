@@ -1,0 +1,76 @@
+{
+  "targets": {
+    "candidate_p95_ms": 50,
+    "history_records": 256,
+    "note": "DESIGN TARGETS for structural workload, not production SLA"
+  },
+  "closed_32": {
+    "count": 600,
+    "limit": 32,
+    "p50_ms": 14.162649982608855,
+    "p95_ms": 27.306275052251294,
+    "max_ms": 31.176299904473126,
+    "retained_history": 32,
+    "retained_contents": 32,
+    "outbox": 0,
+    "traced_current_bytes": 415885,
+    "traced_peak_bytes": 569793,
+    "timing_scope": "last 100 candidate/serialization/delivery calls; tracemalloc=True"
+  },
+  "closed_256": {
+    "count": 600,
+    "limit": 256,
+    "p50_ms": 136.36200001928955,
+    "p95_ms": 193.58694993425158,
+    "max_ms": 225.6424999795854,
+    "retained_history": 256,
+    "retained_contents": 256,
+    "outbox": 0,
+    "traced_current_bytes": 1008336,
+    "traced_peak_bytes": 2268604,
+    "timing_scope": "last 100 candidate/serialization/delivery calls; tracemalloc=True"
+  },
+  "closed_256_uninstrumented": {
+    "count": 600,
+    "limit": 256,
+    "p50_ms": 27.05304994015023,
+    "p95_ms": 42.519705009181045,
+    "max_ms": 57.39760003052652,
+    "retained_history": 256,
+    "retained_contents": 256,
+    "outbox": 0,
+    "traced_current_bytes": null,
+    "traced_peak_bytes": null,
+    "timing_scope": "last 100 candidate/serialization/delivery calls; tracemalloc=False"
+  },
+  "active_capacity": {
+    "accepted": 256,
+    "blocked_index": 256,
+    "error": "active content capacity exhausted; nothing discarded"
+  },
+  "duplicate_contention": {
+    "workers": 4,
+    "retries": 256,
+    "p50_ms": 0.004900037311017513,
+    "p95_ms": 0.006425019819289446,
+    "max_ms": 0.04640000406652689,
+    "scope": "lock plus identical-retry fast path; not inference concurrency"
+  },
+  "speaker_behavior": {
+    "content_units": 32,
+    "raw_homogeneous_named_units": 32,
+    "public_confirmed_units": 0,
+    "public_unknown_units": 32,
+    "threshold": 3,
+    "registry_observations": 96,
+    "scope": "actual PyannoteDiarizer turn/registry logic; synthetic fixed embeddings; NO speaker model"
+  },
+  "app_latency": {
+    "runs": 10,
+    "audio_seconds_per_run": 3,
+    "p50_ms": 69.87354997545481,
+    "p95_ms": 89.47912000003271,
+    "max_ms": 90.32079996541142,
+    "scope": "app + actual coordinator/VAD/projector + fake ASR/turns + in-memory client; no network/model latency"
+  }
+}

@@ -5,6 +5,8 @@ with configurable stride and overlap. Provides tail draining with zero-padding
 for meeting closure.
 """
 
+import numpy as np
+
 from meeting_audio.application.ring_buffer import RingBuffer
 from meeting_audio.domain.audio_slice import AudioSlice
 from meeting_audio.domain.pipeline_config import PipelineConfig
@@ -122,34 +124,29 @@ class SlidingWindowSlicer:
         - Emits a final AudioSlice whose `end_ms` reflects the real audio duration (`actual_avail`).
         Returns None if no new audio remains in the buffer.
         """
+        tail = self._peek_tail(zero_pad=zero_pad)
         if self._ring_buffer.available_samples == 0:
-            return None
-
-        # F-09: if all remaining unread samples were already covered by the last
-        # full window (pure overlap), drain the buffer without emitting a duplicate slice.
-        if self._ring_buffer.write_pointer <= self._max_window_end_sample:
-            self._ring_buffer.drain(zero_pad=False)
-            self._expected_read_pointer = self._ring_buffer.read_pointer
-            return None
-
-        start_sample = self._ring_buffer.read_pointer
-        actual_avail = self._ring_buffer.available_samples
-        if zero_pad:
-            samples = self._ring_buffer.drain(min_samples=self._window_samples, zero_pad=True)
-        else:
-            samples = self._ring_buffer.drain(zero_pad=False)
-
-        start_ms = int(start_sample * 1000 / self._sample_rate)
-        end_ms = int((start_sample + actual_avail) * 1000 / self._sample_rate)
-
-        self._max_window_end_sample = self._ring_buffer.write_pointer
+            return tail
+        self._ring_buffer.drain(zero_pad=False)
+        if tail is not None:
+            self._max_window_end_sample = self._ring_buffer.write_pointer
         self._expected_read_pointer = self._ring_buffer.read_pointer
+        return tail
 
+    def _peek_tail(self, zero_pad: bool = True) -> AudioSlice | None:
+        """Prepare the existing tail without consuming audio (single pipeline writer)."""
+        actual_avail = self._ring_buffer.available_samples
+        if actual_avail == 0 or self._ring_buffer.write_pointer <= self._max_window_end_sample:
+            return None
+        start_sample = self._ring_buffer.read_pointer
+        samples = self._ring_buffer.peek(actual_avail, offset=0)
+        if zero_pad and len(samples) < self._window_samples:
+            samples = np.pad(samples, (0, self._window_samples - len(samples)))
         return AudioSlice(
             samples=samples,
             sample_rate=self._sample_rate,
-            start_ms=start_ms,
-            end_ms=end_ms,
+            start_ms=int(start_sample * 1000 / self._sample_rate),
+            end_ms=int((start_sample + actual_avail) * 1000 / self._sample_rate),
         )
 
     def reset(self) -> None:

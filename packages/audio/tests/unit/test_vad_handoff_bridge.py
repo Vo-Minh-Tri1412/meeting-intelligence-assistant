@@ -86,3 +86,25 @@ def test_coordinator_feeds_contiguous_chunks_and_resyncs_on_ring_buffer_overflow
     assert vad.resync_calls == [80]
     assert len(spans2) == 1
     assert spans2[0] == _FakeSpeechSpan(80, 180, 1)
+
+
+def test_overflow_preserves_old_epoch_spans_before_new_epoch_output() -> None:
+    class FinalizingVAD(_FakeVADIngest):
+        def resync(self, next_first_sample_index: int) -> list[_FakeSpeechSpan]:
+            previous_epoch = self.epoch
+            previous_end = self.expected_next_sample or 0
+            super().resync(next_first_sample_index)
+            return [_FakeSpeechSpan(0, previous_end, previous_epoch)]
+
+    ring = RingBuffer(capacity=100)
+    vad = FinalizingVAD()
+    coordinator = RingBufferVADCoordinator(ring, vad)
+    ring.write(np.full(60, 0.1, dtype=np.float32))
+    coordinator.pump_available()
+    ring.write(np.full(120, 0.2, dtype=np.float32))
+
+    assert coordinator.pump_available() == [
+        _FakeSpeechSpan(0, 60, 0),
+        _FakeSpeechSpan(80, 180, 1),
+    ]
+    assert coordinator.flush() == []

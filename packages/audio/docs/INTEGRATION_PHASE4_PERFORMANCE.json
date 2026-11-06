@@ -1,0 +1,159 @@
+{
+  "initial": {
+    "scope": "actual connected app/VAD/coordinator/projector/diarizer logic; fake streaming/offline acoustics and fixed embeddings",
+    "units_per_session": 600,
+    "sessions": 2,
+    "simulated_audio_minutes_per_session": 30,
+    "wall_seconds": 62.41674570005853,
+    "cpu_seconds": 62.75,
+    "throughput_units_per_second": 19.225609835004178,
+    "feed_p50_ms": 93.73580006649718,
+    "feed_p95_ms": 124.4546100147999,
+    "feed_max_ms": 191.3662999868393,
+    "gc_pause_max_ms": 36.56630008481443,
+    "memory_samples": [
+      {
+        "units_per_session": 100,
+        "working_set_bytes": 155885568
+      },
+      {
+        "units_per_session": 200,
+        "working_set_bytes": 175038464
+      },
+      {
+        "units_per_session": 300,
+        "working_set_bytes": 194580480
+      },
+      {
+        "units_per_session": 400,
+        "working_set_bytes": 213696512
+      },
+      {
+        "units_per_session": 500,
+        "working_set_bytes": 232808448
+      },
+      {
+        "units_per_session": 600,
+        "working_set_bytes": 251990016
+      }
+    ],
+    "sessions_after_release": 0,
+    "identity_tombstones": 2,
+    "per_session": [
+      {
+        "session": "phase4-session-0",
+        "experimental_speakers": false,
+        "final_units": 600,
+        "confirmed_units": 0,
+        "false_named_units": 0,
+        "max_records": 33,
+        "max_events": 163,
+        "max_contents": 32,
+        "max_crop_bytes": 2908160
+      },
+      {
+        "session": "phase4-session-1",
+        "experimental_speakers": true,
+        "final_units": 600,
+        "confirmed_units": 598,
+        "false_named_units": 0,
+        "max_records": 33,
+        "max_events": 163,
+        "max_contents": 32,
+        "max_crop_bytes": 2908160
+      }
+    ],
+    "design_targets": {
+      "retained_records_per_session": 33,
+      "bulk_feed_p95_ms": 250,
+      "meaning": "structural workload design targets, not production SLA"
+    },
+    "real_model_wer_cer_der_latency_gpu": "NOT VERIFIED",
+    "speaker_adversarial_fixture": {
+      "units": 8,
+      "wrong_public_labels": 5,
+      "meaning": "unit test: systematic recognizer error survives temporal support confirmation"
+    }
+  },
+  "note": "Initial RSS growth includes FakeASRBackend.recorded_requests retaining every crop. Final measurement bounds that fixture audit log without changing real inference algorithms.",
+  "measurement_revision_note": "Timings captured before the last active-handoff/event admission guard; final-source regression validates that guard. No production SLA or real-model performance claim.",
+  "evaluation_preparation": {"status": "NOT VERIFIED for actual models", "onnx_paths_present": 37, "sherpa_onnx_available_in_mia": false, "faster_whisper_available_in_mia": false, "pyannote_available_in_mia": false, "test_text_references": 62, "test_missing_speaker_id": 62},
+  "final": {
+  "scope": "actual connected app/VAD/coordinator/projector/diarizer logic; fake streaming/offline acoustics and fixed embeddings",
+  "units_per_session": 600,
+  "sessions": 2,
+  "simulated_audio_minutes_per_session": 30,
+  "wall_seconds": 63.30975649994798,
+  "cpu_seconds": 63.015625,
+  "throughput_units_per_second": 18.954424504870524,
+  "feed_p50_ms": 94.62859999621287,
+  "feed_p95_ms": 135.05121999769472,
+  "feed_max_ms": 211.87820006161928,
+  "gc_pause_max_ms": 34.129400039091706,
+  "memory_samples": [
+    {
+      "units_per_session": 100,
+      "working_set_bytes": 143294464
+    },
+    {
+      "units_per_session": 200,
+      "working_set_bytes": 143425536
+    },
+    {
+      "units_per_session": 300,
+      "working_set_bytes": 143556608
+    },
+    {
+      "units_per_session": 400,
+      "working_set_bytes": 143757312
+    },
+    {
+      "units_per_session": 500,
+      "working_set_bytes": 143847424
+    },
+    {
+      "units_per_session": 600,
+      "working_set_bytes": 143810560
+    }
+  ],
+  "sessions_after_release": 0,
+  "identity_tombstones": 2,
+  "per_session": [
+    {
+      "session": "phase4-session-0",
+      "experimental_speakers": false,
+      "final_units": 600,
+      "confirmed_units": 0,
+      "false_named_units": 0,
+      "max_records": 33,
+      "max_events": 163,
+      "max_contents": 32,
+      "max_crop_bytes": 2908160,
+      "max_fake_backend_requests": 1
+    },
+    {
+      "session": "phase4-session-1",
+      "experimental_speakers": true,
+      "final_units": 600,
+      "confirmed_units": 598,
+      "false_named_units": 0,
+      "max_records": 33,
+      "max_events": 163,
+      "max_contents": 32,
+      "max_crop_bytes": 2908160,
+      "max_fake_backend_requests": 1
+    }
+  ],
+  "design_targets": {
+    "retained_records_per_session": 33,
+    "bulk_feed_p95_ms": 250,
+    "meaning": "structural workload design targets, not production SLA"
+  },
+  "real_model_wer_cer_der_latency_gpu": "NOT VERIFIED",
+  "speaker_adversarial_fixture": {
+    "units": 8,
+    "wrong_public_labels": 5,
+    "meaning": "unit test: systematic recognizer error survives temporal support confirmation"
+  }
+}
+}

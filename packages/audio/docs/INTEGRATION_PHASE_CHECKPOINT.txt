@@ -1,0 +1,72 @@
+VAD -> ASR -> Diarization integration checkpoint — 2026-11-05
+
+Architecture preservation
+-------------------------
+No changes to VAD multiband algorithms, causal/noncausal modes, ASR models,
+inference strategies, diarization extractors/clustering, FSM or public signatures.
+No production source was copied from the external VAD/ASR working tree.
+The prior merge remains uncommitted; no commit or push was created.
+
+Implemented
+-----------
+RingBufferVADCoordinator.pump_available now includes spans returned by resync()
+before spans returned by feed() for the new epoch. Legacy adapters returning None
+remain supported. The public VADIngestPort declaration is unchanged; a local cast
+handles the richer return of the actual VAD adapter.
+
+Verified
+--------
+A deterministic regression first failed because the old-epoch span disappeared;
+it passed after the implementation correction. Existing None-returning adapter
+tests remain passing.
+Eight opt-in cross-checkout integration cases pass with the actual VAD ingest,
+crop contract, ASR service and timestamp projector from C:\file\VAD_ASR_Diarization.
+They cover 8000/16000 Hz, chunk sizes 137/1600/10000, byte-exact padded crops,
+absolute ASR word projection, speaker attribution through the existing turn bridge,
+overflow/resync with real pending speech, repeated flush and adapter reset.
+Synthetic harmonic audio, FakeASRBackend and deterministic speaker turns are used.
+These tests do not run acoustic ASR or neural speaker inference.
+
+To run the cross-checkout checks in PowerShell:
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'
+uv run --locked pytest packages/audio/tests/integration/test_existing_vad_asr_bridge.py -q
+Result: 8 passed (progress output).
+Without this environment variable these 8 checks explicitly skip; the independent
+package does not acquire a hard-coded dependency on the sibling checkout.
+
+uv run --locked pytest (with the source root set): 321 passed in 3.66s.
+uv run --locked ruff check packages/audio --output-format concise: passed.
+
+Contract decisions awaiting user approval
+----------------------------------------
+1. Missing word timestamps:
+   projected_words_to_word_results currently invents 120ms word intervals. WordResult
+   requires start_ms/end_ms; deleting that interpolation cannot transparently preserve
+   the old fallback semantics. Proposed minimum behavior change: fail explicitly for
+   untimed words in the word-level converter, keep text at segment/window level using
+   the existing shared TranscriptSegment contract, and leave speaker_id=None when
+   the interval cannot support reliable speaker attribution. No text should be lost.
+   Existing valid timed-word conversion keeps the same signature and output.
+   Callers relying on fabricated timings need an explicit segment-level route first.
+   This behavior change is NOT implemented at this checkpoint.
+2. Turns to live transcript:
+   StreamingPipeline currently passes one SpeakerResult per window into process_all().
+   Feeding each word/turn as if it were another window would change speaker-change
+   confirmation counts and FSM behavior. Existing diarize_turns()/alignment helpers
+   remain usable and were exercised, but no replacement live routing was introduced.
+   Before implementing, agree how multiple turns count as evidence within one window
+   and preserve existing segment IDs/revisions/finalization and None-speaker semantics.
+   No changes to the transcript schema or FSM are implemented here.
+
+Remaining limitations
+---------------------
+This is a partial phase checkpoint, not completion of all four work items.
+Cross-checkout tests observe the current dirty VAD/ASR source, not a published package.
+No new inference/accuracy, real-meeting DER, or latency SLA result is claimed.
+Existing unrelated lint/web workflow findings remain in MERGE_VAD_ASR_DIARIZATION_STATUS.txt.
+
+References inspected
+--------------------
+ASR_HANDOFF.md, MERGE_VAD_ASR_DIARIZATION_STATUS.txt, transcript model/serializer,
+VAD bridge/callers/tests, streaming pipeline, speaker aligner, reconciliation FSM;
+external Phase 6A contract and VAD ingest/crop, ASR contracts/service/projector/fake backend.

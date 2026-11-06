@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
+    completed_audio_enabled: bool = False
     meeting_timezone: str = "Asia/Ho_Chi_Minh"
     fast_llm_provider: str = "unconfigured"
     fast_llm_model: str | None = None

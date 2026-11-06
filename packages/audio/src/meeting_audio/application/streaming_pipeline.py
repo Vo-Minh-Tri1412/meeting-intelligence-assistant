@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from copy import deepcopy
 from typing import Literal
 
 import numpy as np
@@ -68,6 +69,8 @@ class StreamingPipeline:
             config=self._config,
         )
         self._pending_segments: list[TranscriptSegment] = []
+        self._operation_lock = asyncio.Lock()
+        self._acquired_slice = None
 
     @property
     def meeting_id(self) -> str:
@@ -104,6 +107,12 @@ class StreamingPipeline:
         ring buffer and segments from earlier windows stay in `_pending_segments`
         until drained or returned on the next call.
         """
+        async with self._operation_lock:
+            return await self._process_samples_locked(samples)
+
+    async def _process_samples_locked(self, samples):
+        if len(samples) > 0 and self._acquired_slice is not None:
+            raise ValueError("retry pending serialized window without new audio first")
         if len(samples) > 0:
             self._ring_buffer.write(samples)
 
@@ -116,23 +125,22 @@ class StreamingPipeline:
 
         while (peeked := self._slicer.peek_next_slice()) is not None:
             audio_slice, had_discontinuity = peeked
-            words_rel, speaker = await asyncio.gather(
-                self._recognizer.transcribe(audio_slice),
-                self._diarizer.diarize(audio_slice),
-            )
-            self._slicer.commit_slice()
-
+            words_rel, speaker = await self._acquire_slice(audio_slice, "window")
+            candidate = deepcopy(self._fsm)
+            snapshots = []
             if had_discontinuity:
-                flushed = self._fsm.flush_on_meeting_closure()
+                flushed = candidate.flush_on_meeting_closure()
                 if flushed is not None:
-                    self._pending_segments.append(to_transcript_segment(flushed))
-
+                    snapshots.append(flushed)
             words_abs = self._project_timestamps(
                 words_rel, audio_slice.start_ms, audio_slice.end_ms
             )
-            snapshots = self._fsm.process_all(words=words_abs, speaker=speaker)
-            for snap in snapshots:
-                self._pending_segments.append(to_transcript_segment(snap))
+            snapshots.extend(candidate.process_all(words=words_abs, speaker=speaker))
+            payloads = [to_transcript_segment(snap) for snap in snapshots]
+            self._slicer.commit_slice()
+            self._fsm.__dict__.update(candidate.__dict__)
+            self._pending_segments.extend(payloads)
+            self._acquired_slice = None
 
         return self.drain_pending_segments()
 
@@ -149,22 +157,36 @@ class StreamingPipeline:
 
     async def close_meeting(self, zero_pad_tail: bool = True) -> list[TranscriptSegment]:
         """Execute meeting closure cycle: drain tail audio and finalize active segment."""
-        emitted: list[TranscriptSegment] = self.drain_pending_segments()
+        async with self._operation_lock:
+            return await self._close_meeting_locked(zero_pad_tail)
 
-        had_discontinuity = self._slicer.consume_discontinuity()
-        tail_slice = self._slicer.drain_tail(zero_pad=zero_pad_tail)
+    async def _close_meeting_locked(self, zero_pad_tail):
+        if self._acquired_slice is not None and self._acquired_slice[0][0] == "window":
+            # Finish the exact failed window before switching to tail semantics.
+            recovered = await self._process_samples_locked(np.empty(0, dtype=np.float32))
+            self._pending_segments.extend(recovered)
+        candidate = deepcopy(self._fsm)
+        had_discontinuity = self._ring_buffer.read_pointer > self._slicer._expected_read_pointer
+        tail_slice = self._slicer._peek_tail(zero_pad=zero_pad_tail)
+        snapshots = []
         if tail_slice is not None:
             if had_discontinuity:
-                flushed_before_tail = self._fsm.flush_on_meeting_closure()
+                flushed_before_tail = candidate.flush_on_meeting_closure()
                 if flushed_before_tail is not None:
-                    emitted.append(to_transcript_segment(flushed_before_tail))
-            emitted.extend(await self._process_slice(tail_slice))
-
-        flushed = self._fsm.flush_on_meeting_closure()
+                    snapshots.append(flushed_before_tail)
+            words_rel, speaker = await self._acquire_slice(tail_slice, "tail")
+            words_abs = self._project_timestamps(words_rel, tail_slice.start_ms, tail_slice.end_ms)
+            snapshots.extend(candidate.process_all(words=words_abs, speaker=speaker))
+        flushed = candidate.flush_on_meeting_closure()
         if flushed is not None:
-            emitted.append(to_transcript_segment(flushed))
-
-        return emitted
+            snapshots.append(flushed)
+        payloads = [to_transcript_segment(snap) for snap in snapshots]
+        self._slicer.consume_discontinuity()
+        self._slicer.drain_tail(zero_pad=zero_pad_tail)
+        self._fsm.__dict__.update(candidate.__dict__)
+        self._pending_segments.extend(payloads)
+        self._acquired_slice = None
+        return self.drain_pending_segments()
 
     async def run_stream(
         self,
@@ -190,6 +212,19 @@ class StreamingPipeline:
         )
         snapshots = self._fsm.process_all(words=words_abs, speaker=speaker)
         return [to_transcript_segment(snap) for snap in snapshots]
+
+    async def _acquire_slice(self, audio_slice, kind):
+        key = (kind, audio_slice.start_ms, audio_slice.end_ms, audio_slice.num_samples)
+        if self._acquired_slice is not None:
+            old_key, results = self._acquired_slice
+            if old_key != key:
+                raise ValueError("pending acquisition identity differs; retry original operation")
+            return results
+        results = await asyncio.gather(
+            self._recognizer.transcribe(audio_slice), self._diarizer.diarize(audio_slice)
+        )
+        self._acquired_slice = key, results
+        return results
 
     @staticmethod
     def _project_timestamps(

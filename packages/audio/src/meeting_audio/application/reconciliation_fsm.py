@@ -11,7 +11,7 @@ Reference: docs/W2-Concept/sections/audio_asr.tex — Algorithm 1.a
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from meeting_audio.domain.pipeline_config import PipelineConfig
 from meeting_audio.domain.segment_state import SegmentState
@@ -128,6 +128,8 @@ class ReconciliationFSM:
         windows, and two (finalized old segment, then new segment) on a
         confirmed speaker turn.
         """
+        if getattr(self, "_reliable_state", None) is not None:
+            raise ValueError("do not mix legacy calls with normalized observation lifecycle")
         # --- Silence detection ---
         if not words:
             finalized = self._handle_silence()
@@ -292,3 +294,52 @@ class ReconciliationFSM:
             state=SegmentState.FINALIZED if is_final else seg.state,
             is_final=is_final,
         )
+
+    # Private normalized-result entry points; public timed-word API is unchanged.
+    def _accept_reliable_observation(self, observation, limit):
+        from meeting_audio.application._observation_reliability import apply_observation
+
+        return apply_observation(self, observation, limit)
+
+    def _allocate_reliable_segment(self, text, start, end):
+        self._sequence_counter += 1
+        return SegmentSnapshot(
+            f"{self._meeting_id}-seg-{self._sequence_counter}", self._meeting_id,
+            self._sequence_counter, 0, start, end, None, text,
+            SegmentState.TENTATIVE, False,
+        )
+
+    def _revise_reliable_segment(self, snapshot, *, initial=False):
+        return replace(snapshot, revision=snapshot.revision + 1,
+                       state=SegmentState.TENTATIVE if initial else SegmentState.INTERIM)
+
+    def _finish_reliable_unit(self, unit):
+        output = []
+        for i, snapshot in enumerate(unit.snapshots):
+            if not snapshot.is_final:
+                final = replace(snapshot, revision=snapshot.revision + 1,
+                                is_final=True, state=SegmentState.FINALIZED)
+                unit.snapshots[i] = final
+                output.append(final)
+        return output
+
+    def _flush_reliable_observations(self):
+        state = getattr(self, "_reliable_state", None)
+        if state is None:
+            return []
+        output = []
+        for unit in state.contents.values():
+            output.extend(self._finish_reliable_unit(unit))
+        state.closed_epoch = max(state.closed_epoch, state.last_order[0])
+        return output
+
+    def _finalize_reliable_content(self, key, limit):
+        from meeting_audio.application._observation_reliability import remember_closed_support
+
+        state = getattr(self, "_reliable_state", None)
+        if state is None or key not in state.contents:
+            return []
+        unit = state.contents[key]
+        output = self._finish_reliable_unit(unit)
+        remember_closed_support(state, key, unit, limit)
+        return output

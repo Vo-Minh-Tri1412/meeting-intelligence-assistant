@@ -1,0 +1,506 @@
+PHASE 4 RESUMED ACTUAL TOOL LOGS — 2026-11-06
+
+Checkpoint source survived the usage interruption; earlier in-memory tool results/process handles did not. This log preserves the fresh resumed terminal outputs, not invented originals. Four pre-phase source texts were reconstructed from retained Phase 2/3 diffs and unchanged index for the phase-only diff; source hash comparison below starts at resume.
+Final authoritative current-source run: full suite with FULL_RESULTS.xml, including all 32 Phase 4 cases. Earlier focused 31-case and 508-case full runs preceded the last active-handoff pressure guard. A final targeted guard test and final 509-case full run validate the added boundary. An attempted interrupt of an obsolete full run returned its already-completed successful 508-case output; it was not reported as an interrupted/failing run.
+Benchmark measurements use fake acoustic models. Initial FakeASRBackend request audit retained crops; the final workload bounds that fixture audit explicitly, preserving inference output semantics. Performance JSON keeps both outputs.
+
+=== Run 1 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync scripts/measure_phase4_runtime.py --units 600 --sessions 2
+Exit code: running; final status appears in a session completion poll
+Session: 72759
+Output:
+
+
+=== Run 2 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: Ruff Phase 4 (exact file list in report)
+Exit code: 0
+Session: none
+Output:
+All checks passed!
+
+
+=== Run 3 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: phase4 workload completion poll 72759
+Exit code: 0
+Session: none
+Output:
+{
+  "scope": "actual connected app/VAD/coordinator/projector/diarizer logic; fake streaming/offline acoustics and fixed embeddings",
+  "units_per_session": 600,
+  "sessions": 2,
+  "simulated_audio_minutes_per_session": 30.0,
+  "wall_seconds": 62.41674570005853,
+  "cpu_seconds": 62.75,
+  "throughput_units_per_second": 19.225609835004178,
+  "feed_p50_ms": 93.73580006649718,
+  "feed_p95_ms": 124.4546100147999,
+  "feed_max_ms": 191.3662999868393,
+  "gc_pause_max_ms": 36.56630008481443,
+  "memory_samples": [
+    {
+      "units_per_session": 100,
+      "working_set_bytes": 155885568
+    },
+    {
+      "units_per_session": 200,
+      "working_set_bytes": 175038464
+    },
+    {
+      "units_per_session": 300,
+      "working_set_bytes": 194580480
+    },
+    {
+      "units_per_session": 400,
+      "working_set_bytes": 213696512
+    },
+    {
+      "units_per_session": 500,
+      "working_set_bytes": 232808448
+    },
+    {
+      "units_per_session": 600,
+      "working_set_bytes": 251990016
+    }
+  ],
+  "sessions_after_release": 0,
+  "identity_tombstones": 2,
+  "per_session": [
+    {
+      "session": "phase4-session-0",
+      "experimental_speakers": false,
+      "final_units": 600,
+      "confirmed_units": 0,
+      "false_named_units": 0,
+      "max_records": 33,
+      "max_events": 163,
+      "max_contents": 32,
+      "max_crop_bytes": 2908160
+    },
+    {
+      "session": "phase4-session-1",
+      "experimental_speakers": true,
+      "final_units": 600,
+      "confirmed_units": 598,
+      "false_named_units": 0,
+      "max_records": 33,
+      "max_events": 163,
+      "max_contents": 32,
+      "max_crop_bytes": 2908160
+    }
+  ],
+  "design_targets": {
+    "retained_records_per_session": 33,
+    "bulk_feed_p95_ms": 250,
+    "meaning": "structural workload design targets, not production SLA"
+  },
+  "real_model_wer_cer_der_latency_gpu": "NOT VERIFIED",
+  "speaker_adversarial_fixture": {
+    "units": 8,
+    "wrong_public_labels": 5,
+    "meaning": "unit test: systematic recognizer error survives temporal support confirmation"
+  }
+}
+
+
+=== Run 4 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync scripts/measure_phase4_runtime.py --units 600 --sessions 2
+Exit code: running; final status appears in a session completion poll
+Session: 5732
+Output:
+
+
+=== Run 5 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_asr_normalization.py packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/integration/test_phase2_transcript_path.py tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 0
+Session: none
+Output:
+........................................................................ [ 46%]
+........................................................................ [ 92%]
+............                                                             [100%]
+156 passed in 6.50s
+
+
+=== Run 6 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync py -c "import sys,importlib.util,json; print(json.dumps({'interpreter':sys.executable,'sherpa_onnx':importlib.util.find_spec('sherpa_onnx') is not None,'faster_whisper':importlib.util.find_spec('faster_whisper') is not None,'pyannote':importlib.util.find_spec('pyannote') is not None}))"
+Exit code: 0
+Session: none
+Output:
+{"interpreter": "C:\\file\\meeting-intelligence-assistant\\.venv\\Scripts\\python.exe", "sherpa_onnx": false, "faster_whisper": false, "pyannote": false}
+
+
+=== Run 7 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: manifest ground-truth availability audit (py -c)
+Exit code: 0
+Session: none
+Output:
+{"test_samples": 62, "speaker_id_missing": 62, "reference_text_present": 62}
+
+
+=== Run 8 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: phase4 final workload completion 5732
+Exit code: 0
+Session: none
+Output:
+{
+  "scope": "actual connected app/VAD/coordinator/projector/diarizer logic; fake streaming/offline acoustics and fixed embeddings",
+  "units_per_session": 600,
+  "sessions": 2,
+  "simulated_audio_minutes_per_session": 30.0,
+  "wall_seconds": 63.30975649994798,
+  "cpu_seconds": 63.015625,
+  "throughput_units_per_second": 18.954424504870524,
+  "feed_p50_ms": 94.62859999621287,
+  "feed_p95_ms": 135.05121999769472,
+  "feed_max_ms": 211.87820006161928,
+  "gc_pause_max_ms": 34.129400039091706,
+  "memory_samples": [
+    {
+      "units_per_session": 100,
+      "working_set_bytes": 143294464
+    },
+    {
+      "units_per_session": 200,
+      "working_set_bytes": 143425536
+    },
+    {
+      "units_per_session": 300,
+      "working_set_bytes": 143556608
+    },
+    {
+      "units_per_session": 400,
+      "working_set_bytes": 143757312
+    },
+    {
+      "units_per_session": 500,
+      "working_set_bytes": 143847424
+    },
+    {
+      "units_per_session": 600,
+      "working_set_bytes": 143810560
+    }
+  ],
+  "sessions_after_release": 0,
+  "identity_tombstones": 2,
+  "per_session": [
+    {
+      "session": "phase4-session-0",
+      "experimental_speakers": false,
+      "final_units": 600,
+      "confirmed_units": 0,
+      "false_named_units": 0,
+      "max_records": 33,
+      "max_events": 163,
+      "max_contents": 32,
+      "max_crop_bytes": 2908160,
+      "max_fake_backend_requests": 1
+    },
+    {
+      "session": "phase4-session-1",
+      "experimental_speakers": true,
+      "final_units": 600,
+      "confirmed_units": 598,
+      "false_named_units": 0,
+      "max_records": 33,
+      "max_events": 163,
+      "max_contents": 32,
+      "max_crop_bytes": 2908160,
+      "max_fake_backend_requests": 1
+    }
+  ],
+  "design_targets": {
+    "retained_records_per_session": 33,
+    "bulk_feed_p95_ms": 250,
+    "meaning": "structural workload design targets, not production SLA"
+  },
+  "real_model_wer_cer_der_latency_gpu": "NOT VERIFIED",
+  "speaker_adversarial_fixture": {
+    "units": 8,
+    "wrong_public_labels": 5,
+    "meaning": "unit test: systematic recognizer error survives temporal support confirmation"
+  }
+}
+
+
+=== Run 9 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest tests/integration/test_phase4_reliability.py tests/integration/test_phase4_evaluation.py packages/audio/tests/unit/test_phase4_speaker_policy.py -o addopts= -vv --junitxml=packages/audio/docs/INTEGRATION_PHASE4_RESULTS.xml
+Exit code: running; final status appears in a session completion poll
+Session: 32528
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 31 items
+
+tests/integration/test_phase4_reliability.py::test_a_proven_no_refinement_closure_finalizes_without_eof[8000] 
+
+=== Run 10 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest -o addopts= -q
+Exit code: running; final status appears in a session completion poll
+Session: 1430
+Output:
+.....
+
+=== Run 11 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest packages/audio/tests -o addopts= -q
+Exit code: running; final status appears in a session completion poll
+Session: 59915
+Output:
+........
+
+=== Run 12 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:PYTHONPATH='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest C:/file/VAD_ASR_Diarization/tests/test_asr_adapter_architecture.py -o addopts= -q
+Exit code: running; final status appears in a session completion poll
+Session: 6598
+Output:
+..............                                                           [100%]
+14 passed in 4.93s
+
+
+=== Run 13 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync ruff check packages/audio/src/meeting_audio/application/_producer_retention.py packages/audio/src/meeting_audio/application/_coordinator_binding.py packages/audio/src/meeting_audio/application/_observation_reliability.py packages/audio/src/meeting_audio/application/reconciliation_fsm.py apps/api/src/meeting_api/_audio_integration.py tests/integration/test_phase4_reliability.py tests/integration/test_phase4_evaluation.py packages/audio/tests/unit/test_phase4_speaker_policy.py scripts/evaluate_phase4_results.py scripts/measure_phase4_runtime.py
+Exit code: 0
+Session: none
+Output:
+All checks passed!
+
+
+=== Run 14 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: git diff --check
+Exit code: 0
+Session: none
+Output:
+
+
+=== Run 15 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: regression completion poll 59915
+Exit code: 0
+Session: none
+Output:
+................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................................................ [ 50%]
+........................................................................ [ 66%]
+........................................................................ [ 83%]
+........................................................................ [100%]
+432 passed in 17.65s
+
+
+=== Run 16 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: regression completion poll 6598
+Exit code: 0
+Session: none
+Output:
+
+
+=== Run 17 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: regression completion poll 32528
+Exit code: running; final status appears in a session completion poll
+Session: 32528
+Output:
+PASSED [  3%]
+tests/integration/test_phase4_reliability.py::test_a_proven_no_refinement_closure_finalizes_without_eof[16000] PASSED [  6%]
+tests/integration/test_phase4_reliability.py::test_a_real_late_promotion_stays_legal_and_blocks_unproved_closure PASSED [  9%]
+tests/integration/test_phase4_reliability.py::test_a_revision_violating_closed_source_contract_is_explicit PASSED [ 12%]
+tests/integration/test_phase4_reliability.py::test_b_1024_sequential_vad_units_bound_actual_application_state 
+
+=== Run 18 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: regression completion poll 1430
+Exit code: running; final status appears in a session completion poll
+Session: 1430
+Output:
+...................................................
+
+=== Run 19 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: earlier regression completion 32528 before active-buffer guard
+Exit code: 0
+Session: none
+Output:
+PASSED [ 16%]
+tests/integration/test_phase4_reliability.py::test_b_retired_replay_never_recreates_segment_or_audio PASSED [ 19%]
+tests/integration/test_phase4_reliability.py::test_b_explicit_release_reclaims_attachment_and_prevents_identity_reuse PASSED [ 22%]
+tests/integration/test_phase4_reliability.py::test_b_release_never_drops_undelivered_output PASSED [ 25%]
+tests/integration/test_phase4_reliability.py::test_d_diarizer_recovery_replaces_epoch_once_without_producer_replay PASSED [ 29%]
+tests/integration/test_phase4_reliability.py::test_d_uncertain_producer_exposes_original_input_but_forbids_auto_mapping PASSED [ 32%]
+tests/integration/test_phase4_reliability.py::test_e_eof_delivery_retry_does_not_repeat_producer_flush PASSED [ 35%]
+tests/integration/test_phase4_reliability.py::test_e_cancelled_producer_flush_has_one_checkpointed_operation PASSED [ 38%]
+tests/integration/test_phase4_reliability.py::test_e_finalization_serializer_retry_keeps_same_id_and_revision PASSED [ 41%]
+tests/integration/test_phase4_reliability.py::test_e_async_resync_preflush_retry_is_checkpointed PASSED [ 45%]
+tests/integration/test_phase4_evaluation.py::test_f_vietnamese_wer_cer_and_label_permutation PASSED [ 48%]
+tests/integration/test_phase4_evaluation.py::test_f_unknown_is_not_mapped_to_reference_identity PASSED [ 51%]
+tests/integration/test_phase4_evaluation.py::test_f_missing_labels_models_latency_resources_stay_unverified PASSED [ 54%]
+tests/integration/test_phase4_evaluation.py::test_f_trace_clock_resources_and_sample_rate_are_explicit[8000] PASSED [ 58%]
+tests/integration/test_phase4_evaluation.py::test_f_trace_clock_resources_and_sample_rate_are_explicit[16000] PASSED [ 61%]
+tests/integration/test_phase4_evaluation.py::test_f_malformed_clock_and_duplicate_ids_rejected PASSED [ 64%]
+tests/integration/test_phase4_evaluation.py::test_f_overlapping_reference_speakers_and_missed_time PASSED [ 67%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_threshold_three_compares_default_with_distinct_disjoint_content[False] PASSED [ 70%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_threshold_three_compares_default_with_distinct_disjoint_content[True] PASSED [ 74%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_duplicate_crop_with_different_ids_never_inflates_support PASSED [ 77%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_padding_overlap_adds_no_vote_even_when_speech_intervals_are_disjoint PASSED [ 80%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_aba_requires_three_new_supports_after_each_observed_change PASSED [ 83%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_short_unknown_and_overlap_break_confirmation[False] PASSED [ 87%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_short_unknown_and_overlap_break_confirmation[True] PASSED [ 90%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_tentative_revisions_are_not_closed_support_votes PASSED [ 93%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_registry_names_never_equate_across_epochs PASSED [ 96%]
+packages/audio/tests/unit/test_phase4_speaker_policy.py::test_c_systematic_recognition_error_can_still_confirm_wrong_person PASSED [100%]
+
+- generated xml file: C:\file\meeting-intelligence-assistant\packages\audio\docs\INTEGRATION_PHASE4_RESULTS.xml -
+======================= 31 passed in 179.48s (0:02:59) ========================
+
+
+=== Run 20 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: earlier regression completion 1430 before active-buffer guard
+Exit code: running; final status appears in a session completion poll
+Session: 1430
+Output:
+................ [ 14%]
+..............
+
+=== Run 21 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: interrupt superseded pre-guard full regression 1430
+Exit code: 0
+Session: none
+Output:
+.......................................................... [ 28%]
+........................................................................ [ 42%]
+........................................................................ [ 56%]
+........................................................................ [ 70%]
+........................................................................ [ 85%]
+........................................................................ [ 99%]
+....                                                                     [100%]
+508 passed in 199.42s (0:03:19)
+
+
+=== Run 22 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase4_reliability.py -o addopts= -q -k active_handoff
+Exit code: 0
+Session: none
+Output:
+.                                                                        [100%]
+1 passed, 14 deselected in 5.58s
+
+
+=== Run 23 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest -o addopts= -q --junitxml=packages/audio/docs/INTEGRATION_PHASE4_FULL_RESULTS.xml
+Exit code: running; final status appears in a session completion poll
+Session: 58867
+Output:
+......
+
+=== Run 24 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync ruff check packages/audio/src/meeting_audio/application/_producer_retention.py packages/audio/src/meeting_audio/application/_coordinator_binding.py packages/audio/src/meeting_audio/application/_observation_reliability.py packages/audio/src/meeting_audio/application/reconciliation_fsm.py apps/api/src/meeting_api/_audio_integration.py tests/integration/test_phase4_reliability.py tests/integration/test_phase4_evaluation.py packages/audio/tests/unit/test_phase4_speaker_policy.py scripts/evaluate_phase4_results.py scripts/measure_phase4_runtime.py
+Exit code: 0
+Session: none
+Output:
+All checks passed!
+
+
+=== Run 25 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: final Phase4 repository completion poll 58867
+Exit code: 0
+Session: none
+Output:
+.................................................................. [ 14%]
+........................................................................ [ 28%]
+........................................................................ [ 42%]
+........................................................................ [ 56%]
+........................................................................ [ 70%]
+........................................................................ [ 84%]
+........................................................................ [ 99%]
+.....                                                                    [100%]
+- generated xml file: C:\file\meeting-intelligence-assistant\packages\audio\docs\INTEGRATION_PHASE4_FULL_RESULTS.xml -
+509 passed in 156.45s (0:02:36)
+
+
+=== Run 26 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync scripts/evaluate_phase4_results.py --help
+Exit code: 0
+Session: none
+Output:
+usage: evaluate_phase4_results.py [-h] --results RESULTS [--output OUTPUT]
+
+Offline scoring of existing, explicitly sourced runtime JSONL traces. No model
+loading/download/inference changes. Missing labels/timestamps/resources are
+NOT VERIFIED. This scorer does not certify supplied execution provenance.
+
+options:
+  -h, --help         show this help message and exit
+  --results RESULTS
+  --output OUTPUT
+
+
+=== Run 27 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: git apply --reverse --check packages/audio/docs/INTEGRATION_PHASE4_GIT_DIFF.txt
+Exit code: 0
+Session: none
+Output:
+
+
+=== Run 28 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: git diff --check
+Exit code: 0
+Session: none
+Output:
+
+
+=== Run 29 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: git rev-parse HEAD; git rev-parse MERGE_HEAD; git ls-files --unmerged; git diff --cached --numstat | Measure-Object -Line
+Exit code: 0
+Session: none
+Output:
+6b93a1a76a9950777e01f215559cd97620274e00
+e1b7fb170463a6df8b8a10be6f83b1331dbe5199
+
+Lines Words Characters Property
+----- ----- ---------- --------
+   71                  
+
+
+
+=== Run 30 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: Phase 4 final evidence validation (py -c)
+Exit code: 0
+Session: none
+Output:
+Evidence validated: 509 final repository passes; 32 final Phase4 cases match matrix/subset; six required deliverables exist; JSON valid; no draft test-count placeholder.
+
+
+=== Resume protected-file audit ===
+Exit code: 0
+{"resume_snapshot_files": 97, "changed_since_resume": ["packages\\audio\\src\\meeting_audio\\application\\_coordinator_binding.py", "tests\\integration\\test_phase4_reliability.py", "scripts\\measure_phase4_runtime.py"]}
+
+This hash baseline begins at resume. Four phase-start source texts used by the diff were reconstructed from retained Phase 2/3 evidence. Existing staged merge and unrelated work are preserved. No stage/commit/push/default activation.
+

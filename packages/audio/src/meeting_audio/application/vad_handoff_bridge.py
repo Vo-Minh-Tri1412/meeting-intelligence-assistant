@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import Generic, Protocol, TypeVar
+from typing import Any, Generic, Protocol, TypeVar, cast
 
 import numpy as np
 
@@ -217,12 +217,19 @@ class RingBufferVADCoordinator(Generic[TSpan]):
         n_read = avail if max_samples is None else min(avail, max_samples)
 
         first_sample_index = self._ring_buffer.read_pointer
+        spans: list[TSpan] = []
         if first_sample_index != self._expected_sample_index:
-            self._vad_ingest.resync(first_sample_index)
+            # The existing VAD adapter returns finalized old-epoch spans. Legacy
+            # structural adapters return None; preserve compatibility with both
+            # without changing the public VADIngestPort signature.
+            finalized = cast(Any, self._vad_ingest).resync(first_sample_index)
+            if finalized is not None:
+                spans.extend(finalized)
 
         samples = self._ring_buffer.read(n_read, advance=True)
         self._expected_sample_index = first_sample_index + int(samples.size)
-        return self._vad_ingest.feed(samples, first_sample_index)
+        spans.extend(self._vad_ingest.feed(samples, first_sample_index))
+        return spans
 
     def flush(self) -> list[TSpan]:
         """Pump any remaining samples and flush the VAD ingest adapter."""

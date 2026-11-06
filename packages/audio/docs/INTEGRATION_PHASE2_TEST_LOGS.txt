@@ -1,0 +1,1086 @@
+PHASE 2 ACTUAL COMMAND LOGS — 2026-11-05
+Historical CP1 figures were not reused as current evidence.
+Raw tool outputs below are preserved, including initial/intermediate failures.
+One intermediate traceback output was tool-truncated; its truncation marker is retained. Final focused verbose output and final successful suite output are complete.
+Run with a session ID is followed by its explicit completion poll/exit code.
+Initial test-harness failures (id vs segment_id; ignored feed result) are distinct from the three genuine pre-fix pipeline failures. Thread-lock copy failure was an intermediate implementation defect, then corrected by tail preview.
+
+=== Run 1 ===
+Command: uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 1
+Wall seconds (tool): 2.025623
+Output:
+.....F.................FF.....F....                                      [100%]
+================================== FAILURES ===================================
+________ test_m1_epoch_transition_finalizes_old_and_preserves_sequence ________
+
+    def test_m1_epoch_transition_finalizes_old_and_preserves_sequence():
+        r = router()
+        first = r.accept(observation())[0]
+        emitted = r.accept(observation(epoch=1))
+>       assert emitted[0].id == first.id and emitted[0].is_final
+               ^^^^^^^^^^^^^
+
+packages\audio\tests\unit\test_observation_reliability.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = TranscriptSegment(schema_version='0.1.0', meeting_id='meeting', segment_id='meeting-seg-1', sequence=1, revision=2, start_ms=100, end_ms=900, speaker_id=None, text='  Xin ch�o!\n', is_final=True)
+item = 'id'
+
+    def __getattr__(self, item: str) -> Any:
+        private_attributes = object.__getattribute__(self, '__private_attributes__')
+        if item in private_attributes:
+            attribute = private_attributes[item]
+            if hasattr(attribute, '__get__'):
+                return attribute.__get__(self, type(self))  # type: ignore
+    
+            try:
+                # Note: self.__pydantic_private__ cannot be None if self.__private_attributes__ has items
+                return self.__pydantic_private__[item]  # type: ignore
+            except KeyError as exc:
+                raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}') from exc
+        else:
+            # `__pydantic_extra__` can fail to be set if the model is not yet fully initialized.
+            # See `BaseModel.__repr_args__` for more details
+            try:
+                pydantic_extra = object.__getattribute__(self, '__pydantic_extra__')
+            except AttributeError:
+                pydantic_extra = None
+    
+            if pydantic_extra and item in pydantic_extra:
+                return pydantic_extra[item]
+            else:
+                if hasattr(self.__class__, item):
+                    return super().__getattribute__(item)  # Raises AttributeError if appropriate
+                else:
+                    # this is the current error
+>                   raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
+E                   AttributeError: 'TranscriptSegment' object has no attribute 'id'
+
+.venv\Lib\site-packages\pydantic\main.py:1105: AttributeError
+___________ test_m3_correction_before_finalization_updates_same_id ____________
+
+    def test_m3_correction_before_finalization_updates_same_id():
+        r = router(threshold=1)
+        first = r.accept(observation(turns=[SpeakerTurn(0, 1000, "A")]))[0]
+        corrected = r.accept(observation(revision=1, turns=[SpeakerTurn(0, 1000, "B")]))[0]
+>       assert corrected.id == first.id and corrected.revision == first.revision+1
+               ^^^^^^^^^^^^
+
+packages\audio\tests\unit\test_observation_reliability.py:220: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = TranscriptSegment(schema_version='0.1.0', meeting_id='meeting', segment_id='meeting-seg-1', sequence=1, revision=2, start_ms=100, end_ms=900, speaker_id='B', text='  Xin ch�o!\n', is_final=False)
+item = 'id'
+
+    def __getattr__(self, item: str) -> Any:
+        private_attributes = object.__getattribute__(self, '__private_attributes__')
+        if item in private_attributes:
+            attribute = private_attributes[item]
+            if hasattr(attribute, '__get__'):
+                return attribute.__get__(self, type(self))  # type: ignore
+    
+            try:
+                # Note: self.__pydantic_private__ cannot be None if self.__private_attributes__ has items
+                return self.__pydantic_private__[item]  # type: ignore
+            except KeyError as exc:
+                raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}') from exc
+        else:
+            # `__pydantic_extra__` can fail to be set if the model is not yet fully initialized.
+            # See `BaseModel.__repr_args__` for more details
+            try:
+                pydantic_extra = object.__getattribute__(self, '__pydantic_extra__')
+            except AttributeError:
+                pydantic_extra = None
+    
+            if pydantic_extra and item in pydantic_extra:
+                return pydantic_extra[item]
+            else:
+                if hasattr(self.__class__, item):
+                    return super().__getattribute__(item)  # Raises AttributeError if appropriate
+                else:
+                    # this is the current error
+>                   raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
+E                   AttributeError: 'TranscriptSegment' object has no attribute 'id'
+
+.venv\Lib\site-packages\pydantic\main.py:1105: AttributeError
+____________ test_m3_late_alignment_does_not_split_published_unit _____________
+
+    def test_m3_late_alignment_does_not_split_published_unit():
+        r = router(threshold=1)
+        first = r.accept(observation(text="A B A"))[0]
+        out = r.accept(aba(revision=1))
+        assert len(out) <= 1
+        unit = r.fsm._reliable_state.contents[(0, 0)]
+>       assert len(unit.snapshots) == 1 and unit.snapshots[0].segment_id == first.id
+                                                                            ^^^^^^^^
+
+packages\audio\tests\unit\test_observation_reliability.py:232: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = TranscriptSegment(schema_version='0.1.0', meeting_id='meeting', segment_id='meeting-seg-1', sequence=1, revision=1, start_ms=100, end_ms=900, speaker_id=None, text='A B A', is_final=False)
+item = 'id'
+
+    def __getattr__(self, item: str) -> Any:
+        private_attributes = object.__getattribute__(self, '__private_attributes__')
+        if item in private_attributes:
+            attribute = private_attributes[item]
+            if hasattr(attribute, '__get__'):
+                return attribute.__get__(self, type(self))  # type: ignore
+    
+            try:
+                # Note: self.__pydantic_private__ cannot be None if self.__private_attributes__ has items
+                return self.__pydantic_private__[item]  # type: ignore
+            except KeyError as exc:
+                raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}') from exc
+        else:
+            # `__pydantic_extra__` can fail to be set if the model is not yet fully initialized.
+            # See `BaseModel.__repr_args__` for more details
+            try:
+                pydantic_extra = object.__getattribute__(self, '__pydantic_extra__')
+            except AttributeError:
+                pydantic_extra = None
+    
+            if pydantic_extra and item in pydantic_extra:
+                return pydantic_extra[item]
+            else:
+                if hasattr(self.__class__, item):
+                    return super().__getattribute__(item)  # Raises AttributeError if appropriate
+                else:
+                    # this is the current error
+>                   raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
+E                   AttributeError: 'TranscriptSegment' object has no attribute 'id'
+
+.venv\Lib\site-packages\pydantic\main.py:1105: AttributeError
+________ test_m4_flush_failure_retry_and_repeated_flush_are_idempotent ________
+
+    def test_m4_flush_failure_retry_and_repeated_flush_are_idempotent():
+        r = router()
+        first = r.accept(observation())[0]
+        r.serializer = lambda snapshot: (_ for _ in ()).throw(RuntimeError("flush injected"))
+        with pytest.raises(RuntimeError):
+            r.flush()
+        r.serializer = to_transcript_segment
+        final = r.flush()[0]
+>       assert final.id == first.id and final.revision == first.revision+1 and final.is_final
+               ^^^^^^^^
+
+packages\audio\tests\unit\test_observation_reliability.py:299: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = TranscriptSegment(schema_version='0.1.0', meeting_id='meeting', segment_id='meeting-seg-1', sequence=1, revision=2, start_ms=100, end_ms=900, speaker_id=None, text='  Xin ch�o!\n', is_final=True)
+item = 'id'
+
+    def __getattr__(self, item: str) -> Any:
+        private_attributes = object.__getattribute__(self, '__private_attributes__')
+        if item in private_attributes:
+            attribute = private_attributes[item]
+            if hasattr(attribute, '__get__'):
+                return attribute.__get__(self, type(self))  # type: ignore
+    
+            try:
+                # Note: self.__pydantic_private__ cannot be None if self.__private_attributes__ has items
+                return self.__pydantic_private__[item]  # type: ignore
+            except KeyError as exc:
+                raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}') from exc
+        else:
+            # `__pydantic_extra__` can fail to be set if the model is not yet fully initialized.
+            # See `BaseModel.__repr_args__` for more details
+            try:
+                pydantic_extra = object.__getattribute__(self, '__pydantic_extra__')
+            except AttributeError:
+                pydantic_extra = None
+    
+            if pydantic_extra and item in pydantic_extra:
+                return pydantic_extra[item]
+            else:
+                if hasattr(self.__class__, item):
+                    return super().__getattribute__(item)  # Raises AttributeError if appropriate
+                else:
+                    # this is the current error
+>                   raise AttributeError(f'{type(self).__name__!r} object has no attribute {item!r}')
+E                   AttributeError: 'TranscriptSegment' object has no attribute 'id'
+
+.venv\Lib\site-packages\pydantic\main.py:1105: AttributeError
+=========================== short test summary info ===========================
+FAILED packages/audio/tests/unit/test_observation_reliability.py::test_m1_epoch_transition_finalizes_old_and_preserves_sequence
+FAILED packages/audio/tests/unit/test_observation_reliability.py::test_m3_correction_before_finalization_updates_same_id
+FAILED packages/audio/tests/unit/test_observation_reliability.py::test_m3_late_alignment_does_not_split_published_unit
+FAILED packages/audio/tests/unit/test_observation_reliability.py::test_m4_flush_failure_retry_and_repeated_flush_are_idempotent
+
+
+=== Run 2 ===
+Command: uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 1.3478715000000001
+Output:
+...................................                                      [100%]
+
+
+=== Run 3 ===
+Command: uv run --locked --no-sync ruff check packages/audio/src/meeting_audio/application/_observation_reliability.py packages/audio/src/meeting_audio/application/reconciliation_fsm.py packages/audio/tests/unit/test_observation_reliability.py
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 0.2695856
+Output:
+All checks passed!
+
+
+=== Run 4 ===
+Command: $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py -v
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 1.3932291
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 35 items
+
+packages\audio\tests\unit\test_observation_reliability.py .............. [ 40%]
+.....................                                                    [100%]
+
+============================= 35 passed in 0.35s ==============================
+
+
+=== Run 5 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/integration/test_phase2_transcript_path.py -v
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 1
+Wall seconds (tool): 3.8819672
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 13 items
+
+packages\audio\tests\integration\test_phase2_transcript_path.py ........ [ 61%]
+FF...                                                                    [100%]
+
+================================== FAILURES ===================================
+______ test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[8000] _______
+
+source = WindowsPath('C:/file/VAD_ASR_Diarization'), sr = 8000
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sr", [8000, 16000])
+    async def test_m5_resync_retains_pre_gap_transcript_and_resets_epoch(source, sr):
+        cls = importlib.import_module("VAD.pipeline.streaming_handoff").StreamingAudioHandoffBuffer
+        handoff, audio = cls(sample_rate=sr), waveform(sr)
+        cut = int(1.5 * sr)
+        assert handoff.feed(audio[:cut]) == []
+        old = handoff.resync(3*sr)
+        assert old, "active speech before the gap must be emitted"
+        r = ResultTranscriptRouter(ReconciliationFSM("meeting"))
+        bridge = CompletedSegmentBridge(r, Turns())
+        first = await bridge.accept_completed(old[0], make_result(old[0], "untimed"),
+                                              Identity("meeting", 0, "before-gap", 0, 0, 0))
+        handoff.feed(audio, first_sample_index=3*sr)
+        after = handoff.flush()
+>       assert after
+E       assert []
+
+packages\audio\tests\integration\test_phase2_transcript_path.py:137: AssertionError
+______ test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[16000] ______
+
+source = WindowsPath('C:/file/VAD_ASR_Diarization'), sr = 16000
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sr", [8000, 16000])
+    async def test_m5_resync_retains_pre_gap_transcript_and_resets_epoch(source, sr):
+        cls = importlib.import_module("VAD.pipeline.streaming_handoff").StreamingAudioHandoffBuffer
+        handoff, audio = cls(sample_rate=sr), waveform(sr)
+        cut = int(1.5 * sr)
+        assert handoff.feed(audio[:cut]) == []
+        old = handoff.resync(3*sr)
+        assert old, "active speech before the gap must be emitted"
+        r = ResultTranscriptRouter(ReconciliationFSM("meeting"))
+        bridge = CompletedSegmentBridge(r, Turns())
+        first = await bridge.accept_completed(old[0], make_result(old[0], "untimed"),
+                                              Identity("meeting", 0, "before-gap", 0, 0, 0))
+        handoff.feed(audio, first_sample_index=3*sr)
+        after = handoff.flush()
+>       assert after
+E       assert []
+
+packages\audio\tests\integration\test_phase2_transcript_path.py:137: AssertionError
+=========================== short test summary info ===========================
+FAILED packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[8000]
+FAILED packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[16000]
+======================== 2 failed, 11 passed in 2.69s =========================
+
+
+=== Run 6 ===
+Command: $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_phase2_pipeline_transaction.py -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 1
+Wall seconds (tool): 2.1261338
+Output:
+FFF                                                                      [100%]
+================================== FAILURES ===================================
+__ test_m4_legacy_window_serializer_failure_keeps_audio_fsm_and_acquisition ___
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021FC9FF2870>
+
+    @pytest.mark.asyncio
+    async def test_m4_legacy_window_serializer_failure_keeps_audio_fsm_and_acquisition(monkeypatch):
+        p = pipeline()
+        before = deepcopy(p.fsm.__dict__)
+        serializer = module.to_transcript_segment
+        monkeypatch.setattr(module, "to_transcript_segment", fail)
+        with pytest.raises(RuntimeError, match="serialization"):
+            await p.process_samples(np.zeros(2000, dtype=np.float32))
+>       assert p.ring_buffer.read_pointer == 0
+E       assert 1500 == 0
+E        +  where 1500 = <meeting_audio.application.ring_buffer.RingBuffer object at 0x0000021FC9FF21E0>.read_pointer
+E        +    where <meeting_audio.application.ring_buffer.RingBuffer object at 0x0000021FC9FF21E0> = <meeting_audio.application.streaming_pipeline.StreamingPipeline object at 0x0000021FC9FF2300>.ring_buffer
+
+packages\audio\tests\unit\test_phase2_pipeline_transaction.py:51: AssertionError
+____ test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry _____
+
+    @pytest.mark.asyncio
+    async def test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry():
+        p = pipeline()
+        await p.process_samples(np.zeros(1000, dtype=np.float32))
+        p._recognizer.fail = True
+        with pytest.raises(RuntimeError, match="inference"):
+            await p.close_meeting()
+>       assert p.ring_buffer.read_pointer == 0 and p.ring_buffer.available_samples == 1000
+E       assert (1000 == 0)
+E        +  where 1000 = <meeting_audio.application.ring_buffer.RingBuffer object at 0x0000021FC9FF1F70>.read_pointer
+E        +    where <meeting_audio.application.ring_buffer.RingBuffer object at 0x0000021FC9FF1F70> = <meeting_audio.application.streaming_pipeline.StreamingPipeline object at 0x0000021FC9A451F0>.ring_buffer
+
+packages\audio\tests\unit\test_phase2_pipeline_transaction.py:66: AssertionError
+_ test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000021FC9FF3560>
+
+    @pytest.mark.asyncio
+    async def test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference(monkeypatch):
+        p = pipeline()
+        await p.process_samples(np.zeros(1000, dtype=np.float32))
+        before = deepcopy(p.fsm.__dict__)
+        serializer = module.to_transcript_segment
+        monkeypatch.setattr(module, "to_transcript_segment", fail)
+        with pytest.raises(RuntimeError):
+            await p.close_meeting()
+>       assert p.ring_buffer.available_samples == 1000 and p.fsm.__dict__ == before
+E       assert (0 == 1000)
+E        +  where 0 = <meeting_audio.application.ring_buffer.RingBuffer object at 0x0000021FC9FF3740>.available_samples
+E        +    where <meeting_audio.application.ring_buffer.RingBuffer object at 0x0000021FC9FF3740> = <meeting_audio.application.streaming_pipeline.StreamingPipeline object at 0x0000021FC9FF3770>.ring_buffer
+
+packages\audio\tests\unit\test_phase2_pipeline_transaction.py:82: AssertionError
+=========================== short test summary info ===========================
+FAILED packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_window_serializer_failure_keeps_audio_fsm_and_acquisition
+FAILED packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry
+FAILED packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference
+
+
+=== Run 7 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/unit/test_streaming_pipeline.py packages/audio/tests/integration/test_phase2_transcript_path.py -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 1
+Wall seconds (tool): 4.6210798
+Output:
+Warning: truncated output (original token count: 6103)
+Total output lines: 500
+
+....................................FF.....FF.......F.............       [100%]
+================================== FAILURES ===================================
+____ test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry _____
+
+    @pytest.mark.asyncio
+    async def test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry():
+        p = pipeline()
+        await p.process_samples(np.zeros(1000, dtype=np.float32))
+        p._recognizer.fail = True
+        with pytest.raises(RuntimeError, match="inference"):
+>           await p.close_meeting()
+
+packages\audio\tests\unit\test_phase2_pipeline_transaction.py:65: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:161: in close_meeting
+    return await self._close_meeting_locked(zero_pad_tail)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:170: in _close_meeting_locked
+    prepared_slicer = deepcopy(self._slicer)
+                      ^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+x = <unlocked _thread.lock object at 0x00000284B6FB9E40>
+memo = {2769027757648: <meeting_audio.application.sliding_window.SlidingWindowSlicer object at 0x00000284B6ECD430>, 276902775...00284B6ECD4C0>, 2769028875008: {'_capacity': 30000, '_on_backpressure': None, '_sample_rate': 1000}, 2769028875904: {}}
+_nil = []
+
+    def deepcopy(x, memo=None, _nil=[]):
+        """Deep copy operation on arbitrary Python objects.
+    
+        See the module's __doc__ string for more info.
+        """
+    
+        if memo is None:
+            memo = {}
+    
+        d = id(x)
+        y = memo.get(d, _nil)
+        if y is not _nil:
+            return y
+    
+        cls = type(x)
+    
+        copier = _deepcopy_dispatch.get(cls)
+        if copier is not None:
+            y = copier(x, memo)
+        else:
+            if issubclass(cls, type):
+                y = _deepcopy_atomic(x, memo)
+            else:
+                copier = getattr(x, "__deepcopy__", None)
+                if copier is not None:
+                    y = copier(memo)
+                else:
+                    reductor = dispatch_table.get(cls)
+                    if reductor:
+                        rv = reductor(x)
+                    else:
+                        reductor = getattr(x, "__reduce_ex__", None)
+                        if reductor is not None:
+>                           rv = reductor(4)
+                                 ^^^^^^^^^^^
+E                           TypeError: cannot pickle '_thread.lock' object
+
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:151: TypeError
+_ test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference _
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000284B6ECDCA0>
+
+    @pytest.mark.asyncio
+    async def test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference(monkeypatch):
+        p = pipeline()
+        await p.process_samples(np.zeros(1000, dtype=np.float32))
+        before = deepcopy(p.fsm.__dict__)
+        serializer = module.to_transcript_segment
+        monkeypatch.setattr(module, "to_transcript_segment", fail)
+        with pytest.raises(RuntimeError):
+>           await p.close_meeting()
+
+packages\audio\tests\unit\test_phase2_pipeline_transaction.py:81: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:161: in close_meeting
+    return await self._close_meeting_locked(zero_pad_tail)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:170: in _close_meeting_locked
+    prepared_slicer = deepcopy(self._slicer)
+                      ^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+x = <unlocked _thread.lock object at 0x00000284B6F22EC0>
+memo = {2769027823488: {}, 2769027824960: {'_capacity': 30000, '_on_backpressure': None, '_sample_rate': 1000}, 2769027909920...4B6ECE750>, 2769027914960: <meeting_audio.application.sliding_window.SlidingWindowSlicer object at 0x00000284B6ECE660>}
+_nil = []
+
+    def deepcopy(x, memo=None, _nil=[]):
+        """Deep copy operation on arbitrary Python objects.
+    
+        See the module's __doc__ string for more info.
+        """
+    
+        if memo is None:
+            memo = {}
+    
+        d = id(x)
+        y = memo.get(d, _nil)
+        if y is not _nil:
+            return y
+    
+        cls = type(x)
+    
+        copier = _deepcopy_dispatch.get(cls)
+        if copier is not None:
+            y = copier(x, memo)
+        else:
+            if issubclass(cls, type):
+                y = _deepcopy_atomic(x, memo)
+            else:
+                copier = getattr(x, "__deepcopy__", None)
+                if copier is not None:
+                    y = copier(memo)
+                else:
+                    reductor = dispatch_table.get(cls)
+                    if reductor:
+                        rv = reductor(x)
+                    else:
+                        reductor = getattr(x, "__reduce_ex__", None)
+                        if reductor is not None:
+>                           rv = reductor(4)
+                                 ^^^^^^^^^^^
+E                           TypeError: cannot pickle '_thread.lock' object
+
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:151: TypeError
+__ TestMeetingClosureAndStream.test_close_meeting_drains_tail_and_finalizes ___
+
+self = <test_streaming_pipeline.TestMeetingClosureAndStream object at 0x00000284B6E73650>
+
+    @pytest.mark.asyncio
+    async def test_close_meeting_drains_tail_and_finalizes(self) -> None:
+        cfg = _config(sample_rate=1000, window_s=2.0, stride_s=1.5)
+        asr = ScriptedRecognizer(
+            [
+                [WordResult(word="바", start_ms=0, end_ms=300)],
+                [WordResult(word="bốn", start_ms=100, end_ms=400)],
+            ]
+        )
+        diar = ScriptedDiarizer(
+            [
+                SpeakerResult(speaker_id="spk-1"),
+                SpeakerResult(speaker_id="spk-1"),
+            ]
+        )
+        pipeline = StreamingPipeline(
+            meeting_id="mtg-1", recognizer=asr, diarizer=diar, config=cfg
+        )
+    
+        # Feed 2500 samples -> 1 window processed ([0..2000]), 500 new tail samples remain beyond window 1
+        await pipeline.process_samples(np.zeros(2500, dtype=np.float32))
+>       tail_events = await pipeline.close_meeting()
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+packages\audio\tests\unit\test_streaming_pipeline.py:239: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\streaming_pipeli…1103 tokens truncated…ine = StreamingPipeline(
+            meeting_id="mtg-stream", recognizer=asr, diarizer=diar, config=cfg
+        )
+    
+        emitted: list[TranscriptSegment] = []
+>       async for seg in pipeline.run_stream(source, pcm_format="int16"):
+
+packages\audio\tests\unit\test_streaming_pipeline.py:271: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:204: in run_stream
+    for segment in await self.close_meeting():
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:161: in close_meeting
+    return await self._close_meeting_locked(zero_pad_tail)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:170: in _close_meeting_locked
+    prepared_slicer = deepcopy(self._slicer)
+                      ^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+x = <unlocked _thread.lock object at 0x00000284B6FE36C0>
+memo = {2769028203104: <meeting_audio.application.ring_buffer.RingBuffer object at 0x00000284B6F14A70>, 2769028203152: <meeti...00284B6F14380>, 2769029808768: {'_capacity': 30000, '_on_backpressure': None, '_sample_rate': 1000}, 2769029812672: {}}
+_nil = []
+
+    def deepcopy(x, memo=None, _nil=[]):
+        """Deep copy operation on arbitrary Python objects.
+    
+        See the module's __doc__ string for more info.
+        """
+    
+        if memo is None:
+            memo = {}
+    
+        d = id(x)
+        y = memo.get(d, _nil)
+        if y is not _nil:
+            return y
+    
+        cls = type(x)
+    
+        copier = _deepcopy_dispatch.get(cls)
+        if copier is not None:
+            y = copier(x, memo)
+        else:
+            if issubclass(cls, type):
+                y = _deepcopy_atomic(x, memo)
+            else:
+                copier = getattr(x, "__deepcopy__", None)
+                if copier is not None:
+                    y = copier(memo)
+                else:
+                    reductor = dispatch_table.get(cls)
+                    if reductor:
+                        rv = reductor(x)
+                    else:
+                        reductor = getattr(x, "__reduce_ex__", None)
+                        if reductor is not None:
+>                           rv = reductor(4)
+                                 ^^^^^^^^^^^
+E                           TypeError: cannot pickle '_thread.lock' object
+
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:151: TypeError
+_ TestAuditFixesF02F03F09.test_f09_tail_drain_filters_hallucinated_words_in_zero_pad_region _
+
+self = <test_streaming_pipeline.TestAuditFixesF02F03F09 object at 0x00000284B6E72E10>
+
+    @pytest.mark.asyncio
+    async def test_f09_tail_drain_filters_hallucinated_words_in_zero_pad_region(self) -> None:
+        cfg = _config(sample_rate=1000, window_s=2.0, stride_s=1.5)
+        # Feed 2500 samples: Window 1 covers [0..2000], tail covers [1500..2500] (1000ms real + 1000ms pad)
+        asr = ScriptedRecognizer(
+            [
+                [WordResult(word="mot", start_ms=100, end_ms=400)],
+                [
+                    WordResult(word="hai", start_ms=600, end_ms=900),     # global [2100..2400] (valid)
+                    WordResult(word="ghost", start_ms=1200, end_ms=1500),  # global [2700..3000] (in zero-pad!)
+                ],
+            ]
+        )
+        diar = ScriptedDiarizer(
+            [SpeakerResult(speaker_id="spk-1"), SpeakerResult(speaker_id="spk-1")]
+        )
+        pipeline = StreamingPipeline(
+            meeting_id="mtg-f09", recognizer=asr, diarizer=diar, config=cfg
+        )
+    
+        await pipeline.process_samples(np.zeros(2500, dtype=np.float32))
+>       closed = await pipeline.close_meeting(zero_pad_tail=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+packages\audio\tests\unit\test_streaming_pipeline.py:469: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:161: in close_meeting
+    return await self._close_meeting_locked(zero_pad_tail)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+packages\audio\src\meeting_audio\application\streaming_pipeline.py:170: in _close_meeting_locked
+    prepared_slicer = deepcopy(self._slicer)
+                      ^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:162: in deepcopy
+    y = _reconstruct(x, memo, *rv)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:259: in _reconstruct
+    state = deepcopy(state, memo)
+            ^^^^^^^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:136: in deepcopy
+    y = copier(x, memo)
+        ^^^^^^^^^^^^^^^
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:221: in _deepcopy_dict
+    y[deepcopy(key, memo)] = deepcopy(value, memo)
+                             ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+x = <unlocked _thread.lock object at 0x00000284B6EB42C0>
+memo = {2769028214240: <meeting_audio.application.sliding_window.SlidingWindowSlicer object at 0x00000284B6F175C0>, 276902821...00284B6F17680>, 2769028411264: {'_capacity': 30000, '_on_backpressure': None, '_sample_rate': 1000}, 2769029834496: {}}
+_nil = []
+
+    def deepcopy(x, memo=None, _nil=[]):
+        """Deep copy operation on arbitrary Python objects.
+    
+        See the module's __doc__ string for more info.
+        """
+    
+        if memo is None:
+            memo = {}
+    
+        d = id(x)
+        y = memo.get(d, _nil)
+        if y is not _nil:
+            return y
+    
+        cls = type(x)
+    
+        copier = _deepcopy_dispatch.get(cls)
+        if copier is not None:
+            y = copier(x, memo)
+        else:
+            if issubclass(cls, type):
+                y = _deepcopy_atomic(x, memo)
+            else:
+                copier = getattr(x, "__deepcopy__", None)
+                if copier is not None:
+                    y = copier(memo)
+                else:
+                    reductor = dispatch_table.get(cls)
+                    if reductor:
+                        rv = reductor(x)
+                    else:
+                        reductor = getattr(x, "__reduce_ex__", None)
+                        if reductor is not None:
+>                           rv = reductor(4)
+                                 ^^^^^^^^^^^
+E                           TypeError: cannot pickle '_thread.lock' object
+
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\copy.py:151: TypeError
+=========================== short test summary info ===========================
+FAILED packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry
+FAILED packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference
+FAILED packages/audio/tests/unit/test_streaming_pipeline.py::TestMeetingClosureAndStream::test_close_meeting_drains_tail_and_finalizes
+FAILED packages/audio/tests/unit/test_streaming_pipeline.py::TestMeetingClosureAndStream::test_run_stream_consumes_audio_source_and_flushes_on_end
+FAILED packages/audio/tests/unit/test_streaming_pipeline.py::TestAuditFixesF02F03F09::test_f09_tail_drain_filters_hallucinated_words_in_zero_pad_region
+
+
+=== Run 8 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/unit/test_streaming_pipeline.py packages/audio/tests/unit/test_sliding_window.py packages/audio/tests/integration/test_phase2_transcript_path.py -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 4.0155519
+Output:
+........................................................................ [ 92%]
+......                                                                   [100%]
+
+
+=== Run 9 ===
+Command: uv run --locked --no-sync ruff check packages/audio/src/meeting_audio/application/_observation_reliability.py packages/audio/src/meeting_audio/application/reconciliation_fsm.py packages/audio/src/meeting_audio/application/streaming_pipeline.py packages/audio/src/meeting_audio/application/sliding_window.py packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/integration/test_phase2_transcript_path.py
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 0.2880516
+Output:
+All checks passed!
+
+
+=== Run 10 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/integration/test_phase2_transcript_path.py -vv -o addopts= --junitxml=packages/audio/docs/INTEGRATION_PHASE2_RESULTS.xml
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 3.7915006
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 54 items
+
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_exact_duplicate_has_no_mutation_or_extra_output PASSED [  1%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_conflicting_payload_is_explicit_and_atomic PASSED [  3%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_new_revision_replaces_evidence_without_new_vote PASSED [  5%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_out_of_order_and_stale_revision_rejected[change0] PASSED [  7%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_out_of_order_and_stale_revision_rejected[change1] PASSED [  9%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_epoch_transition_finalizes_old_and_preserves_sequence PASSED [ 11%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_retired_identity_is_rejected_not_reapplied PASSED [ 12%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_active_capacity_explicit_failure_preserves_state PASSED [ 14%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_support_cannot_be_forged_as_disjoint_subset_of_crop PASSED [ 16%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_untimed_and_mixed_full_text_reaches_public_segment[None] PASSED [ 18%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_untimed_and_mixed_full_text_reaches_public_segment[words1] PASSED [ 20%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_untimed_and_mixed_full_text_reaches_public_segment[words2] PASSED [ 22%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_malformed_timing_never_mutates_fsm PASSED [ 24%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_empty_result_is_not_silence_or_finalization PASSED [ 25%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_projected_route_does_not_reproject_or_call_legacy_converter PASSED [ 27%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_estimated_or_unknown_alignment_does_not_split[estimated] PASSED [ 29%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_estimated_or_unknown_alignment_does_not_split[unknown] PASSED [ 31%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_aba_split_preserves_exact_text_and_short_turn_bounds PASSED [ 33%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_threshold_three_never_counts_three_runs_as_three_votes PASSED [ 35%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_overlapping_windows_do_not_confirm_speaker PASSED [ 37%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns0] PASSED [ 38%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns1] PASSED [ 40%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns2] PASSED [ 42%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns3] PASSED [ 44%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_correction_before_finalization_updates_same_id PASSED [ 46%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_late_alignment_does_not_split_published_unit PASSED [ 48%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_finalized_content_never_restructures PASSED [ 50%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_ambiguous_overlapping_content_ids_are_rejected PASSED [ 51%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_serialization_failure_rolls_back_ledger_ids_and_revisions PASSED [ 53%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_atomic_audio_callback_failure_keeps_candidate_uncommitted PASSED [ 55%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_delivery_failure_retains_identical_payload_for_retry PASSED [ 57%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_flush_failure_retry_and_repeated_flush_are_idempotent PASSED [ 59%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_concurrent_identical_accept_has_one_commit PASSED [ 61%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_outbox_capacity_failure_is_atomic PASSED [ 62%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_completed_bridge_caches_diarizer_across_serializer_retry PASSED [ 64%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_diarizer_partial_failure_requires_explicit_new_epoch PASSED [ 66%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_completed_bridge_conflict_rejected_before_diarizer PASSED [ 68%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_bad_diarizer_output_requires_new_epoch PASSED [ 70%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_window_serializer_failure_keeps_audio_fsm_and_acquisition PASSED [ 72%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry PASSED [ 74%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference PASSED [ 75%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-137-8000] PASSED [ 77%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-137-16000] PASSED [ 79%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-1600-8000] PASSED [ 81%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-1600-16000] PASSED [ 83%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-137-8000] PASSED [ 85%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-137-16000] PASSED [ 87%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-1600-8000] PASSED [ 88%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-1600-16000] PASSED [ 90%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[8000] PASSED [ 92%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[16000] PASSED [ 94%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_actual_coordinator_event_contract_reaches_transcript PASSED [ 96%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_recorded_test_data_waveform_structural_path[8000] PASSED [ 98%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_recorded_test_data_waveform_structural_path[16000] PASSED [100%]
+
+- generated xml file: C:\file\meeting-intelligence-assistant\packages\audio\docs\INTEGRATION_PHASE2_RESULTS.xml -
+============================= 54 passed in 2.48s ==============================
+
+
+=== Run 11 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests -o addopts= -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 9.5830198
+Output:
+........................................................................ [ 17%]
+........................................................................ [ 34%]
+........................................................................ [ 51%]
+........................................................................ [ 68%]
+........................................................................ [ 86%]
+..........................................................               [100%]
+418 passed in 7.71s
+
+
+=== Run 12 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest -o addopts= -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: not yet reported (running session 63576)
+Wall seconds (tool): 10.0113236
+Output:
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................................................ [ 50%]
+........................................................................ [ 66%]
+........................................................................ [ 83%]
+........................................................................ [100%]
+432 passed in 8.51s
+
+
+=== Run 13 ===
+Command: $env:PYTHONPATH='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest C:/file/VAD_ASR_Diarization/tests/test_asr_adapter_architecture.py -o addopts= -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 3.2579419
+Output:
+..............                                                           [100%]
+14 passed in 1.72s
+
+
+=== Run 14 ===
+Command: poll full repository session 63576
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 0.0000122
+Output:
+
+
+=== Run 15 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/integration/test_phase2_transcript_path.py -vv -o addopts= --junitxml=packages/audio/docs/INTEGRATION_PHASE2_RESULTS.xml
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 3.5735168
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 59 items
+
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_exact_duplicate_has_no_mutation_or_extra_output PASSED [  1%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_conflicting_payload_is_explicit_and_atomic PASSED [  3%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_new_revision_replaces_evidence_without_new_vote PASSED [  5%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_out_of_order_and_stale_revision_rejected[change0] PASSED [  6%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_out_of_order_and_stale_revision_rejected[change1] PASSED [  8%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_epoch_transition_finalizes_old_and_preserves_sequence PASSED [ 10%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_retired_identity_is_rejected_not_reapplied PASSED [ 11%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_active_capacity_explicit_failure_preserves_state PASSED [ 13%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m1_support_cannot_be_forged_as_disjoint_subset_of_crop PASSED [ 15%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_untimed_and_mixed_full_text_reaches_public_segment[None] PASSED [ 16%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_untimed_and_mixed_full_text_reaches_public_segment[words1] PASSED [ 18%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_untimed_and_mixed_full_text_reaches_public_segment[words2] PASSED [ 20%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_malformed_timing_never_mutates_fsm PASSED [ 22%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_empty_result_is_not_silence_or_finalization PASSED [ 23%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_projected_route_does_not_reproject_or_call_legacy_converter PASSED [ 25%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_estimated_or_unknown_alignment_does_not_split[estimated] PASSED [ 27%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m2_estimated_or_unknown_alignment_does_not_split[unknown] PASSED [ 28%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_aba_split_preserves_exact_text_and_short_turn_bounds PASSED [ 30%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_threshold_three_never_counts_three_runs_as_three_votes PASSED [ 32%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_overlapping_windows_do_not_confirm_speaker PASSED [ 33%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns0] PASSED [ 35%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns1] PASSED [ 37%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns2] PASSED [ 38%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_unknown_overlap_or_zero_confidence_preserves_text[turns3] PASSED [ 40%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_correction_before_finalization_updates_same_id PASSED [ 42%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_single_unit_text_correction_preserves_id_and_homogeneous_speaker PASSED [ 44%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_late_alignment_does_not_split_published_unit PASSED [ 45%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_finalized_content_never_restructures PASSED [ 47%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m3_ambiguous_overlapping_content_ids_are_rejected PASSED [ 49%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_serialization_failure_rolls_back_ledger_ids_and_revisions PASSED [ 50%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_atomic_audio_callback_failure_keeps_candidate_uncommitted PASSED [ 52%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_delivery_failure_retains_identical_payload_for_retry PASSED [ 54%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_flush_failure_retry_and_repeated_flush_are_idempotent PASSED [ 55%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_concurrent_identical_accept_has_one_commit PASSED [ 57%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_outbox_capacity_failure_is_atomic PASSED [ 59%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_completed_bridge_caches_diarizer_across_serializer_retry PASSED [ 61%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_diarizer_partial_failure_requires_explicit_new_epoch PASSED [ 62%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_completed_bridge_conflict_rejected_before_diarizer PASSED [ 64%]
+packages/audio/tests/unit/test_observation_reliability.py::test_m4_bad_diarizer_output_requires_new_epoch PASSED [ 66%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_window_serializer_failure_keeps_audio_fsm_and_acquisition PASSED [ 67%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_inference_failure_preserves_tail_for_close_retry PASSED [ 69%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_tail_serializer_failure_preserves_state_and_cached_inference PASSED [ 71%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_second_window_failure_retains_prior_output_on_close PASSED [ 72%]
+packages/audio/tests/unit/test_phase2_pipeline_transaction.py::test_m4_legacy_finalization_serializer_failure_does_not_finalize_permanently PASSED [ 74%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-137-8000] PASSED [ 76%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-137-16000] PASSED [ 77%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-1600-8000] PASSED [ 79%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[untimed-1600-16000] PASSED [ 81%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-137-8000] PASSED [ 83%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-137-16000] PASSED [ 84%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-1600-8000] PASSED [ 86%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_real_vad_service_normalization_fsm_serializer[mixed-1600-16000] PASSED [ 88%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[8000] PASSED [ 89%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_resync_retains_pre_gap_transcript_and_resets_epoch[16000] PASSED [ 91%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_actual_coordinator_event_contract_reaches_transcript PASSED [ 93%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_malformed_actual_projector_result_never_commits[8000] PASSED [ 94%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_malformed_actual_projector_result_never_commits[16000] PASSED [ 96%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_recorded_test_data_waveform_structural_path[8000] PASSED [ 98%]
+packages/audio/tests/integration/test_phase2_transcript_path.py::test_m5_recorded_test_data_waveform_structural_path[16000] PASSED [100%]
+
+- generated xml file: C:\file\meeting-intelligence-assistant\packages\audio\docs\INTEGRATION_PHASE2_RESULTS.xml -
+============================= 59 passed in 2.35s ==============================
+
+
+=== Run 16 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest -o addopts= -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 8.8630006
+Output:
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................................................ [ 49%]
+........................................................................ [ 66%]
+........................................................................ [ 82%]
+........................................................................ [ 99%]
+....                                                                     [100%]
+436 passed in 6.91s
+
+
+=== Run 17 ===
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest packages/audio/tests -o addopts= -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 8.3555492
+Output:
+........................................................................ [ 17%]
+........................................................................ [ 34%]
+........................................................................ [ 51%]
+........................................................................ [ 68%]
+........................................................................ [ 85%]
+..............................................................           [100%]
+422 passed in 6.49s
+
+
+=== Run 18 ===
+Command: uv run --locked --no-sync pytest packages/audio/tests/unit/test_asr_normalization.py -o addopts= -q
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 1.8273324
+Output:
+........................................................                 [100%]
+56 passed in 0.35s
+
+
+=== Run 19 ===
+Command: uv run --locked --no-sync ruff check packages/audio/src/meeting_audio/application/_observation_reliability.py packages/audio/src/meeting_audio/application/reconciliation_fsm.py packages/audio/src/meeting_audio/application/streaming_pipeline.py packages/audio/src/meeting_audio/application/sliding_window.py packages/audio/tests/unit/test_observation_reliability.py packages/audio/tests/unit/test_phase2_pipeline_transaction.py packages/audio/tests/integration/test_phase2_transcript_path.py
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 0.6353528
+Output:
+All checks passed!
+
+
+=== Run 20 ===
+Command: git diff --check
+Workdir: C:\file\meeting-intelligence-assistant
+Exit code: 0
+Wall seconds (tool): 0.5879326
+Output:
+
+
+=== Protection audit ===
+SHA-256 comparison of pre-phase captured source/test/schema/manifest files, using Python hashlib against all 69 recorded hashes.
+Exit code: 0
+{"baseline_files": 69, "changed": ["packages\\audio\\src\\meeting_audio\\application\\reconciliation_fsm.py", "packages\\audio\\src\\meeting_audio\\application\\sliding_window.py", "packages\\audio\\src\\meeting_audio\\application\\streaming_pipeline.py"]}
+
+Protected public ports/schema/exports, CP1 normalization and tests, prior bridge resync patch/test, adapters and dependency manifests remain byte-identical. No stage/commit/push performed.
+
