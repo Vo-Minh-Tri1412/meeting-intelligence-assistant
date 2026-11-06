@@ -20,9 +20,9 @@ export class MediaJobs {
     this.active = false;
   }
   directory(id) {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw new MediaError(404, "Không tìm thấy media.");
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new MediaError(404, "Media not found.");
     const directory = path.join(this.root, id);
-    if (path.dirname(directory) !== this.root) throw new MediaError(400, "Mã media không hợp lệ.");
+    if (path.dirname(directory) !== this.root) throw new MediaError(400, "Invalid media ID.");
     return directory;
   }
   read(id, name) {
@@ -44,8 +44,8 @@ export class MediaJobs {
     }
   }
   assertAvailable(id) {
-    if (id && this.pending.has(id)) throw new MediaError(409, "Media đang được xử lý.");
-    if (this.pending.size >= this.maxPending) throw new MediaError(429, "Hàng xử lý đang đầy. Hãy thử lại sau.");
+    if (id && this.pending.has(id)) throw new MediaError(409, "Media is currently being processed.");
+    if (this.pending.size >= this.maxPending) throw new MediaError(429, "Processing queue is full. Please try again shortly.");
   }
   enqueue(id, analysisOnly = false) {
     this.assertAvailable(id);
@@ -71,7 +71,7 @@ export class MediaJobs {
       const state = this.read(id, "status.json");
       if (code !== 0 || state?.status !== "ready") this.write(id, "status.json", {
         ...state, status: "failed",
-        errorMessage: state?.errorMessage || "Worker chưa xử lý xong. Kiểm tra môi trường Python/ASR rồi thử lại.",
+        errorMessage: state?.errorMessage || "Worker exited before completion. Check the Python/ASR environment and retry.",
       });
       this.pending.delete(id);
       this.active = false;
@@ -93,7 +93,7 @@ export class MediaJobs {
       let alive = false;
       if (state.pid) { try { process.kill(state.pid, 0); alive = true; } catch { /* interrupted worker */ } }
       if (!alive) {
-        state = { ...state, status: "failed", errorMessage: "Lượt xử lý bị gián đoạn khi khởi động lại. Bạn có thể thử lại." };
+        state = { ...state, status: "failed", errorMessage: "Processing was interrupted by a server restart. You can retry." };
         this.write(id, "status.json", state);
       }
     }
@@ -108,13 +108,25 @@ export class MediaJobs {
       durationSec: state.durationSec || document.durationSec || 0,
       status: state.status, errorMessage: state.errorMessage,
       src: `/media/${document.id}/content`, profile: document.profile,
+      meetingStartedAt: document.meetingStartedAt || null,
+      expectedSpeakers: result?.expected_speakers ?? document.expectedSpeakers ?? null,
+      speakerAttributionMode: result?.speaker_attribution_mode || document.speakerAttributionMode || "unspecified",
+      participants: result?.participants || document.participants || [],
+      agendaNote: document.agendaNote || null,
+      speakerTrackCount: (document.speakerTracks || []).length,
       assistantStatus: result?.assistant_status || "not_requested",
       assistantResponse: includeResult ? result?.assistant_response : undefined,
-      assistantError: result?.assistant_error, segmentCount: result?.transcripts?.length || 0,
+      assistantError: result?.assistant_error,
+      thoughtSummary: includeResult ? (result?.thought_summary || null) : undefined,
+      proposalBatch: includeResult ? (result?.proposal_batch || null) : undefined,
+      proposalCount: result?.proposal_batch?.proposals?.length || 0,
+      segmentCount: result?.transcripts?.length || 0,
       transcript: includeResult ? (result?.transcripts || []).map((segment) => ({
-        ...segment, id: segment.segment_id, speaker: segment.speaker_id || "Chưa xác định người nói",
+        ...segment, id: segment.segment_id, speaker: segment.speaker_id || "Unknown speaker",
       })) : undefined,
-      proposals: [], history: [],
+      proposals: includeResult ? (result?.proposal_batch?.proposals || []) : [],
+      questions: includeResult ? (result?.proposal_batch?.questions || []) : [],
+      history: [],
     };
   }
 }

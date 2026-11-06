@@ -1,7 +1,6 @@
 import { createMeetingJoin } from "./meetingJoin.js";
 import { v4 as uuidV4 } from "uuid"
 import {storeMeetId, getStoredMeetId, updateStoredMeetInfo, getMeetingsForUser} from "../data/meets.js"
-import { getHistoryByEmailId } from "../data/call.js";
 import { getUser } from "../data/users.js";
 import { validString, validUUID } from "../utils/validatiton.js";
 import hash from "../utils/encryption.js"
@@ -45,16 +44,12 @@ export const getWorkspace = async (req, res) => {
         const emailId = req.session.user.emailId;
         const user = await getUser(emailId);
         const meetings = await getMeetingsForUser(emailId);
-        const callHistory = await getHistoryByEmailId(emailId);
-        const currentMeetingId = user.currentCalll && user.currentCalll.meetId
-            ? user.currentCalll.meetId
-            : user.meetId || req.session.user.meetId || "";
+        const currentMeetingId = user.meetId || req.session.user.meetId || "";
 
         return res.status(200).json({
             user: {emailId},
             currentMeeting: meetings.find((meeting) => meeting.meetId === currentMeetingId) || null,
             meetings,
-            callHistory
         });
     } catch (error) {
         console.error(error);
