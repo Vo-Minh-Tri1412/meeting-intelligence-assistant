@@ -10,7 +10,7 @@ const IDLE = "bg-call-control hover:bg-primary-400/40";
 const ACTIVE = "bg-primary text-primary-content hover:bg-primary-400";
 
 /**
- * PlayerControlBar — khay điều khiển trình phát (cùng ngôn ngữ hình dạng với khay cuộc gọi).
+ * PlayerControlBar — playback control bar for uploaded video and audio recordings.
  *
  * @param {{
  *   player: ReturnType<import("../../hooks/useMediaPlayer").useMediaPlayer>,
@@ -27,8 +27,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         type="button"
         onClick={() => player.skip(-10)}
         disabled={disabled}
-        aria-label="Lùi 10 giây"
-        title="Lùi 10 giây (J)"
+        aria-label="Rewind 10 seconds"
+        title="Rewind 10 seconds (J)"
         className={`${ROUND_BTN} ${IDLE}`}
       >
         <RotateCcw size={18} strokeWidth={1.75} aria-hidden />
@@ -38,8 +38,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         type="button"
         onClick={player.toggle}
         disabled={disabled}
-        aria-label={playing ? "Tạm dừng" : "Phát"}
-        title={`${playing ? "Tạm dừng" : "Phát"} (Space)`}
+        aria-label={playing ? "Pause" : "Play"}
+        title={`${playing ? "Pause" : "Play"} (Space)`}
         className={`${ROUND_BTN} h-12 w-12 bg-primary hover:bg-primary-400`}
       >
         {playing ? <Pause size={22} fill="currentColor" aria-hidden /> : <Play size={22} fill="currentColor" className="ml-0.5" aria-hidden />}
@@ -49,8 +49,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         type="button"
         onClick={() => player.skip(10)}
         disabled={disabled}
-        aria-label="Tiến 10 giây"
-        title="Tiến 10 giây (L)"
+        aria-label="Forward 10 seconds"
+        title="Forward 10 seconds (L)"
         className={`${ROUND_BTN} ${IDLE}`}
       >
         <RotateCw size={18} strokeWidth={1.75} aria-hidden />
@@ -62,19 +62,18 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
 
       <div className="h-7 w-px bg-white/10" aria-hidden />
 
-      {/* Tốc độ phát */}
       <div className="dropdown dropdown-top dropdown-end">
         <div
           tabIndex={disabled ? -1 : 0}
           role="button"
-          aria-label={`Tốc độ phát ${rate}×`}
+          aria-label={`Playback speed ${rate}x`}
           aria-haspopup="listbox"
-          title="Tốc độ phát ( , . )"
+          title="Playback speed ( , . )"
           className="btn h-11 min-h-0 rounded-full border-0 bg-call-control px-4 text-sm tabular-nums text-white hover:bg-primary-400/40 focus-visible:ring-2 focus-visible:ring-primary-300"
         >
           {Number.isInteger(rate) ? rate.toFixed(1) : rate}×
         </div>
-        <ul tabIndex={0} role="listbox" aria-label="Chọn tốc độ phát" className="menu dropdown-content z-30 mb-2 w-28 rounded-box bg-base-100 p-1 text-base-content shadow-lg">
+        <ul tabIndex={0} role="listbox" aria-label="Select playback speed" className="menu dropdown-content z-30 mb-2 w-28 rounded-box bg-base-100 p-1 text-base-content shadow-lg">
           {PLAYBACK_RATES.map((r) => (
             <li key={r} role="none">
               <button
@@ -91,13 +90,12 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         </ul>
       </div>
 
-      {/* Âm lượng: thanh trượt hiện khi rê chuột / focus */}
       <div className="group flex items-center rounded-full bg-call-control">
         <button
           type="button"
           onClick={player.toggleMute}
-          aria-label={muted ? "Bật tiếng" : "Tắt tiếng"}
-          title="Tắt/bật tiếng (M)"
+          aria-label={muted ? "Unmute" : "Mute"}
+          title="Mute / unmute (M)"
           className={`${ROUND_BTN} bg-transparent hover:bg-primary-400/40`}
         >
           <VolumeIcon size={18} strokeWidth={1.75} aria-hidden />
@@ -110,7 +108,7 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
             step={0.05}
             value={muted ? 0 : volume}
             onChange={(e) => player.setVolume(Number(e.target.value))}
-            aria-label="Âm lượng"
+            aria-label="Volume"
             className="range range-xs mx-2 w-20 [--range-shdw:theme(colors.primary.300)]"
           />
         </div>
@@ -122,8 +120,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
             type="button"
             onClick={onToggleCaptions}
             aria-pressed={showCaptions}
-            aria-label={showCaptions ? "Tắt phụ đề" : "Bật phụ đề"}
-            title="Phụ đề từ transcript"
+            aria-label={showCaptions ? "Hide captions" : "Show captions"}
+            title="Transcript captions"
             className={`${ROUND_BTN} ${showCaptions ? ACTIVE : IDLE}`}
           >
             <Captions size={18} strokeWidth={1.75} aria-hidden />
@@ -131,8 +129,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
           <button
             type="button"
             onClick={player.toggleFullscreen}
-            aria-label={isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
-            title="Toàn màn hình (F)"
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            title="Fullscreen (F)"
             className={`${ROUND_BTN} ${IDLE}`}
           >
             {isFullscreen ? <Minimize size={18} strokeWidth={1.75} aria-hidden /> : <Maximize size={18} strokeWidth={1.75} aria-hidden />}

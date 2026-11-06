@@ -5,10 +5,7 @@ import { useTranscriptSync } from "../../hooks/useTranscriptSync";
 import { formatClock, matchesQuery } from "../../lib/format";
 
 /**
- * SyncedTranscript — tab Transcript ở trang phát (AI Panel mode="media").
- * - Dòng đang phát được tô nổi và tự cuộn vào giữa.
- * - Người dùng tự cuộn → dừng tự cuộn, hiện nút "Về chỗ đang phát".
- * - Bấm một dòng → tua tới start_ms của dòng đó.
+ * SyncedTranscript — time-synced ASR transcript list for the media player.
  *
  * @param {{ lines: Array, currentTimeMs: number, onSeek: (seconds: number) => void }} props
  */
@@ -32,10 +29,10 @@ export default function SyncedTranscript({ lines, currentTimeMs, onSeek }) {
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 border-b border-base-300 bg-base-100 px-3 py-2">
-        <SearchBar value={query} onChange={handleQuery} placeholder="Tìm trong transcript…" label="Tìm trong transcript" className="h-9" />
+        <SearchBar value={query} onChange={handleQuery} placeholder="Search transcript…" label="Search transcript" className="h-9" />
         {query.trim() && (
           <p className="mt-1 px-1 text-xs text-base-content/60" aria-live="polite">
-            {visibleLines.length} dòng khớp
+            {visibleLines.length} matching {visibleLines.length === 1 ? "segment" : "segments"}
           </p>
         )}
       </div>
@@ -45,11 +42,11 @@ export default function SyncedTranscript({ lines, currentTimeMs, onSeek }) {
         onWheel={pauseFollowing}
         onTouchMove={pauseFollowing}
         className="relative flex-1 space-y-2 overflow-y-auto bg-base-200 p-3"
-        aria-label="Transcript đồng bộ với trình phát"
+        aria-label="Playback-synced transcript"
       >
         {visibleLines.length === 0 && (
           <p className="mt-8 text-center text-sm text-base-content/50">
-            {lines.length === 0 ? "Chưa có nội dung transcript." : "Không có dòng nào khớp."}
+            {lines.length === 0 ? "No transcript segments available." : "No segments match your search."}
           </p>
         )}
 
@@ -62,7 +59,7 @@ export default function SyncedTranscript({ lines, currentTimeMs, onSeek }) {
               type="button"
               onClick={() => onSeek(line.start_ms / 1000)}
               aria-current={isActive ? "true" : undefined}
-              aria-label={`${formatClock(line.start_ms / 1000)}, ${line.speaker}: ${line.text}. Bấm để tua tới đây`}
+              aria-label={`${formatClock(line.start_ms / 1000)}, ${line.speaker}: ${line.text}. Click to seek here`}
               className={[
                 "block w-full rounded-2xl px-3 py-2 text-left shadow-sm outline-none transition-colors duration-150",
                 "focus-visible:ring-2 focus-visible:ring-primary-300",
@@ -79,6 +76,7 @@ export default function SyncedTranscript({ lines, currentTimeMs, onSeek }) {
                   {formatClock(line.start_ms / 1000)}
                 </span>
                 <span className="font-semibold text-base-content">{line.speaker}</span>
+                <span className="ml-auto font-mono text-[10px] text-base-content/40">{line.id}</span>
               </span>
               <span className="block text-sm leading-relaxed text-base-content">{line.text}</span>
             </button>
@@ -93,7 +91,7 @@ export default function SyncedTranscript({ lines, currentTimeMs, onSeek }) {
             onClick={resumeFollowing}
             className="btn btn-xs rounded-full border-0 bg-primary text-primary-content hover:bg-primary-400"
           >
-            <ArrowDownToLine size={12} aria-hidden /> Về chỗ đang phát
+            <ArrowDownToLine size={12} aria-hidden /> Jump to active segment
           </button>
         </div>
       )}

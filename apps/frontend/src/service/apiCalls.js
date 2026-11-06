@@ -1,7 +1,8 @@
 import axios from "axios";
+import { resolveBackendOrigin } from "./backendOrigin";
 
 const backend = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || `${window.location.protocol}//${window.location.hostname}:8000`,
+  baseURL: resolveBackendOrigin(),
   withCredentials: true,
   timeout: 8000,
 });
@@ -39,34 +40,12 @@ const logoutApiCall = async () => {
   return response;
 };
 
-const callApiCall = async (data) => {
-  let response = await backend.post("call/call", data);
-  return response;
-};
-
-const callAcceptApiCall = async (data) => {
-  let response = await backend.post("call/callAccept", data);
-  return response;
-};
-
-const callEndApiCall = async () => {
-  let response = await backend.get("call/callEnd");
-  return response;
-};
-const historyApiCall = async () => {
-  let response = await backend.get("call/history");
-  return response;
-};
 export {
   loginApiCall,
-  historyApiCall,
   signUpApiCall,
   createMeetApiCall,
   workspaceApiCall,
   joinMeetApiCall,
   ping,
   logoutApiCall,
-  callApiCall,
-  callAcceptApiCall,
-  callEndApiCall,
 };

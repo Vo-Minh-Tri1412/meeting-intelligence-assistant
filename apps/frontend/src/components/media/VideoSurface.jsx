@@ -1,8 +1,7 @@
 import { Film, Play } from "lucide-react";
 
 /**
- * VideoSurface — khung video 16:9 (bấm để phát/tạm dừng, nút ▶ lớn khi dừng, phụ đề CC).
- * Chưa có file thật (`src` rỗng) → hiển thị khung mô phỏng.
+ * VideoSurface — 16:9 video container with play overlay and caption rendering.
  *
  * @param {{
  *   src?: string | null, mediaRef: (el: HTMLVideoElement | null) => void,
@@ -21,7 +20,7 @@ export default function VideoSurface({ src, mediaRef, title, playing, onToggle, 
             <Film size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-primary-300" />
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium">{title}</span>
-              <span className="block text-xs text-neutral-content/60">Bản mô phỏng — chưa có file gốc</span>
+              <span className="block text-xs text-neutral-content/60">Source file unavailable</span>
             </span>
           </div>
         </div>
@@ -31,7 +30,7 @@ export default function VideoSurface({ src, mediaRef, title, playing, onToggle, 
         <button
           type="button"
           onClick={onToggle}
-          aria-label="Phát video"
+          aria-label="Play video"
           className="btn btn-circle absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 border-0 bg-primary/90 text-white shadow-lg hover:bg-primary-400"
         >
           <Play size={28} fill="currentColor" className="ml-1" aria-hidden />
