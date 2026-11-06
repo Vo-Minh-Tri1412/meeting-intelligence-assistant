@@ -32,13 +32,7 @@ Configure the existing ignored `.env` with `GEMINI_API_KEY` to enable the option
 uv run --no-sync uvicorn meeting_api.main:app --host 127.0.0.1 --port 8001
 ```
 
-Open `http://127.0.0.1:8001/audio-demo`, select a WAV and optionally enable Gemini.
-The included smoke WAV is `data/raw/asr/sherpa_demo/test_wavs/0.wav`.
-
-The `/audio-demo` UI is for integration testing only. It was added during PR
-normalization to exercise WAV → ASR → Gemini; it is not the official product UI.
-
-The same use case is available from the terminal:
+Run the CLI analysis tool directly on a WAV file (the included smoke WAV is `data/raw/asr/sherpa_demo/test_wavs/0.wav`):
 
 ```powershell
 uv run --no-sync meeting-audio-demo data/raw/asr/sherpa_demo/test_wavs/0.wav --invoke-llm --profile fast --output runtime/audio_demo/result-v1.json
@@ -127,6 +121,6 @@ without downloading weights or making model API calls.
 
 Evaluation runners live under `evaluation/asr`. The current metric runner accepts explicit
 manifest/prediction JSONL files, checks exact ID coverage and reports syllable-WER/CER
-with a named normalizer. Historical reports under `legacy/` and `evaluation/` describe
+with a named normalizer. Reports under `evaluation/` describe
 the original author's environment; their word-segmentation implementation and full
 benchmark corpus were not supplied in PR #9. They are not a new evaluation of this checkout.

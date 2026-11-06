@@ -1,9 +1,6 @@
 # Intelligence package — Gemini agent starter
 
-Module 2 now has a Python terminal conversation prototype using the official `google-genai`
-SDK. It supports Vietnamese text, multi-turn context, manual fast/deep selection and a
-versioned meeting-assistant prompt. It produces conversational suggestions, not validated
-[proposal batches](../../docs/contracts/PROPOSALS.md). It has no workspace write tools.
+Module 2 implements structured post-meeting `ProposalBatch` v0.1 synthesis (`GeminiProposalAnalyzer` + `normalize_proposal_batch`), a Python terminal conversation agent (`meeting-agent`) using the official `google-genai` SDK, conversation annotation suggestions, and the PyTorch two-head ML router baseline. Note: `meeting-agent` itself produces conversational text rather than workspace writes; structured [proposal batches](../../docs/contracts/PROPOSALS.md) are produced by `GeminiProposalAnalyzer` and applied only after human approval in the web workspace.
 
 ## Run from the repository root
 
@@ -76,10 +73,7 @@ now implemented. See the [ML workflow](docs/ml/README.md) and
 [dataset registry](../../docs/data/INTELLIGENCE_DATASETS.md). Training is gated by reviewed
 labels and an explicit `--execute` flag; it has not been run.
 
-The live ML gate, automatic routing/escalation, RAG, function-call loop, canonical proposal
-validation, durable state/checkpoints, ASR and API/web integration are future work. The
-terminal starter does not implement those system-level guarantees. Torch remains an
-optional ML extra in its separate environment; Gemini needs no local GPU.
+The live ML gate, automatic mid-meeting routing/escalation, RAG, and streaming state checkpoints remain future work (`GeminiProposalAnalyzer` + `validator.py` currently power post-meeting and uploaded-media proposal batches). Torch remains an optional ML extra in its separate `.venv-ml` / GPU environment; Gemini API requests themselves need no local GPU.
 
 ## Verify without API calls
 

@@ -8,8 +8,7 @@
 | Draft proposals | Suggested changes, unresolved references and missing fields | Team 2 interpretation, persisted through Team 3 |
 | Committed workspace | Saved projects, members, tasks and calendar entries | Team 3 business rules and storage |
 
-Use SQLite in the first single-backend deployment. Store versioned records and source references.
-Session state is not a trained ML label. No state engine or database adapter is implemented yet.
+In the integrated web MVP, committed workspace records (`tasks`, `events`, `meetings`, `media`, `transcript_runs`) are persisted in MongoDB with owner isolation, versioned records, mutation history, and `source_refs` (`apps/labeler` uses SQLite WAL for annotation). Session state is not a trained ML label. Live streaming ML classification cursors and incremental processing checkpoints remain planned for post-MVP in-meeting mode.
 
 For accepted proposals, applying a mutation and recording its history must be transactional.
 Accepted processing results and their consumed-input checkpoint must also persist atomically.

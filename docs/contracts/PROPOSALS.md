@@ -1,6 +1,6 @@
 # Intelligence output contract v0.1
 
-Status: accepted design; executable validation and generated schemas are not implemented yet.
+Status: accepted contract; post-meeting `ProposalBatch` v0.1 Pydantic schema & JSON Schema generation (`packages/contracts/src/meeting_contracts/models/proposals.py`), `GeminiProposalAnalyzer` + `normalize_proposal_batch` (`packages/intelligence`), and human-approved task/event mutations (`POST /actions/proposals/apply` in `apps/backend`) are implemented for the MVP. Streaming `snapshot` checkpoints and `supersedes_proposal_id` draft reconciliation remain reserved for post-MVP live in-meeting mode.
 Team 2 produces proposals. Team 3 validates, displays and applies approved proposals.
 Provider-specific function calls are internal to Team 2 and must be normalized at this boundary.
 

@@ -189,7 +189,7 @@ Universal assertions claiming absolute freedom from race conditions or leaks are
 1. **Quality Verdict Label:**
    $$\mathbf{REAL\text{-}MODEL\ REFERENCE\text{-}BASED\ QUALITY\ —\ MEASURED\ ON\ AVAILABLE\ TEST\ CORPUS}$$
 2. **FOSD Pretraining-Overlap Source Evidence:**
-   - **Hugging Face Source Documentation:** The official model cards for `hynt/Zipformer-30M-RNNT-Streaming-6000h` and `hynt/ZipFormer-150M-CR-CTC-RNNT-6000h` explicitly list FOSD (FPT Open Speech Data) among their constituent training corpora (documented in `PHASE_7B_1_MODEL_CANDIDATE_REGISTRY.md`, lines 73 & 101).
+   - **Hugging Face Source Documentation:** The official model cards for `hynt/Zipformer-30M-RNNT-Streaming-6000h` and `hynt/ZipFormer-150M-CR-CTC-RNNT-6000h` explicitly list FOSD (FPT Open Speech Data) among their constituent training corpora.
    - **Status:** **Source-Attributed & Plausible (Unverified at Sample Level)**. Because training split hashes are not published, sample-level overlap with the 56 FOSD test clips cannot be independently confirmed. Absolute clean-speech WER reflects in-distribution performance.
 3. **Empirical Quality Limitations:**
    - **Code-Switching:** S01 exhibits **32.43%** Syl-WER and S02 exhibits **20.27%** on English loanwords (`check-in`, `logistics`). S06B achieves **10.81%** Syl-WER and outputs the correct spelling `"check-in"` while S01/S02 produce phonetic approximations `"SÁCH IN"`.
