@@ -12,6 +12,10 @@ import { corsConfig } from "./config/settings.js";
 import { connectDB } from "./config/mongoConnection.js";
 import "dotenv/config.js";
 import { getRedisClient } from "./config/redisConnect.js";
+import { MediaJobs } from "./media/jobs.js";
+import { mediaRouter } from "./media/routes.js";
+import { media } from "./config/mongoCollections.js";
+import { fileURLToPath } from "node:url";
 
 const app = express();
 app.use(express.json());
@@ -32,6 +36,9 @@ app.use((req, res, next) => {
   return next();
 });
 
+const mediaJobs = new MediaJobs({ root: fileURLToPath(new URL("../../", import.meta.url)) });
+app.use("/media", mediaRouter({ jobs: mediaJobs, collection: media,
+  maxBytes: Number(process.env.MEETING_AUDIO_MAX_UPLOAD_BYTES) || 2 * 1024 ** 3 }));
 configRoutes(app);
 
 //*********** call based CODE *************************
@@ -126,8 +133,8 @@ io.on("connect", (socket) => {
 
   registerMeetingHandlers(io, socket, getStoredMeetId);
 });
-httpServer.listen(8000, () => {
-  console.log("Server is listening on port 8000 localhost");
+httpServer.listen(Number(process.env.PORT || 8000), () => {
+  console.log(`Server is listening on port ${process.env.PORT || 8000} localhost`);
 });
 
 // ************** For MongoDB atlas **********

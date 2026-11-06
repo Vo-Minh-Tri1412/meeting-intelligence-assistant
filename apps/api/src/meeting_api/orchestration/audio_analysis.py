@@ -43,20 +43,27 @@ class AudioAnalysisService:
         self._slot = threading.BoundedSemaphore(1)
 
     def analyze(self, payload: AudioSource, meeting_id: str, *, invoke_llm: bool = False,
-                profile: ProfileName = "fast", meeting_started_at: datetime | None = None):
+                profile: ProfileName = "fast", meeting_started_at: datetime | None = None,
+                on_stage=None, on_transcript=None):
         if meeting_started_at is not None and meeting_started_at.utcoffset() is None:
             raise ValueError("meeting_started_at cần múi giờ, ví dụ 2026-11-02T10:00:00+07:00.")
         if not self._slot.acquire(blocking=False):
             raise AnalysisBusyError("ASR đang xử lý một file; hãy thử lại sau.")
         try:
+            if on_stage:
+                on_stage("transcribing")
             transcripts = self._transcribe(payload, meeting_id)
             result = AudioAnalysisResult(
                 meeting_id=meeting_id, transcripts=transcripts,
                 assistant_status="no_speech" if not transcripts else "not_requested",
             )
+            if on_transcript:
+                on_transcript(result)
             if not invoke_llm or not transcripts:
                 return result
             result.profile = profile
+            if on_stage:
+                on_stage("analyzing")
             dialogue = []
             for segment in transcripts:
                 # Keep evidence/revisions; avoid repeating envelope fields for every turn.
