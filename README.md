@@ -117,13 +117,16 @@ implemented task/calendar stores. [Full stack and process boundaries →](docs/a
 
 ## LLM capabilities
 
-**3 real invocation workflows · 2 manual profiles · 0 executable task/calendar tools.**
+**4 invocation workflows · 2 manual profiles · 0 executable task/calendar tools.**
 
 1. **Chat / text transcript:** interactive CLI or one UTF-8 transcript request.
 2. **Audio analysis:** finalized WAV transcript followed by an optional Gemini request.
    HTTP, CLI and test UI share this use case.
 3. **Annotation suggestions:** structured `non / fast / deep` plus reason, using dialogue only
-   through the selected anchor. Human confirmation takes over the current label's provenance.
+   through the selected anchor, dual confidence scores, evidence and a context snapshot.
+   Missing/low confidence enters the review queue. Human confirmation takes over provenance.
+4. **Source curation judge:** optional isolated full-conversation evaluation after local PII
+   checks, followed by deterministic gates and deduplication. The CLI defaults to offline mode.
 
 Fast uses low thinking effort; deep uses high effort. Model IDs, keys and budgets are configured
 in `.env`. Profile selection is manual, and provider availability/quota remains account-specific.
@@ -219,6 +222,7 @@ private Drive remote and has passed a fresh-cache restore with matching hashes.
 - [DVC setup and sharing](docs/data/DATA_MANAGEMENT.md)
 - [Meeting video, automatic subtitles and derived WAV](docs/data/MEETING_TEST_RECORDINGS.md)
 - [Intelligence dataset registry](docs/data/INTELLIGENCE_DATASETS.md)
+- [Curation and confidence verification](docs/data/CURATION.md)
 - [Full-file test evidence and recognition limitations](packages/audio/docs/FULL_MEETING_TEST.md)
 
 Automatic captions are not human ground truth. The ML trainer requires reviewed data and an

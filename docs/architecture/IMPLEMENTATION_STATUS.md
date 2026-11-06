@@ -5,7 +5,7 @@ also contain design goals. A configured model or written contract is not an impl
 
 ## LLM capability count
 
-There are **three real invocation workflows**, **two manually selected profiles**, and
+There are **four invocation workflows**, **two manually selected profiles**, and
 **zero executable task/calendar tools**. HTTP, CLI and browser transports of the WAV use case
 count as one workflow, not three separate AI features.
 
@@ -13,7 +13,8 @@ count as one workflow, not three separate AI features.
 |---|---|---|
 | Meeting agent | Interactive messages or a UTF-8 transcript → assistant text | `meeting-agent`; official `google-genai` SDK, multi-turn memory and explicit context guard |
 | Audio analysis | WAV → VAD/S01/S02 → shared transcript → optional assistant text | `meeting-audio-demo`, `/audio-demo` and `POST /api/meetings/{id}/analyze-audio` share one use case |
-| Annotation suggestion | Dialogue prefix ending at a selected anchor → `non/fast/deep` plus reason | Context Annotation Studio; structured schema, AI provenance and human review |
+| Annotation suggestion | Dialogue prefix ending at an anchor → `non/fast/deep`, reason, dual confidence and evidence | Context snapshot, missing/low-confidence review queue, immutable AI history and Human takeover |
+| Source curation judge | Locally sanitized full conversation → relevance/confidence verdict | Explicit opt-in CLI mode; isolated requests, cache, budget checks, dedup and mandatory deterministic gate |
 
 The fast profile uses low thinking effort; deep uses high effort. Model IDs come from
 configuration. Selection is manual. The documentation update does not establish current
@@ -41,7 +42,8 @@ ML gating/escalation, final reconciliation and durable LLM checkpoints are also 
 | Full-file test | Disk-backed uploads, bounded reader blocks, configurable budgets, one source timeline; 21-minute fixture acquired and processed | Recognition output remains fragmented; no human reference or WER claim |
 | Intelligence | Gemini adapter, manual profiles, bounded conversation context and safe provider errors | Executable proposals, retrieval and automatic routing |
 | ML/data | Untrained two-head PyTorch baseline, DVC acquisition, source policy and split/leakage guards | Reviewed router labels, training and measured model evaluation |
-| Annotation | Human/AI labels, selection anchors, append-only history, SQLite WAL and DVC exports | Confidence/curation drafts in a separate local checkout are not merged features |
+| Annotation | Human/AI labels, dual confidence, context snapshots, review queue, SQLite WAL, history and DVC exports | Confidence is self-assessed, not calibrated; reviewed labels are still required for training |
+| Source curation | Local normalization/PII checks, dedup, optional Gemini judge, accepted/quarantine manifests and verified Studio import | Current 5CD artifact is a 30-record pilot with 20 accepted structural records; AI errors remain flagged for review |
 | Web workspace | React/JSX views, account login, meeting records, two-party WebRTC and chat prototype | Browser meeting audio does not feed Python ASR/Gemini; AI panel files still contain mocks |
 | Business workspace | Shared proposal design and ownership boundaries | Task/calendar application, conflict handling, undo and durable proposal lifecycle |
 
