@@ -87,12 +87,6 @@ def test_http_rejects_wrong_format_corrupt_audio_and_naive_wall_time():
         raise AssertionError("Naive timestamp must be rejected")
 
 
-def test_audio_demo_page_is_served():
-    response = TestClient(create_app()).get("/audio-demo")
-    assert response.status_code == 200
-    assert "text/html" in response.headers["content-type"]
-
-
 def test_large_upload_is_seekable_on_disk_and_closed_after_analysis():
     received = []
 

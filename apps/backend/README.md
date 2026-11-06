@@ -1,7 +1,6 @@
 # Workspace and meeting backend
 
-Node/Express owns account sessions, MongoDB meeting records, two-party room authorization
-and Socket.IO chat/WebRTC signaling. Browser media is peer-to-peer; it is not forwarded to ASR.
+Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), Socket.IO mesh WebRTC signaling, media/transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`). During online calls, per-participant audio tracks are captured in the browser (`useMeetingCapture`) and uploaded automatically when the meeting ends for per-speaker ASR and Gemini `deep` synthesis.
 
 The service reads repository-root `.env` regardless of the npm launch directory. Configure
 `MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN` and a local `SESSION_SECRET`.
@@ -19,10 +18,9 @@ Useful admin commands:
 - List all known users: `npm --prefix apps/backend run list-users`
 - Reset a user password: `npm --prefix apps/backend run reset-password`
 
-Default port: 8000. Start the Python audio API separately on 8001.
-`POST /meeting/join` verifies the password before claiming an empty participant slot.
-Socket room entry checks MongoDB membership; signaling/chat are scoped to the joined room.
-The current peer design admits two connected sockets. Account expiry clears frontend auth
+Default port: 8000 (serves SPA + REST + Socket.IO on one port; pair with `scripts/start_public_host.ps1` for a public HTTPS Cloudflare tunnel).
+`POST /meeting/join` verifies the password before claiming a participant slot (up to 6 participants).
+Socket room entry checks MongoDB membership; targeted `{ to, from }` mesh signaling and chat are scoped to the joined room, admitting up to six connected sockets. Account expiry clears frontend auth
 state before returning to login; disconnect/reconnect recreates room signaling.
 
 Node tests use fixture repositories/sockets to exercise authorization, slot-claim failure and
