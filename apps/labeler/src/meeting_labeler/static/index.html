@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Context Studio — Conversation Annotation</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">C<span></span></span><div>context<span class="brand-light">studio</span><small>CONVERSATION ANNOTATION</small></div></div>
+    <div class="workspace-tag"><span class="green-dot"></span> Local workspace <span class="slash">/</span> Module 02</div>
+    <div class="top-actions"><label class="reviewer"><span class="avatar">H</span><input id="actor" aria-label="Tên người gán nhãn" placeholder="Tên người gán nhãn" maxlength="100"></label><button id="export-open" class="button dark">↗ Xuất dataset</button></div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="section-label">EXPLORER <span id="total-count">0</span></div>
+      <label class="search"><span>⌕</span><input id="search" placeholder="Tìm hội thoại…" aria-label="Tìm hội thoại"></label>
+      <select id="source" aria-label="Nguồn dữ liệu"><option value="">Tất cả nguồn</option></select>
+      <div class="status-tabs" role="group" aria-label="Lọc nguồn nhãn"><button data-status="all" class="active">Tất cả</button><button data-status="needs_review" title="Confidence thấp, thiếu context, speaker chưa xác minh hoặc AI mâu thuẫn">Cần xem</button><button data-status="unlabeled">Chưa gán</button><button data-status="ai">AI</button><button data-status="human">Người</button></div>
+      <div class="list-caption"><span>HỘI THOẠI</span><span id="list-total"></span></div>
+      <div id="conversation-list" class="conversation-list"></div>
+      <button id="load-more" class="button ghost more" hidden>Xem thêm hội thoại</button>
+      <div class="sidebar-bottom"><div class="live-badge"><span class="green-dot"></span> Lưu tự động sau xác nhận</div><p>SQLite local · Snapshot DVC<br>Snapshot không tự đẩy lên remote.</p><button id="import" class="text-button">↻ Nhập / cập nhật dataset</button></div>
+    </aside>
+    <main class="workspace">
+      <div class="workspace-heading"><div><div class="eyebrow">ANNOTATION WORKSPACE</div><h1>Gắn nhãn đúng lúc.</h1><p>Đọc ngữ cảnh. Chọn điểm xử lý. Quyết định mức suy luận.</p></div><div class="workspace-counts"><span><b id="review-count">0</b><small>CẦN XEM KỸ</small></span><span><b id="human-count">0</b><small>NGƯỜI DUYỆT</small></span><span><b id="ai-count">0</b><small>AI ĐỀ XUẤT</small></span></div></div>
+      <section class="transcript-panel">
+        <div id="conversation-header" class="conversation-header"><div class="empty-title">Chọn một hội thoại để bắt đầu</div></div>
+        <div class="reading-bar"><span><i class="green-dot"></i> Ngữ cảnh đến điểm đang chọn</span><label><input type="checkbox" id="show-future"> Hiện phần sau</label></div>
+        <div id="transcript" class="transcript"><div class="empty-state"><div class="empty-symbol">⌘</div><h2>Không gian cho từng quyết định</h2><p>Chọn hội thoại trong Explorer hoặc nhập các dataset đã tải.</p></div></div>
+        <div class="timeline-wrap"><div><span class="section-label">CONVERSATION MAP</span><span id="turn-position"></span></div><div id="timeline" class="timeline"></div></div>
+      </section>
+      <footer class="workspace-footer"><span><kbd>J</kbd><kbd>K</kbd> chuyển lượt <span class="shortcut-gap"></span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> chọn nhãn <span class="shortcut-gap"></span><kbd>Ctrl</kbd> + <kbd>↵</kbd> lưu</span><span id="save-status">Sẵn sàng</span></footer>
+    </main>
+    <aside class="inspector">
+      <div class="inspector-title"><span>Điểm gán nhãn</span><span class="small-square">⌖</span></div>
+      <div id="inspector-content"><div class="inspector-empty">Chọn một lượt nói hoặc bôi đen một đoạn trong hội thoại.</div></div>
+    </aside>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <dialog id="export-dialog"><form method="dialog"><button class="close-dialog" aria-label="Đóng">×</button></form><div class="eyebrow">LOCAL DATASET SNAPSHOT</div><h2>Giữ lại mọi quyết định.</h2><p>Xuất nhãn hiện tại, lịch sử người/AI và dữ liệu train chỉ dùng ngữ cảnh trước điểm gán nhãn.</p><label class="export-option"><input type="checkbox" id="human-only" checked><span>Router chỉ gồm nhãn Người đã duyệt<small>Nhãn AI và lịch sử vẫn được giữ trong snapshot.</small></span></label><div class="export-note">DVC local · <code>push: false</code> · Không chạy train</div><button type="button" id="export-run" class="button dark full">Tạo snapshot DVC</button><pre id="export-result"></pre></dialog>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

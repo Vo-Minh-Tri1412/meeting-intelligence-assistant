@@ -1,0 +1,171 @@
+{
+  "schema_version": "1.0",
+  "datasets": {
+    "massive_vi": {
+      "source": {
+        "kind": "massive_tar",
+        "version": "1.1",
+        "url": "https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz",
+        "archive_sha256": "4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577",
+        "target": "data/raw/intelligence/massive_vi_1_1",
+        "homepage": "https://github.com/alexa/massive",
+        "license": "CC-BY-4.0",
+        "push_allowed": true,
+        "training_allowed": true,
+        "expected_records": 16521
+      },
+      "status": "downloaded",
+      "receipt_sha256": "86752bde82aa3c2f7279a7059cbb44be22c80580b2bff3328d2550bf8e30b7a2",
+      "files": 2,
+      "statistics": {
+        "archive_sha256": "4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577",
+        "records": 16521
+      },
+      "dvc_pointer": "data/raw/intelligence/massive_vi_1_1.dvc"
+    },
+    "phoatis": {
+      "source": {
+        "kind": "github_zip",
+        "repo": "VinAIResearch/JointIDSF",
+        "revision": "6576fc3d40fbb8de35c9ad468b37bcbb14e6a9bb",
+        "prefix": "PhoATIS/",
+        "target": "data/raw/intelligence/phoatis",
+        "homepage": "https://github.com/VinAIResearch/JointIDSF",
+        "license": "research-education-only; no redistribution",
+        "push_allowed": false,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "978c7143174de811cb89330b47fd548a369fa1ae78decac184bae51a6dc46767",
+      "files": 24,
+      "statistics": {
+        "archive_sha256": "0666284f4c7fc6fc1be910fe694ba69e45b44d25db7ed5735dac34d02861bc7c"
+      },
+      "dvc_pointer": "data/raw/intelligence/phoatis.dvc"
+    },
+    "phoatis_disfluency": {
+      "source": {
+        "kind": "github_zip",
+        "repo": "VinAIResearch/PhoATIS_Disfluency",
+        "revision": "256b700a970a0c228ba904d36e329fa018031652",
+        "prefix": "data/",
+        "target": "data/raw/intelligence/phoatis_disfluency",
+        "homepage": "https://github.com/VinAIResearch/PhoATIS_Disfluency",
+        "license": "research-education-only; no redistribution",
+        "push_allowed": false,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "2a3c786cc3a8d7413b07d36bbb1718de0e6b796e5a529fbbf32ede5b1d30547f",
+      "files": 13,
+      "statistics": {
+        "archive_sha256": "872c09ea8240a1aaecf39d34b9d23d5fe07aade8e761e608f0050245896326d8"
+      },
+      "dvc_pointer": "data/raw/intelligence/phoatis_disfluency.dvc"
+    },
+    "synthetic_meeting_to_task": {
+      "source": {
+        "kind": "huggingface",
+        "repo": "pibblescripter/synthetic-meeting-to-task",
+        "revision": "44ad014c1b016a4cbbaea84754c9569ecc446c04",
+        "target": "data/raw/intelligence/synthetic_meeting_to_task",
+        "homepage": "https://huggingface.co/datasets/pibblescripter/synthetic-meeting-to-task",
+        "license": "unspecified; quarantine",
+        "push_allowed": false,
+        "training_allowed": false,
+        "expected_cases": 86
+      },
+      "status": "local_research",
+      "receipt_sha256": "4cfea568dba4bb2d79cd8df94ffcf66f424b208b376efd7c56473e38e5fb112c",
+      "files": 345,
+      "statistics": {
+        "cases": 86
+      },
+      "dvc_pointer": "data/raw/intelligence/synthetic_meeting_to_task.dvc",
+      "local_research": {
+        "enabled": true,
+        "annotation_allowed": true,
+        "training_export_allowed": true,
+        "push_allowed": false,
+        "authorization": "Owner request in this chat, 2026-10-30: local use, no redistribution"
+      }
+    },
+    "viwoz": {
+      "source": {
+        "kind": "unavailable",
+        "homepage": "https://arxiv.org/abs/2203.07742",
+        "license": "dataset license not verified; article license is not a dataset license",
+        "push_allowed": false,
+        "training_allowed": false,
+        "reason": "Paper verified; no authoritative downloadable dataset artifact verified."
+      },
+      "status": "unavailable"
+    },
+    "qmsum": {
+      "source": {
+        "kind": "github_zip",
+        "repo": "Yale-LILY/QMSum",
+        "revision": "83d7768c1f2b4dfeb091385d3dc7e239b8e5bb7e",
+        "prefix": "data/ALL/jsonl/",
+        "target": "data/raw/intelligence/qmsum",
+        "homepage": "https://github.com/Yale-LILY/QMSum",
+        "license": "MIT; retain source corpus attribution",
+        "push_allowed": false,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "394d9044942b6558e77ece95c5ef791d65f785d7563ec47468e8289e16bff6ec",
+      "files": 5,
+      "statistics": {
+        "archive_sha256": "d0e8a6530b5860eaa884734a1ea48eb5f28b734fa8f8dd0ab3b29c6fa977e5c4"
+      },
+      "dvc_pointer": "data/raw/intelligence/qmsum.dvc"
+    },
+    "seadialogues": {
+      "source": {
+        "kind": "huggingface",
+        "repo": "SEACrowd/SEADialogues",
+        "revision": "b31c2e8adaf85dbab2fd147faf9dc9bf7aef500a",
+        "target": "data/raw/intelligence/seadialogues",
+        "homepage": "https://huggingface.co/datasets/SEACrowd/SEADialogues",
+        "license": "CC-BY-SA-4.0; synthetic dialogue variants",
+        "push_allowed": false,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "c25b62f3f59b3ce2ab4459bd8714bde4b0c13359ccbc3060adc8dfe73905945f",
+      "files": 2,
+      "statistics": {
+        "files": 2
+      },
+      "dvc_pointer": "data/raw/intelligence/seadialogues.dvc"
+    },
+    "v5cd_multiturn_vi": {
+      "source": {
+        "kind": "huggingface",
+        "repo": "5CD-AI/Vietnamese-Multi-turn-Chat-Alpaca",
+        "revision": "3a1bef5b6681fe78eeaa25a97c4da1a2a1145a9e",
+        "include_files": [
+          "vi_chatalpaca_cleaned.json",
+          "README.md"
+        ],
+        "record_format": "json_array_conversations",
+        "expected_min_records": 12000,
+        "target": "data/raw/intelligence/v5cd_multiturn_vi",
+        "homepage": "https://huggingface.co/datasets/5CD-AI/Vietnamese-Multi-turn-Chat-Alpaca",
+        "license": "Apache-2.0",
+        "push_allowed": true,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "4cce8fcc3cd059a1dc82a812fcdbae66270fbff1b952a834d094f6e15aeee19e",
+      "files": 2,
+      "statistics": {
+        "files": 2,
+        "records": 12697,
+        "multi_turn_records": 12697
+      },
+      "dvc_pointer": "data/raw/intelligence/v5cd_multiturn_vi.dvc"
+    }
+  }
+}

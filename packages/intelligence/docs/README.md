@@ -3,6 +3,8 @@
 Owner: Võ Minh Trí and Trần Hải Thiên, Team 2.
 This module includes both the self-trained ML component and LLM processing.
 
+Start with the [Gemini terminal agent](../README.md) for setup and manual prompt experiments.
+
 - [ML framework and environment](ml/README.md)
 - [LLM routing, retrieval and function calls](llm/ROUTING.md)
 - [Context, cursors and reconciliation](context/STATE_AND_CONTEXT.md)

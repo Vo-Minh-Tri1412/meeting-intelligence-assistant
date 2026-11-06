@@ -1,0 +1,7 @@
+outs:
+- md5: 3b4116ae8cdf1ac619ed945d1059fa59.dir
+  size: 120199
+  nfiles: 2
+  hash: md5
+  path: sherpa_demo
+  push: false

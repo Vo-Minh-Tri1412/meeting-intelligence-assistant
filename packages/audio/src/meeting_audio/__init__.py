@@ -1,4 +1,4 @@
-"""meeting-audio package: Layer 1 real-time audio streaming, reconciliation, and VAD handoff."""
+"""Audio processing: VAD, ASR and shared-transcript production."""
 
 from meeting_audio.adapters import (
     AcousticSpectralEmbeddingExtractor,

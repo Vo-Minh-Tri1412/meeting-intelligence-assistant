@@ -1,0 +1,7 @@
+outs:
+- md5: 817c9b9fc5889a7a5d86a3ba04ba371f.dir
+  size: 12485925
+  nfiles: 3
+  hash: md5
+  path: massive_vi_1_1
+  push: true

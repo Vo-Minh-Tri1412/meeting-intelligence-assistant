@@ -64,7 +64,7 @@ Python contract: `packages/contracts/src/meeting_contracts/models/transcript.py`
 
 Exported JSON Schema: `packages/contracts/generated/json_schema/transcript.schema.json`.
 
-Generated TypeScript: `apps/web/src/shared/contracts.generated.ts`.
+Generated TypeScript: `apps/frontend/src/shared/contracts.generated.ts`.
 
 Regenerate derived files when the Python definition changes. Existing generation tooling validates shape; it does not implement stream deduplication or semantic calendar validation.
 

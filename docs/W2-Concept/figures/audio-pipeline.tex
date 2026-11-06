@@ -1,0 +1,38 @@
+% Fold the pipeline into two rows so labels remain readable at page width.
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1mm,y=1mm,
+  box/.style={rounded corners=1.5mm,draw=Navy!35,fill=Panel,
+    text width=42mm,minimum height=17mm,align=center,inner sep=1.5mm,
+    font=\sffamily\fontsize{9}{11}\selectfont,text=Navy},
+  worker/.style={box,text width=40mm,fill=white,draw=Teal!55,
+    font=\sffamily\fontsize{8.5}{10.5}\selectfont},
+  flow/.style={-{Stealth[length=2mm]},line width=0.8pt,draw=Navy},
+  tag/.style={font=\sffamily\fontsize{8}{10}\selectfont,
+    text=Teal,fill=white,inner sep=0.8mm,align=center}]
+  \node[box] (input) at (27,0)
+    {\textbf{Audio ingestion}\\PCM stream: 16\,kHz\\Client / WebRTC};
+  \node[box] (ring) at (82,0)
+    {\textbf{Ring buffer}\\Circular capacity\\$C=f_s\times30\,\text{s}$};
+  \node[box] (window) at (137,0)
+    {\textbf{Sliding window}\\$W=2.0\,\text{s},\ S=1.5\,\text{s}$\\Overlap: $\Delta=0.5\,\text{s}$};
+  \node[worker] (asr) at (27,-29)
+    {\textbf{ASR worker (port)}\\Tokens + cross-attention\\Faster-Whisper};
+  \node[worker] (diar) at (27,-51)
+    {\textbf{Diarization worker (port)}\\Speaker labels + confidence};
+  \node[box,fill=Teal!9] (fsm) at (82,-40)
+    {\textbf{Reconciliation FSM}\\DTW + anti-flicker\\$N=3$ stability gate};
+  \node[box,fill=Mint!22] (output) at (137,-40)
+    {\textbf{Contract serializer}\\TranscriptSegment\\Schema v0.1.0};
+  \draw[flow] (input.east) -- (ring.west);
+  \draw[flow] (ring.east) -- (window.west);
+  \draw[flow] (window.south) -- (137,-14) -- (-2,-14) |- (asr.west);
+  \draw[flow] (-2,-29) |- (diar.west);
+  \fill[Navy] (-2,-29) circle (0.5mm);
+  \draw[flow] (asr.east) -- (54,-29) |- (fsm.west);
+  \draw[flow] (diar.east) -- (54,-51) |- (fsm.west);
+  \draw[flow] (fsm.east) -- (output.west);
+  \draw[flow,draw=Teal] (output.south) -- (137,-57);
+  \node[tag,text width=53mm,anchor=north] at (137,-57)
+    {Team 3: ledger and live UI\\Team 2: context snapshot};
+\end{tikzpicture}%
+}

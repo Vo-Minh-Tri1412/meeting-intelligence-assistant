@@ -3,12 +3,16 @@
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from functools import partial
+from pathlib import Path
 from typing import DefaultDict
 
 from fastapi import FastAPI, WebSocket
+from fastapi.responses import FileResponse
 from starlette.websockets import WebSocketDisconnect
 
+from meeting_api.orchestration.audio_analysis import AudioAnalysisService
 from meeting_api.settings import Settings
+from meeting_api.transport.http.audio import audio_router
 
 
 class RoomManager:
@@ -38,7 +42,7 @@ class RoomManager:
         await client.send_json(message)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, audio_service: AudioAnalysisService | None = None) -> FastAPI:
     active_settings = settings if settings is not None else Settings()
 
     @asynccontextmanager
@@ -62,6 +66,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from meeting_api._audio_integration import attach_completed_audio
 
         app.state.attach_completed_audio = partial(attach_completed_audio, app, rooms)
+    app.include_router(audio_router(audio_service or AudioAnalysisService()))
+
+    @app.get("/audio-demo", include_in_schema=False)
+    def audio_demo():
+        return FileResponse(Path(__file__).parent / "static/audio_demo.html")
 
     @app.get("/api/health")
     def health() -> dict[str, str | bool]:
@@ -69,7 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": "foundation_ready",
             "environment": active_settings.app_env,
             "llm_profiles_configured": active_settings.profiles_configured,
-            "inference_implemented": False,
+            "inference_implemented": True,
         }
 
     @app.websocket("/api/ws/{room_id}")

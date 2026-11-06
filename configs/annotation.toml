@@ -1,0 +1,29 @@
+schema_version = "1.0"
+context_policy = "prefix-through-anchor-v1"
+label_policy = "router-v1"
+
+# Owner explicitly authorized private local research/annotation on 2026-10-30.
+# This does not replace the publisher's unspecified license or authorize redistribution.
+[local_research.synthetic_meeting_to_task]
+enabled = true
+annotation_allowed = true
+training_export_allowed = true
+push_allowed = false
+authorization = "Owner request in this chat, 2026-10-30: local use, no redistribution"
+
+[sources.synthetic_meeting_to_task]
+format = "meeting_to_task"
+language = "vi/en"
+
+[sources.qmsum]
+format = "qmsum"
+language = "en"
+
+[sources.seadialogues]
+format = "seadialogues"
+language = "vi"
+
+[sources.v5cd_multiturn_vi]
+format = "curated_accepted"
+language = "vi"
+accepted_manifest = "data/processed/intelligence/curated_v1/v5cd_multiturn_vi/accepted/accepted_manifest.json"

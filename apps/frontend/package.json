@@ -1,0 +1,53 @@
+{
+  "name": "client",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.2.1",
+    "axios": "^1.4.0",
+    "formik": "^2.4.3",
+    "lucide-react": "^1.69.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-hook-form": "^7.51.3",
+    "react-icons": "^4.11.0",
+    "react-player": "^2.12.0",
+    "react-router-dom": "^6.23.0",
+    "socket.io-client": "^4.7.2",
+    "vite": "^5.2.10",
+    "vite-tsconfig-paths": "^4.3.2",
+    "web-vitals": "^2.1.4",
+    "yup": "^1.2.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "contracts:generate": "node ../../scripts/generate_web_contracts.mjs",
+    "contracts:check": "node ../../scripts/generate_web_contracts.mjs --check"
+  },
+  "eslintConfig": {
+    "extends": [
+      "react-app"
+    ]
+  },
+  "browserslist": {
+    "production": [
+      ">0.2%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 1 chrome version",
+      "last 1 firefox version",
+      "last 1 safari version"
+    ]
+  },
+  "devDependencies": {
+    "autoprefixer": "^10.4.19",
+    "daisyui": "^4.10.2",
+    "json-schema-to-typescript": "^15.0.4",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.3"
+  }
+}

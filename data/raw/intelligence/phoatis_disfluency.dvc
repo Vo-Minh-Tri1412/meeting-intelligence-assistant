@@ -1,0 +1,7 @@
+outs:
+- md5: 101706621d295b16ac6b5c951170331d.dir
+  size: 2148758
+  nfiles: 14
+  hash: md5
+  path: phoatis_disfluency
+  push: false

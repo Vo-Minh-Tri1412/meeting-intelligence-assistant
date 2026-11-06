@@ -1,5 +1,8 @@
 # Architecture
 
+Current executable scope and stack are recorded in [implementation status](IMPLEMENTATION_STATUS.md)
+and [technology stack](TECH_STACK.md). Ownership/extension points below include planned behavior.
+
 ## Repository levels
 
 | Path | Purpose |
@@ -18,7 +21,12 @@
 | `scripts/` | Environment and generation utilities |
 | `docs/` | Shared decisions, contracts, architecture and report source |
 
-The actual ML/ASR/LLM/application feature directories are reserved but empty.
+A standalone Gemini terminal conversation starter is implemented in `packages/intelligence`.
+An untrained PyTorch router baseline and DVC corpus tooling are also implemented. Live
+ML routing, live microphone, retrieval/tool/workspace integration remains pending.
+The WAV VAD/ASR-to-Gemini flow is composed in `apps/api`; see the
+[audio runbook](../../packages/audio/docs/RUNBOOK.md). See the
+[starter scope and commands](../../packages/intelligence/README.md).
 
 ## Package layers
 
@@ -44,12 +52,13 @@ Team 2 returns proposals with source references. Team 3 resolves and checks IDs,
 
 ## Web organization
 
-- `app/`: initialization and navigation.
-- `pages/`: screen composition.
-- `features/`: projects, live meetings, proposals, calendar, tasks and history.
-- `shared/`: reusable UI, API client and generated boundary types.
-
-The checked-in web page is an environment shell, not the proposed product UI.
+`apps/frontend` contains the React/JSX workspace and two-party meeting prototype.
+`apps/backend` contains Express authentication, MongoDB meeting records and Socket.IO signaling.
+The backend-connected `/meet/:id` route uses `MeetingRoom`. AI panels are mounted in the
+separate `/meeting/:id` and `/media/:id` visual previews and use mocks; calendar/history
+pages also use mock records. These preview routes display a notice and link to `/workspace`.
+Generated transcript types live under `apps/frontend/src/shared`; future feature-oriented
+reorganization should preserve those shared boundaries.
 
 ## Independence
 
@@ -62,8 +71,9 @@ environment and, when deployed, an isolated GPU worker process. Keep API, web an
 independent of GPU-specific imports. The initial Windows/Linux wheel profile is CUDA 12.8;
 deployment hardware and batching are configuration choices.
 
-Team 3 owns SQLite persistence for the single-backend MVP. Use WAL, foreign keys, bounded
-transactions and version checks. MySQL remains an adapter option when deployment needs it.
+The web prototype persists users/meeting/call records in MongoDB. SQLite WAL is implemented
+for annotation data. Task/calendar persistence is still pending: the earlier SQLite proposal
+and the report's PostgreSQL suggestion are design history, not implemented workspace adapters.
 Shared state ownership is defined in [State](STATE.md); output is defined in
 [Proposals](../contracts/PROPOSALS.md).
 

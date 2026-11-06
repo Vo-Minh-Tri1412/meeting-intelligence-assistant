@@ -1,0 +1,40 @@
+schema_version = "1.0"
+derivation_version = "curated-v1"
+output_root = "data/processed/intelligence/curated_v1"
+
+[ai_judge]
+allowed_models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+prompt_version = "source-curation-judge-v1"
+# Candidate pilot thresholds; calibrate after reviewing accepted vs quarantine samples.
+min_relevance_score = 0.55
+min_judge_confidence = 0.70
+general_dialogue_ratio = 0.20
+eval_judge_independent_ratio = 0.35
+
+[budget]
+max_input_chars_per_request = 32000
+max_output_tokens = 1536
+max_retries = 1
+max_requests_per_run = 60
+max_total_input_tokens_per_run = 200000
+max_total_output_tokens_per_run = 40000
+
+[gate]
+min_turns = 2
+max_code_ratio = 0.45
+near_dup_jaccard_threshold = 0.80
+shingle_size = 5
+
+[review_queue]
+min_call_confidence = 0.75
+min_effort_confidence = 0.70
+min_judge_confidence = 0.70
+
+[outbound_ai_policy]
+# Deny-by-default: only sources explicitly set to true can send local PII-screened text to Gemini API.
+v5cd_multiturn_vi = true
+qmsum = true
+seadialogues = true
+synthetic_meeting_to_task = false

@@ -1,0 +1,7 @@
+outs:
+- md5: 46238769f41d7a3ebea03df21cedef82.dir
+  size: 17409639
+  nfiles: 6
+  hash: md5
+  path: qmsum
+  push: false

@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import TopBar from "../components/shell/TopBar";
+import SplitLayout, { PanelToggleButton } from "../layouts/SplitLayout";
+import MediaPlayer from "../components/media/MediaPlayer";
+import MediaAnalysisPanel from "../components/media/MediaAnalysisPanel";
+import StatusBadge from "../components/common/StatusBadge";
+import { useMediaPlayer } from "../hooks/useMediaPlayer";
+import { findActiveLineIndex } from "../hooks/useTranscriptSync";
+import { getMedia, retryMedia, mediaError } from "../service/mediaApi";
+
+const BUSY = new Set(['queued', 'preparing', 'transcribing', 'analyzing']);
+export default function MediaPlayerPage() {
+  const { mediaId } = useParams();
+  const navigate = useNavigate();
+  const [media, setMedia] = useState(null);
+  const [error, setError] = useState("");
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  useEffect(() => {
+    let cancelled = false, timer;
+    setError("");
+    const load = async () => {
+      try {
+        const result = await getMedia(mediaId);
+        if (cancelled) return;
+        setMedia(result); setError("");
+        if (BUSY.has(result.status)) timer = setTimeout(load, 2000);
+      } catch (requestError) {
+        if (!cancelled) setError(mediaError(requestError));
+      }
+    };
+    load();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [mediaId, generation]);
+  const player = useMediaPlayer({ src: media?.src, duration: media?.durationSec || 0,
+    enableShortcuts: Boolean(media), allowFullscreen: media?.kind === 'video' });
+  const captionText = useMemo(() => {
+    const lines = media?.transcript || [];
+    const line = lines[findActiveLineIndex(lines, player.currentTime * 1000)];
+    return line && player.currentTime * 1000 < line.end_ms ? line.text : "";
+  }, [media?.transcript, player.currentTime]);
+  const restart = useCallback(async (options) => {
+    try {
+      setError("");
+      setMedia(await retryMedia(mediaId, options));
+      setGeneration((value) => value + 1);
+    } catch (requestError) { setError(mediaError(requestError)); }
+  }, [mediaId]);
+  return (
+    <div className="flex h-full flex-col bg-base-200">
+      <TopBar variant="room" title={media?.title || 'Media đã tải lên'} onBack={() => navigate('/history?tab=uploads')}
+        meta={media && <StatusBadge status={media.status} />}
+        actions={<PanelToggleButton open={panelOpen} onClick={() => setPanelOpen(true)} />} />
+      {error && <div role="alert" className="flex items-center justify-between gap-3 bg-error/10 p-3 text-sm text-error">{error}
+        <button className="btn btn-sm" onClick={() => setGeneration((value) => value + 1)}>Tải lại</button></div>}
+      {!media ? <p className="p-6">{error ? 'Vui lòng đăng nhập hoặc kiểm tra lại liên kết.' : 'Đang tải kết quả từ máy chủ…'}</p> : (
+        <div className="min-h-0 flex-1"><SplitLayout drawerOpen={panelOpen} onDrawerOpenChange={setPanelOpen}
+          left={<MediaPlayer media={media} player={player} captionText={captionText} />}
+          right={<MediaAnalysisPanel media={media} currentTimeMs={player.currentTime * 1000} onSeek={player.seek}
+            onRetry={() => restart({})} onAnalyze={(profile) => restart({ analysisOnly: true, profile })} />} />
+        </div>
+      )}
+    </div>
+  );
+}

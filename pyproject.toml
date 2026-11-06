@@ -2,13 +2,20 @@
 name = "meeting-intelligence-assistant"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["meeting-api", "meeting-audio", "meeting-intelligence", "meeting-workspace", "meeting-contracts"]
+dependencies = [
+    "meeting-api",
+    "meeting-audio",
+    "meeting-intelligence",
+    "meeting-workspace",
+    "meeting-contracts",
+    "meeting-labeler",
+]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/*", "apps/api"]
+members = ["packages/*", "apps/api", "apps/labeler"]
 
 [tool.uv.sources]
 meeting-contracts = { workspace = true }
@@ -16,6 +23,7 @@ meeting-audio = { workspace = true }
 meeting-intelligence = { workspace = true }
 meeting-workspace = { workspace = true }
 meeting-api = { workspace = true }
+meeting-labeler = { workspace = true }
 torch = [
   { index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" },
 ]
@@ -30,10 +38,19 @@ explicit = true
 dev = ["pytest>=8,<10", "pytest-asyncio>=0.23,<1", "httpx>=0.27,<1", "anyio>=4.9,<4.12", "ruff>=0.9,<1"]
 # PyDrive2 caps pyOpenSSL; pin its compatible release instead of resolving the
 # older 22.x release against an incompatible modern cryptography build.
-data = ["dvc[gdrive]>=3.60,<4", "pyopenssl>=24.2.1,<24.3"]
+data = [
+    "beautifulsoup4>=4.12,<5",
+    "dvc[gdrive]>=3.60,<4",
+    "httpx>=0.27,<1",
+    "pyarrow>=18,<25",
+    "pyopenssl>=24.2.1,<24.3",
+    "pyyaml>=6,<7",
+    "youtube-transcript-api>=1.2.4,<2",
+]
+media = ["yt-dlp[default]>=2025.11,<2027"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests"]
+testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests", "apps/labeler/tests"]
 addopts = "-q"
 
 [tool.ruff]
@@ -45,4 +62,4 @@ exclude = ["learning-book", "packages/contracts/generated", "data", "runtime"]
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["meeting_api", "meeting_audio", "meeting_contracts", "meeting_intelligence", "meeting_workspace"]
+known-first-party = ["meeting_api", "meeting_audio", "meeting_contracts", "meeting_intelligence", "meeting_workspace", "meeting_labeler"]
