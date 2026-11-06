@@ -1,0 +1,250 @@
+D1 TEST LOGS — 2026-11-06
+Working directory: C:\file\meeting-intelligence-assistant
+Scope: audit tooling only, no ASR inference/benchmark; installed dependencies reused with --locked --no-sync.
+This file preserves available test/lint outputs, including intermediate lint failures and their correction. It is not an exhaustive transcript of every discovery/read command. Initial concurrent decoder output was truncated by the tool; full final-run stdout/stderr and per-file serial diagnostics are separate artifacts.
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -o addopts= -q
+EXIT: 0
+.....                                                                    [100%]
+5 passed in 1.04s
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -o addopts= -q
+EXIT: 0
+.....                                                                    [100%]
+5 passed in 0.88s
+
+COMMAND / recorded invocation: Ruff D1 scripts/tests
+EXIT: 1
+E702 Multiple statements on one line (semicolon)
+   --> scripts\audit_datasets_d1.py:557:16
+    |
+555 |     # Conservative near-duplicate shortlist over unique binary contents; energy
+556 |     # shape is not a fingerprint proving speech equivalence.
+557 |     features=[]; identities=[]
+    |                ^
+558 |     for sha,ids in sorted(groups.items()):
+559 |         audio=decodes.get(sha,{})
+    |
+
+E702 Multiple statements on one line (semicolon)
+   --> scripts\audit_datasets_d1.py:561:50
+    |
+559 |         audio=decodes.get(sha,{})
+560 |         if audio.get("status")=="decoded" and audio.get("fingerprint") is not None and audio.get("duration_s",0)>.1:
+561 |             features.append(audio["fingerprint"]);identities.append(min(ids))
+    |                                                  ^
+562 |     if len(features)>1:
+563 |         tree=cKDTree(np.asarray(features))
+    |
+
+E702 Multiple statements on one line (semicolon)
+   --> scripts\audit_datasets_d1.py:571:52
+    |
+569 |                 if pair in seen or distance>.025:
+570 |                     continue
+571 |                 a=decodes[files[pair[0]]["sha256"]];b=decodes[files[pair[1]]["sha256"]]
+    |                                                    ^
+572 |                 if min(a["duration_s"],b["duration_s"])/max(a["duration_s"],b["duration_s"]) >= .985:
+573 |                     seen.add(pair);duplicates.append({"kind":"near_candidate_energy_shape","members":list(pair),
+    |
+
+E702 Multiple statements on one line (semicolon)
+   --> scripts\audit_datasets_d1.py:573:35
+    |
+571 |                 a=decodes[files[pair[0]]["sha256"]];b=decodes[files[pair[1]]["sha256"]]
+572 |                 if min(a["duration_s"],b["duration_s"])/max(a["duration_s"],b["duration_s"]) >= .985:
+573 |                     seen.add(pair);duplicates.append({"kind":"near_candidate_energy_shape","members":list(pair),
+    |                                   ^
+574 |                         "distance":float(distance),"status":"MANUAL_REVIEW_NOT_PROVEN_DUPLICATE"})
+575 |     # Transcript identities / source relation evidence, independent of audio equality.
+    |
+
+E731 Do not assign a `lambda` expression, use a `def`
+   --> scripts\audit_datasets_d1.py:625:5
+    |
+623 |         stratum=(row["dataset"],tuple(row["splits"]),band, bool(row["warnings"]))
+624 |         strata[stratum].append(row)
+625 |     rank=lambda row:hashlib.sha256((str(execution["seed"])+row["id"]).encode()).hexdigest()
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+626 |     for _, values in sorted(strata.items(),key=lambda p:str(p[0])):
+627 |         for row in sorted(values,key=rank)[:3]:
+    |
+help: Rewrite `rank` as a `def`
+    |
+624 |         strata[stratum].append(row)
+    -     rank=lambda row:hashlib.sha256((str(execution["seed"])+row["id"]).encode()).hexdigest()
+625 +     def rank(row):
+626 +         return hashlib.sha256((str(execution["seed"])+row["id"]).encode()).hexdigest()
+627 |     for _, values in sorted(strata.items(),key=lambda p:str(p[0])):
+    |
+note: This is an unsafe fix and may change runtime behavior
+
+E702 Multiple statements on one line (semicolon)
+   --> scripts\finalize_dataset_audit_d1.py:116:29
+    |
+114 |     with (directory/"case_coverage.csv").open("w",encoding="utf-8",newline="") as handle:
+115 |         writer=csv.DictWriter(handle,fieldnames=list(coverage[0]))
+116 |         writer.writeheader();writer.writerows(coverage)
+    |                             ^
+117 |     write_json(directory/"case_coverage.json",coverage)
+118 |     write_json(directory/"readiness_by_dataset.json",dataset_decisions)
+    |
+
+Found 6 errors.
+1 unsafe fix available with `--fix --unsafe-fixes`.
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -q
+EXIT: 0
+........                                                                 [100%]
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -q -o addopts=''
+EXIT: 0
+.........                                                                [100%]
+9 passed in 3.01s
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -q -o addopts=''
+EXIT: 0
+..........                                                               [100%]
+10 passed in 3.05s
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -q -o addopts=''
+EXIT: 0
+...........                                                              [100%]
+11 passed in 3.14s
+
+COMMAND / recorded invocation: uv run --locked --no-sync ruff check scripts/audit_datasets_d1.py scripts/verify_decoder_diagnostics_d1.py scripts/finalize_dataset_audit_d1.py tests/integration/test_d1_dataset_audit.py
+EXIT: 0
+All checks passed!
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -q -o addopts='' --junitxml=docs/dataset_audit/d1/TEST_RESULTS.xml
+EXIT: 0
+...........                                                              [100%]
+- generated xml file: C:\file\meeting-intelligence-assistant\docs\dataset_audit\d1\TEST_RESULTS.xml -
+11 passed in 4.20s
+
+COMMAND / recorded invocation: uv run --locked --no-sync ruff check scripts/audit_datasets_d1.py scripts/verify_decoder_diagnostics_d1.py scripts/finalize_dataset_audit_d1.py tests/integration/test_d1_dataset_audit.py
+EXIT: 0
+All checks passed!
+
+COMMAND / recorded invocation: uv run --locked --no-sync py -m pytest tests/integration/test_d1_dataset_audit.py -q -o addopts='' --junitxml=docs/dataset_audit/d1/TEST_RESULTS.xml
+EXIT: 0
+............                                                             [100%]
+- generated xml file: C:\file\meeting-intelligence-assistant\docs\dataset_audit\d1\TEST_RESULTS.xml -
+12 passed in 1.27s
+
+COMMAND / recorded invocation: uv run --locked --no-sync ruff check scripts/audit_datasets_d1.py scripts/verify_decoder_diagnostics_d1.py scripts/finalize_dataset_audit_d1.py tests/integration/test_d1_dataset_audit.py
+EXIT: 1
+I001 [*] Import block is un-sorted or un-formatted
+  --> scripts\verify_decoder_diagnostics_d1.py:8:1
+   |
+ 6 |   """
+ 7 |
+ 8 | / import argparse
+ 9 | | import collections
+10 | | import hashlib
+11 | | import json
+12 | | import os
+13 | | import re
+14 | | import sqlite3
+15 | | import tempfile
+16 | | from pathlib import Path
+17 | |
+18 | | import soundfile as sf
+19 | |
+20 | | from audit_datasets_d1 import decode_audio, sha_file
+   | |____________________________________________________^
+help: Organize imports
+   |
+18 | import soundfile as sf
+   -
+19 | from audit_datasets_d1 import decode_audio, sha_file
+   |
+
+Found 1 error.
+[*] 1 fixable with `--fix`.
+
+COMMAND / recorded invocation: uv run --locked --no-sync ruff check scripts/audit_datasets_d1.py scripts/verify_decoder_diagnostics_d1.py scripts/finalize_dataset_audit_d1.py tests/integration/test_d1_dataset_audit.py
+EXIT: 0
+All checks passed!
+
+
+FULL DATA COMMANDS (exit 0 observed)
+uv run --locked --no-sync scripts/audit_datasets_d1.py --config artifacts/dataset_audit/d1/local_roots.json --output artifacts/dataset_audit/d1/full --workers 4 > artifacts/dataset_audit/d1/full_run_final.stdout.log 2> artifacts/dataset_audit/d1/full_run_final.stderr.log
+uv run --locked --no-sync scripts/audit_datasets_d1.py --config artifacts/dataset_audit/d1/local_roots.json --output artifacts/dataset_audit/d1/full --workers 4 > artifacts/dataset_audit/d1/incremental.stdout.log 2> artifacts/dataset_audit/d1/incremental.stderr.log
+uv run --locked --no-sync scripts/verify_decoder_diagnostics_d1.py --audit-dir artifacts/dataset_audit/d1/full
+uv run --locked --no-sync scripts/verify_decoder_diagnostics_d1.py --audit-dir artifacts/dataset_audit/d1/full --repeatability-only > artifacts/dataset_audit/d1/repeatability.stdout.log 2> artifacts/dataset_audit/d1/repeatability.stderr.log
+uv run --locked --no-sync scripts/finalize_dataset_audit_d1.py --audit-dir artifacts/dataset_audit/d1/full > artifacts/dataset_audit/d1/finalization.stdout.log 2> artifacts/dataset_audit/d1/finalization.stderr.log
+
+SERIAL DIAGNOSTICS OUTPUT
+{"stage": "serial_codec_diagnostics", "unique_index": 2000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 4000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 6000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 8000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 10000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 12000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 14000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 16000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 18000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 20000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 22000, "total": 25589}
+{"stage": "serial_codec_diagnostics", "unique_index": 24000, "total": 25589}
+{"stage": "diagnostics_complete", "counts": {"NO_DIAGNOSTICS_OBSERVED": 25559, "RECOVERED_WITH_CODEC_DIAGNOSTICS": 7}}
+
+VERSIONS + FINALIZATION + CACHE-REPLAY OUTPUT
+uv 0.13.0 (4ecd0eff2 2026-10-09 x86_64-pc-windows-msvc)
+pytest 8.4.2
+ruff 0.17.0
+{"approved_scored_samples": 0, "audio_files": 60220, "case_rows": 50, "codec_diagnostics_unique": {"NO_DIAGNOSTICS_OBSERVED": 25559, "RECOVERED_WITH_CODEC_DIAGNOSTICS": 7}, "conflicting_binary_transcript_groups": 59, "file_decisions": {"CONDITIONALLY_USABLE": 25534, "EXCLUDED": 34631, "NOT_VERIFIED": 1, "QUARANTINED": 83}, "files": 60249, "fresh_decode_disagreement_groups": 1, "mandatory_review_samples": 94, "manifest_content_digest": "bc8b4256a1b897ae5f8595861c15ed77cf934e16be7ae1896fcfa4cf9e2e4499", "review_queue": 160, "source_state_after_audit": {"changed_ids": [], "files_changed_size_or_mtime": 0}, "technical_categories": {"TECHNICALLY_VALID_APPARENTLY_NORMAL": 23981, "TECHNICALLY_VALID_BUT_SUSPICIOUS": 36238, "UNABLE_TO_VERIFY": 1}, "warning_counts": {"ANNOTATION_GAP": 41, "DECODE_FAILED": 1, "DUPLICATE_COPY_NOT_INDEPENDENT_SAMPLE": 34631, "EMPTY_TEXT": 9, "EXTENDED_QUIET_INDICATOR": 1552, "FILE_SCOPED_CODEC_RECOVERY_DIAGNOSTICS": 22, "INLINE_NOISE_MARKER": 1223, "MISSING_TRANSCRIPT": 12, "MULTIPLE_EXPLICIT_SPLITS": 6, "NONSTANDARD_MEDIA_EXTENSION": 34276, "NON_NFC_TEXT": 11, "NO_SPEECH_LABEL_REQUIRES_LISTENING": 12, "PCM_HASH_DISAGREEMENT_ACROSS_AUDIT_RUNS": 2, "QUIET_RECORDING_INDICATOR": 445, "RANGE_OVERSHOOT_INDICATOR": 1806, "SAME_AUDIO_CONFLICTING_TRANSCRIPT_REFERENCES": 414, "SPLIT_LABEL_NAMESPACE_DIFFERENCE_EVAL_TEST": 6, "UNFILLED_ANNOTATION_TEMPLATE": 11}}
+{"audio_files": 60220, "cache_reused": 25589, "files": 60249, "stage": "complete", "unique_decoded_new": 0}
+
+FULL OUTPUT ASSERTIONS
+{"inventory_files": 60249, "audio_files": 60220, "review_samples": 160, "mandatory_review_covered": 94, "accepted_scored": 0, "status": "PASS"}
+
+REPRODUCIBILITY
+{
+  "first_execution": {
+    "decoded_cache_reused": 0,
+    "decoded_new": 25589,
+    "elapsed_s": 251.62847540003713,
+    "hashed_files": 60249,
+    "review_target": 160,
+    "seed": 20261106,
+    "unique_audio_hashes": 25589
+  },
+  "second_execution": {
+    "decoded_cache_reused": 25589,
+    "decoded_new": 0,
+    "elapsed_s": 84.21012860001065,
+    "hashed_files": 60249,
+    "review_target": 160,
+    "seed": 20261106,
+    "unique_audio_hashes": 25589
+  },
+  "hashes_before": {
+    "inventory.jsonl": "289ccea51360068a9a224afaedb3dc82634d04fd7eb45c7c450912a00613bd27",
+    "annotations.jsonl": "074bd15f228c46f11dcfb16c5f9ff19293f21c445d524dc9c47708cadaccf049",
+    "duplicates.jsonl": "b8a6bfa44599bf8e195d2c7bc0517b6bf81fdab332d47935d48352c9c2365570",
+    "review_queue.jsonl": "eaffebe898d25dd15a6594fce6280b437bba025a0b223fb3457093712535baad"
+  },
+  "hashes_after": {
+    "inventory.jsonl": "289ccea51360068a9a224afaedb3dc82634d04fd7eb45c7c450912a00613bd27",
+    "annotations.jsonl": "074bd15f228c46f11dcfb16c5f9ff19293f21c445d524dc9c47708cadaccf049",
+    "duplicates.jsonl": "b8a6bfa44599bf8e195d2c7bc0517b6bf81fdab332d47935d48352c9c2365570",
+    "review_queue.jsonl": "eaffebe898d25dd15a6594fce6280b437bba025a0b223fb3457093712535baad"
+  },
+  "all_identical": true,
+  "source_size_mtime_changes": {
+    "changed_ids": [],
+    "files_changed_size_or_mtime": 0
+  }
+}
+
+Exceptions and evidence boundaries:
+- First audit stopped by agent due to SQLite annotation-update bottleneck; source data unchanged. Added annotation index and reran full audit.
+- Observed FPT multi-interval/scientific timestamps and segment-duration schema were supported before final full run; source annotations untouched.
+- Final full-data decode: MP3/WAV decoded; one M4A NOT VERIFIED with current decoder, ffmpeg/ffprobe absent.
+- Seven MP3 content groups emitted codec recovery diagnostics; canonical quarantined.
+- One additional content group had differing historical and fresh serial PCM hashes at identical source SHA. Root cause not established; canonical quarantined. No claim of fresh decoder invariance.
+- No independent human audio/text verification; all review listening status pending.
+- 96 pre-existing source/test/config hashes unchanged; staged/unstaged status and unfinished merge preserved. See GIT_STATE.json.
+- Some earlier pytest invocations used project addopts and omit count in terminal output. Final explicit -o addopts='' run: 12 passed, XML preserved.
