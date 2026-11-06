@@ -139,6 +139,33 @@
         "files": 2
       },
       "dvc_pointer": "data/raw/intelligence/seadialogues.dvc"
+    },
+    "v5cd_multiturn_vi": {
+      "source": {
+        "kind": "huggingface",
+        "repo": "5CD-AI/Vietnamese-Multi-turn-Chat-Alpaca",
+        "revision": "3a1bef5b6681fe78eeaa25a97c4da1a2a1145a9e",
+        "include_files": [
+          "vi_chatalpaca_cleaned.json",
+          "README.md"
+        ],
+        "record_format": "json_array_conversations",
+        "expected_min_records": 12000,
+        "target": "data/raw/intelligence/v5cd_multiturn_vi",
+        "homepage": "https://huggingface.co/datasets/5CD-AI/Vietnamese-Multi-turn-Chat-Alpaca",
+        "license": "Apache-2.0",
+        "push_allowed": true,
+        "training_allowed": true
+      },
+      "status": "downloaded",
+      "receipt_sha256": "4cce8fcc3cd059a1dc82a812fcdbae66270fbff1b952a834d094f6e15aeee19e",
+      "files": 2,
+      "statistics": {
+        "files": 2,
+        "records": 12697,
+        "multi_turn_records": 12697
+      },
+      "dvc_pointer": "data/raw/intelligence/v5cd_multiturn_vi.dvc"
     }
   }
 }
