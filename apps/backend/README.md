@@ -11,7 +11,13 @@ Redis at `REDIS_URL` is optional in development; without it, in-memory sessions 
 npm --prefix apps/backend ci
 npm --prefix apps/backend start
 npm --prefix apps/backend test
+npm --prefix apps/backend run list-users
+npm --prefix apps/backend run reset-password
 ```
+
+Useful admin commands:
+- List all known users: `npm --prefix apps/backend run list-users`
+- Reset a user password: `npm --prefix apps/backend run reset-password`
 
 Default port: 8000. Start the Python audio API separately on 8001.
 `POST /meeting/join` verifies the password before claiming an empty participant slot.

@@ -61,7 +61,7 @@ const SignUpForm = () => {
               <input
                 type="email"
                 id="emailId"
-                className="input input-bordered w-full max-w-xs"
+                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
                 placeholder="Add Email Id"
                 {...register("emailId", {
                   required: "Email address is required",
@@ -92,7 +92,7 @@ const SignUpForm = () => {
               <input
                 type="password"
                 id="password"
-                className="input input-bordered w-full max-w-xs"
+                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
                 placeholder="Add password"
                 {...register("password", {
                   required: "Password is required",
@@ -118,7 +118,7 @@ const SignUpForm = () => {
               <input
                 type="password"
                 id="rePassword"
-                className="input input-bordered w-full max-w-xs"
+                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
                 placeholder="Confirm password"
                 {...register("rePassword", {
                   required: "Password is required",
