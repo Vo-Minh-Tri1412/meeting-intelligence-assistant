@@ -27,3 +27,16 @@ state before returning to login; disconnect/reconnect recreates room signaling.
 
 Node tests use fixture repositories/sockets to exercise authorization, slot-claim failure and
 missing Redis. They do not require a real MongoDB server or physical audio/video devices.
+
+## Uploaded media
+
+POST /media/uploads streams authenticated uploads to runtime/media (default 2 GiB budget).
+GET /media lists only the session owner's uploads; GET /media/:id and /content enforce
+ownership, with Range playback. POST /media/:id/retry restarts processing or performs
+AI-only analysis using the saved transcript. One Python worker runs at a time (four pending
+jobs maximum). Processing states/results are persisted on disk. Interrupted jobs can be retried.
+
+Install FFmpeg/FFprobe on PATH, run `uv sync --locked --all-packages --extra asr --group data`,
+and acquire the ASR artifacts before starting the backend. The worker uses the root .venv;
+MEDIA_PYTHON_EXECUTABLE can override it. MIA_ASR_MODELS_DIR can select an existing model
+cache. Gemini remains opt-in and uses root .env credentials. Raw media/results stay outside Git.

@@ -35,7 +35,8 @@ The web prototype adds account/meeting management, two-party WebRTC and chat.
 | Optional Gemini analysis after ASR | Implemented; preserves transcript on provider failure | `/audio-demo`, audio API and CLI |
 | Human/AI conversation annotation | Implemented; `non / fast / deep`, provenance and immutable exports | [Annotation Studio](apps/labeler/README.md) |
 | Web workspace and video rooms | Two-party prototype; MongoDB records and Socket.IO signaling | [Frontend](apps/frontend/README.md) · [Backend](apps/backend/README.md) |
-| Calendar, history, media player and AI panel | Visual test UI; mock records, simulated analysis and local-only edits | `/calendar`, `/history`, `/meeting/:id`, `/media/:id` |
+| Video/audio upload and media analysis | Authenticated persistent uploads, FFmpeg, ASR and optional Gemini; real job states | `/workspace`, `/history?tab=uploads`, `/media/:id` |
+| Calendar and online meeting AI preview | Mock records and local edits | `/calendar`, `/meeting/:id` |
 | Router training preparation | Implemented; PyTorch baseline is **untrained** | [ML workflow](packages/intelligence/docs/ml/README.md) |
 | Task/calendar tools, RAG and automatic routing | Designed; execution/integration pending | [Implementation status](docs/architecture/IMPLEMENTATION_STATUS.md) |
 
@@ -132,8 +133,7 @@ Fast uses low thinking effort; deep uses high effort. Model IDs, keys and budget
 in `.env`. Profile selection is manual, and provider availability/quota remains account-specific.
 
 Six operations are defined in the proposal **design**: create/update/cancel a task or event.
-Their validators, tool handlers and approved persistence path are not implemented. The AI panel
-is mounted in the `/meeting/:id` and `/media/:id` visual previews and uses mock data.
+Their validators, tool handlers and approved persistence path are not implemented. The online meeting AI panel uses mock data. Uploaded media uses real transcript and Gemini results in `/media/:id`.
 The backend-connected `/meet/:id` WebRTC room has no live ASR/Gemini panel connection.
 [Detailed capability matrix →](docs/architecture/IMPLEMENTATION_STATUS.md)
 

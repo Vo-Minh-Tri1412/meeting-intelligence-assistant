@@ -7,6 +7,7 @@ import UploadHistoryCard from "../components/history/UploadHistoryCard";
 import SearchBar from "../components/common/SearchBar";
 import EmptyState from "../components/common/EmptyState";
 import { fetchHistory } from "../mock/mockApi";
+import { listMedia, retryMedia, mediaError } from "../service/mediaApi";
 import { GROUP_LABELS, matchesQuery, relativeGroup } from "../lib/format";
 
 const PAGE_SIZE = 10;
@@ -46,19 +47,27 @@ export default function HistoryPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [data, setData] = useState({ loading: true, error: null, meetings: [], uploads: [] });
 
-  const load = useCallback(async () => {
-    setData((d) => ({ ...d, loading: true, error: null }));
+  const load = useCallback(async (background = false) => {
+    if (!background) setData((d) => ({ ...d, loading: true, error: null }));
     try {
-      const { meetings, uploads } = await fetchHistory();
+      const { meetings } = await fetchHistory();
+      const uploads = tab === TABS.uploads ? await listMedia() : [];
       setData({ loading: false, error: null, meetings, uploads });
-    } catch {
-      setData({ loading: false, error: "Không tải được lịch sử họp.", meetings: [], uploads: [] });
+    } catch (error) {
+      setData({ loading: false, error: mediaError(error), meetings: [], uploads: [] });
     }
-  }, []);
+  }, [tab]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const hasActiveUploads = data.uploads.some((media) => ['queued', 'preparing', 'transcribing', 'analyzing'].includes(media.status));
+  useEffect(() => {
+    if (tab !== TABS.uploads || !hasActiveUploads) return;
+    const timer = setInterval(() => load(true), 3000);
+    return () => clearInterval(timer);
+  }, [tab, hasActiveUploads, load]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -98,11 +107,9 @@ export default function HistoryPage() {
       : groupByTime(visible, (m) => m.uploadedAt);
 
   // TODO: nối API thật — gửi lại yêu cầu xử lý file lỗi
-  const retryUpload = (media) => {
-    setData((d) => ({
-      ...d,
-      uploads: d.uploads.map((m) => (m.id === media.id ? { ...m, status: "uploading", progress: 0, errorMessage: undefined } : m)),
-    }));
+  const retryUpload = async (media) => {
+    try { await retryMedia(media.id); await load(true); }
+    catch (error) { setData((data) => ({ ...data, error: mediaError(error) })); }
   };
 
   const renderEmpty = () => {

@@ -1,6 +1,8 @@
 import { RefreshCw } from "lucide-react";
 
 const PROCESSING_LABELS = {
+  queued: "Đang chờ lượt xử lý…",
+  preparing: "Đang tách âm thanh từ tệp…",
   uploading: "Đang tải lên…",
   transcribing: "Đang chuyển thành văn bản…",
   analyzing: "Đang phân tích…",
@@ -12,7 +14,7 @@ const PROCESSING_LABELS = {
  *
  * @param {{ status: string, progress?: number, onReanalyze?: () => void, onRetry?: () => void }} props
  */
-export default function MediaStatusBar({ status, progress = 0, onReanalyze, onRetry }) {
+export default function MediaStatusBar({ status, progress, onReanalyze, onRetry }) {
   const processing = status in PROCESSING_LABELS;
 
   return (
@@ -26,18 +28,18 @@ export default function MediaStatusBar({ status, progress = 0, onReanalyze, onRe
           aria-hidden
         />
         <span className="flex-1 text-xs font-medium">
-          {status === "ready" && "Đã phân tích xong"}
+          {status === "ready" && "Đã xử lý xong"}
           {status === "failed" && "Lỗi xử lý"}
           {processing && (
             <>
-              {PROCESSING_LABELS[status]} <span className="tabular-nums">{Math.round(progress)}%</span>
+              {PROCESSING_LABELS[status]} {progress != null && <span className="tabular-nums">{Math.round(progress)}%</span>}
             </>
           )}
         </span>
 
         {processing && <span className="loading loading-spinner loading-xs text-warning" aria-hidden />}
 
-        {status === "ready" && (
+        {status === "ready" && onReanalyze && (
           <button
             type="button"
             onClick={onReanalyze}

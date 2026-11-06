@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { createMeetApiCall, joinMeetApiCall, workspaceApiCall } from "../../service/apiCalls";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
+import UploadModal from "../modals/UploadModal";
 
 const formatDate = (value) => {
   if (!value) return "Unknown date";
@@ -24,6 +25,7 @@ function Workspace() {
   const [query, setQuery] = useState("");
   const [showNewMeeting, setShowNewMeeting] = useState(false);
   const [showJoinMeeting, setShowJoinMeeting] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
   const [meetingName, setMeetingName] = useState("");
   const [password, setPassword] = useState("");
   const [meetingId, setMeetingId] = useState("");
@@ -113,6 +115,8 @@ function Workspace() {
         <div className="workspace-brand"><div className="brand-mark"><FiActivity /></div><div><strong>Connect</strong><span>Meeting workspace</span></div></div>
         <div className="workspace-project"><span className="eyebrow">SIGNED IN AS</span><div className="project-picker">{workspace?.user?.emailId || "Loading account"}</div></div>
         <nav className="workspace-nav" aria-label="Workspace views">
+          <button onClick={() => setShowUpload(true)}><FiUploadCloud /><span>Upload video / audio</span></button>
+          <button onClick={() => navigate('/history?tab=uploads')}><FiList /><span>Uploaded media</span></button>
           {[["Meetings", FiFileText], ["Call history", FiClock], ["Members", FiUsers]].map(([label, Icon]) => (
             <button className={activeView === label ? "active" : ""} key={label} onClick={() => setActiveView(label)}><Icon /><span>{label}</span></button>
           ))}
@@ -125,6 +129,7 @@ function Workspace() {
         </div>
       </aside>
 
+      <UploadModal open={showUpload} onClose={() => setShowUpload(false)} />
       <main className="workspace-main">
         <header className="workspace-header"><div><p className="breadcrumb">Account <FiChevronRight /> Workspace</p><h1>{activeView}</h1><p className="header-subtitle">Live data from your meetings and call history.</p></div>
           <div className="header-actions"><button className="icon-button" aria-label="Refresh workspace" onClick={loadWorkspace}><FiRefreshCw /></button><button className="new-meeting-button" onClick={() => setShowJoinMeeting(true)}><FiChevronRight /> Join meeting</button><button className="new-meeting-button" onClick={() => setShowNewMeeting(true)}><FiPlus /> New meeting</button><span className="avatar avatar-indigo">{initials(workspace?.user?.emailId)}</span></div>
@@ -139,8 +144,8 @@ function Workspace() {
           </> : activeView === "Call history" ? <section className="transcript-preview"><div className="transcript-heading"><div><span className="eyebrow">SERVER CALL HISTORY</span><h2>Recent calls</h2></div><button onClick={loadWorkspace}><FiRefreshCw /> Refresh</button></div>{history.length ? history.map((call, index) => <div className="transcript-line" key={`${call.Timestamp}-${index}`}><span>{formatDate(call.Timestamp)}</span><strong>{call.calleeEmailId}</strong><p>{call.Accpeted ? "Call accepted" : "Call rejected"}</p><span className="confidence">{call.Accpeted ? "Accepted" : "Rejected"}</span></div>) : <p className="sidebar-empty">No call history has been recorded.</p>}</section> : <section className="empty-state-panel"><div className="empty-icon"><FiUsers /></div><h2>Members from the active meeting</h2>{meetingMembers.length ? meetingMembers.map((email) => <p key={email}>{email}</p>) : <p>No active meeting members.</p>}</section>}
       </main>
 
-      {showNewMeeting && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowNewMeeting(false)}><form className="meeting-modal" onSubmit={createMeeting}><button type="button" className="modal-close" onClick={() => setShowNewMeeting(false)}><FiX /></button><div className="modal-icon"><FiUploadCloud /></div><h2>Create a meeting</h2><p>This creates a real meeting record through the existing backend.</p><label>Meeting name<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder="Optional meeting name" /></label>      <label>Meeting password<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowNewMeeting(false)}>Cancel</button><button className="approve-button" disabled={saving} type="submit">{saving ? "Creating..." : "Create meeting"} <FiChevronRight /></button></div></form></div>}
-      {showJoinMeeting && <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowJoinMeeting(false)}><form className="meeting-modal" onSubmit={joinMeeting}><button type="button" className="modal-close" onClick={() => setShowJoinMeeting(false)}><FiX /></button><div className="modal-icon"><FiChevronRight /></div><h2>Join a meeting</h2><p>Enter the meeting ID and password shared by the host.</p><label>Meeting ID<input required autoFocus value={meetingId} onChange={(event) => setMeetingId(event.target.value)} placeholder="Meeting ID" /></label><label>Meeting password<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowJoinMeeting(false)}>Cancel</button><button className="approve-button" disabled={saving} type="submit">{saving ? "Joining..." : "Join meeting"} <FiChevronRight /></button></div></form></div>}
+      {showNewMeeting && <div className="workspace-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowNewMeeting(false)}><form className="meeting-modal" onSubmit={createMeeting}><button type="button" className="modal-close" onClick={() => setShowNewMeeting(false)}><FiX /></button><div className="modal-icon"><FiUploadCloud /></div><h2>Create a meeting</h2><p>This creates a real meeting record through the existing backend.</p><label>Meeting name<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder="Optional meeting name" /></label>      <label>Meeting password<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowNewMeeting(false)}>Cancel</button><button className="approve-button" disabled={saving} type="submit">{saving ? "Creating..." : "Create meeting"} <FiChevronRight /></button></div></form></div>}
+      {showJoinMeeting && <div className="workspace-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowJoinMeeting(false)}><form className="meeting-modal" onSubmit={joinMeeting}><button type="button" className="modal-close" onClick={() => setShowJoinMeeting(false)}><FiX /></button><div className="modal-icon"><FiChevronRight /></div><h2>Join a meeting</h2><p>Enter the meeting ID and password shared by the host.</p><label>Meeting ID<input required autoFocus value={meetingId} onChange={(event) => setMeetingId(event.target.value)} placeholder="Meeting ID" /></label><label>Meeting password<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label><div className="modal-actions"><button type="button" className="cancel-button" onClick={() => setShowJoinMeeting(false)}>Cancel</button><button className="approve-button" disabled={saving} type="submit">{saving ? "Joining..." : "Join meeting"} <FiChevronRight /></button></div></form></div>}
       {toast && <div className="workspace-toast">{toast}</div>}
     </div>
   );

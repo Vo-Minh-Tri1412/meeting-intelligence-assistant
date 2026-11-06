@@ -32,3 +32,11 @@ npm --prefix apps/frontend run build
 
 See [current tech stack](../../docs/architecture/TECH_STACK.md) and
 [implementation status](../../docs/architecture/IMPLEMENTATION_STATUS.md).
+
+## Connected upload flow
+
+Workspace upload, uploaded-media history and /media/:id now use the authenticated Node
+backend. Upload byte progress and worker stages are real. The player restores uploaded
+files/results after reload, synchronizes transcript seeking and displays Gemini text/errors.
+AI-only retry reuses saved ASR. Calendar and online meeting previews remain separate.
+VITE_API_BASE_URL can override the default backend origin for local verification.
