@@ -1,0 +1,3677 @@
+{
+  "MIA:docs/TEAM.md": {
+    "sha256": "f126cdfbc96e00c449f5e66e9716118de41ce5ec36a332e772291bee62903054",
+    "lines": 17,
+    "snapshot": "evidence/source/MIA/docs/TEAM.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/contracts/TRANSCRIPT.md": {
+    "sha256": "49bee075d045d5593157d47c018889515652ecbd5ca514da097f31ad0cc9e02e",
+    "lines": 71,
+    "snapshot": "evidence/source/MIA/docs/contracts/TRANSCRIPT.md.txt",
+    "symbols": {}
+  },
+  "MIA:packages/audio/docs/README.md": {
+    "sha256": "7ad6dc9ecbdf985a968786da7b940153d6b477826698dc2a8fc8ac84666f1bfa",
+    "lines": 10,
+    "snapshot": "evidence/source/MIA/packages/audio/docs/README.md.txt",
+    "symbols": {}
+  },
+  "MIA:packages/audio/docs/ASR_HANDOFF.md": {
+    "sha256": "48f2e3ad805fc284da7097ecf5038b9c2fe7b0bc87a8fcea942f5777d4e5cf79",
+    "lines": 61,
+    "snapshot": "evidence/source/MIA/packages/audio/docs/ASR_HANDOFF.md.txt",
+    "symbols": {}
+  },
+  "MIA:packages/audio/src/meeting_audio/application/ring_buffer.py": {
+    "sha256": "62e10d1a0d75079687c2520322eea8cd75c842598d801043f2a748385b340022",
+    "lines": 272,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/ring_buffer.py.txt",
+    "symbols": {
+      "BufferUnderrunError": [
+        9,
+        10
+      ],
+      "RingBuffer": [
+        13,
+        272
+      ],
+      "RingBuffer.__init__": [
+        33,
+        58
+      ],
+      "RingBuffer.capacity": [
+        62,
+        64
+      ],
+      "RingBuffer.sample_rate": [
+        66,
+        68
+      ],
+      "RingBuffer.write_pointer": [
+        70,
+        74
+      ],
+      "RingBuffer.read_pointer": [
+        76,
+        80
+      ],
+      "RingBuffer.available_samples": [
+        82,
+        86
+      ],
+      "RingBuffer.__len__": [
+        88,
+        90
+      ],
+      "RingBuffer.write": [
+        94,
+        149
+      ],
+      "RingBuffer.read": [
+        153,
+        184
+      ],
+      "RingBuffer.peek": [
+        186,
+        213
+      ],
+      "RingBuffer.advance_read": [
+        215,
+        225
+      ],
+      "RingBuffer.drain": [
+        229,
+        263
+      ],
+      "RingBuffer.reset": [
+        267,
+        272
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/sliding_window.py": {
+    "sha256": "d20f2ab44574fa2950ab4a8f5c4c1c09231dc65778974f958fe5c00ae9df83b8",
+    "lines": 156,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/sliding_window.py.txt",
+    "symbols": {
+      "SlidingWindowSlicer": [
+        15,
+        156
+      ],
+      "SlidingWindowSlicer.__init__": [
+        26,
+        47
+      ],
+      "SlidingWindowSlicer.config": [
+        49,
+        51
+      ],
+      "SlidingWindowSlicer.ring_buffer": [
+        53,
+        55
+      ],
+      "SlidingWindowSlicer.current_start_sample": [
+        57,
+        59
+      ],
+      "SlidingWindowSlicer.consume_discontinuity": [
+        61,
+        67
+      ],
+      "SlidingWindowSlicer.peek_next_slice": [
+        69,
+        91
+      ],
+      "SlidingWindowSlicer.commit_slice": [
+        93,
+        100
+      ],
+      "SlidingWindowSlicer.next_slices": [
+        102,
+        116
+      ],
+      "SlidingWindowSlicer.drain_tail": [
+        118,
+        134
+      ],
+      "SlidingWindowSlicer._peek_tail": [
+        136,
+        150
+      ],
+      "SlidingWindowSlicer.reset": [
+        152,
+        156
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/streaming_pipeline.py": {
+    "sha256": "cc61bf5f060e164ce961d24b82659ec93aa10131d975ae7c5ec6bdda209e43ef",
+    "lines": 271,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/streaming_pipeline.py.txt",
+    "symbols": {
+      "StreamingPipeline": [
+        39,
+        271
+      ],
+      "StreamingPipeline.__init__": [
+        42,
+        73
+      ],
+      "StreamingPipeline.meeting_id": [
+        75,
+        77
+      ],
+      "StreamingPipeline.config": [
+        79,
+        81
+      ],
+      "StreamingPipeline.ring_buffer": [
+        83,
+        85
+      ],
+      "StreamingPipeline.slicer": [
+        87,
+        89
+      ],
+      "StreamingPipeline.fsm": [
+        91,
+        93
+      ],
+      "StreamingPipeline.drain_pending_segments": [
+        95,
+        99
+      ],
+      "StreamingPipeline.process_samples": [
+        101,
+        111
+      ],
+      "StreamingPipeline._process_samples_locked": [
+        113,
+        145
+      ],
+      "StreamingPipeline.process_pcm_bytes": [
+        147,
+        156
+      ],
+      "StreamingPipeline.close_meeting": [
+        158,
+        161
+      ],
+      "StreamingPipeline._close_meeting_locked": [
+        163,
+        189
+      ],
+      "StreamingPipeline.run_stream": [
+        191,
+        202
+      ],
+      "StreamingPipeline._process_slice": [
+        204,
+        214
+      ],
+      "StreamingPipeline._acquire_slice": [
+        216,
+        227
+      ],
+      "StreamingPipeline._project_timestamps": [
+        229,
+        257
+      ],
+      "StreamingPipeline.decode_pcm_bytes": [
+        259,
+        271
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/reconciliation_fsm.py": {
+    "sha256": "519c13cc13bb6c91d761fa8b905d97cb1d8c45cfc2b1c13e0b16a38f004fd98e",
+    "lines": 345,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/reconciliation_fsm.py.txt",
+    "symbols": {
+      "_chronological": [
+        22,
+        24
+      ],
+      "SegmentSnapshot": [
+        27,
+        40
+      ],
+      "_ActiveSegment": [
+        43,
+        65
+      ],
+      "_ActiveSegment.start_ms": [
+        54,
+        56
+      ],
+      "_ActiveSegment.end_ms": [
+        58,
+        61
+      ],
+      "_ActiveSegment.text": [
+        63,
+        65
+      ],
+      "ReconciliationFSM": [
+        68,
+        345
+      ],
+      "ReconciliationFSM.__init__": [
+        79,
+        96
+      ],
+      "ReconciliationFSM.process": [
+        102,
+        114
+      ],
+      "ReconciliationFSM.process_all": [
+        116,
+        158
+      ],
+      "ReconciliationFSM.flush_on_meeting_closure": [
+        160,
+        164
+      ],
+      "ReconciliationFSM.merge_tokens": [
+        166,
+        184
+      ],
+      "ReconciliationFSM._is_duplicate": [
+        186,
+        196
+      ],
+      "ReconciliationFSM._start_new_segment": [
+        202,
+        234
+      ],
+      "ReconciliationFSM._handle_silence": [
+        236,
+        240
+      ],
+      "ReconciliationFSM._finalize_active": [
+        242,
+        254
+      ],
+      "ReconciliationFSM._check_speaker_change": [
+        256,
+        277
+      ],
+      "ReconciliationFSM._snapshot": [
+        279,
+        296
+      ],
+      "ReconciliationFSM._accept_reliable_observation": [
+        299,
+        302
+      ],
+      "ReconciliationFSM._allocate_reliable_segment": [
+        304,
+        310
+      ],
+      "ReconciliationFSM._revise_reliable_segment": [
+        312,
+        314
+      ],
+      "ReconciliationFSM._finish_reliable_unit": [
+        316,
+        324
+      ],
+      "ReconciliationFSM._flush_reliable_observations": [
+        326,
+        334
+      ],
+      "ReconciliationFSM._finalize_reliable_content": [
+        336,
+        345
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/transcript_serializer.py": {
+    "sha256": "65b35b640050e971c2caef8702d74f11ea5a65e3592e26db4549f2d42b06ee19",
+    "lines": 29,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/transcript_serializer.py.txt",
+    "symbols": {
+      "to_transcript_segment": [
+        13,
+        29
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/vad_handoff_bridge.py": {
+    "sha256": "828df39e0ac797fce652c4e117bf50764ae508ad7f33fc0882e6ffa4a3ca1ca6",
+    "lines": 238,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/vad_handoff_bridge.py.txt",
+    "symbols": {
+      "ProjectedWordProtocol": [
+        26,
+        39
+      ],
+      "ProjectedWordProtocol.text": [
+        29,
+        30
+      ],
+      "ProjectedWordProtocol.start_s": [
+        32,
+        33
+      ],
+      "ProjectedWordProtocol.end_s": [
+        35,
+        36
+      ],
+      "ProjectedWordProtocol.confidence": [
+        38,
+        39
+      ],
+      "VADIngestPort": [
+        42,
+        55
+      ],
+      "VADIngestPort.feed": [
+        45,
+        47
+      ],
+      "VADIngestPort.resync": [
+        49,
+        51
+      ],
+      "VADIngestPort.flush": [
+        53,
+        55
+      ],
+      "speech_segment_to_audio_slice": [
+        58,
+        78
+      ],
+      "projected_words_to_word_results": [
+        81,
+        118
+      ],
+      "diarize_speech_segment": [
+        121,
+        131
+      ],
+      "diarize_speech_segment_words": [
+        134,
+        163
+      ],
+      "_segment_to_diarization_slice": [
+        166,
+        193
+      ],
+      "RingBufferVADCoordinator": [
+        196,
+        238
+      ],
+      "RingBufferVADCoordinator.__init__": [
+        199,
+        202
+      ],
+      "RingBufferVADCoordinator.pump_available": [
+        204,
+        232
+      ],
+      "RingBufferVADCoordinator.flush": [
+        234,
+        238
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/speaker_registry.py": {
+    "sha256": "fd050d43f37d73912d51fe050022276bff69ea9a15ff4e44f0d7cd644d383f3e",
+    "lines": 216,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/speaker_registry.py.txt",
+    "symbols": {
+      "SpeakerClusterSnapshot": [
+        29,
+        36
+      ],
+      "OnlineSpeakerRegistry": [
+        39,
+        216
+      ],
+      "OnlineSpeakerRegistry.__init__": [
+        42,
+        79
+      ],
+      "OnlineSpeakerRegistry.from_config": [
+        81,
+        97
+      ],
+      "OnlineSpeakerRegistry.num_speakers": [
+        99,
+        102
+      ],
+      "OnlineSpeakerRegistry.speaker_ids": [
+        104,
+        107
+      ],
+      "OnlineSpeakerRegistry.get_clusters": [
+        109,
+        123
+      ],
+      "OnlineSpeakerRegistry.reset": [
+        125,
+        130
+      ],
+      "OnlineSpeakerRegistry.score_all": [
+        132,
+        141
+      ],
+      "OnlineSpeakerRegistry.assign": [
+        143,
+        195
+      ],
+      "OnlineSpeakerRegistry._register_new_speaker": [
+        197,
+        204
+      ],
+      "OnlineSpeakerRegistry._update_speaker_centroid": [
+        206,
+        216
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/word_speaker_aligner.py": {
+    "sha256": "cc83949da425f3eef33ec3f1643800a17fccf9181fef929027be0a9175459b30",
+    "lines": 154,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/word_speaker_aligner.py.txt",
+    "symbols": {
+      "AttributedWord": [
+        23,
+        41
+      ],
+      "AttributedWord.to_word_result": [
+        34,
+        41
+      ],
+      "assign_speakers_to_words": [
+        44,
+        75
+      ],
+      "group_words_by_speaker": [
+        78,
+        94
+      ],
+      "_resolve_word_speaker": [
+        97,
+        154
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/benchmark.py": {
+    "sha256": "ebfcd9c7e0140123dd8ba1593c57d3c3e878e0577f7e45a0e39febd94cf7a829",
+    "lines": 255,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/benchmark.py.txt",
+    "symbols": {
+      "compute_wer": [
+        16,
+        41
+      ],
+      "compute_optimal_speaker_mapping": [
+        44,
+        82
+      ],
+      "compute_der": [
+        85,
+        155
+      ],
+      "compute_rtf": [
+        158,
+        166
+      ],
+      "CandidateBenchmarkMetrics": [
+        169,
+        206
+      ],
+      "CandidateBenchmarkMetrics.__post_init__": [
+        180,
+        192
+      ],
+      "CandidateBenchmarkMetrics.is_feasible": [
+        194,
+        201
+      ],
+      "CandidateBenchmarkMetrics.meets_quality_targets": [
+        203,
+        206
+      ],
+      "compute_pareto_objective": [
+        209,
+        224
+      ],
+      "select_pareto_optimal_model": [
+        227,
+        255
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/_asr_normalization.py": {
+    "sha256": "bb29e35a37baccb3ea38b5862522fd9b4ed1cc333eb9b001647290e53a6a09fa",
+    "lines": 269,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/_asr_normalization.py.txt",
+    "symbols": {
+      "Coordinates": [
+        16,
+        18
+      ],
+      "Provenance": [
+        21,
+        25
+      ],
+      "Coverage": [
+        28,
+        33
+      ],
+      "Timing": [
+        36,
+        40
+      ],
+      "CropBounds": [
+        43,
+        49
+      ],
+      "Issue": [
+        52,
+        56
+      ],
+      "NormalizedWord": [
+        59,
+        69
+      ],
+      "NormalizedResult": [
+        72,
+        92
+      ],
+      "NormalizedResult.valid": [
+        85,
+        87
+      ],
+      "NormalizedResult.empty": [
+        89,
+        92
+      ],
+      "_number": [
+        95,
+        99
+      ],
+      "_crop_issues": [
+        102,
+        118
+      ],
+      "normalize_asr_result": [
+        121,
+        269
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/_observation_reliability.py": {
+    "sha256": "4119f470b24da4f7248ba38e13b86093777b16f1b5baf7faefcb197f12dacf2a",
+    "lines": 551,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/_observation_reliability.py.txt",
+    "symbols": {
+      "ObservationError": [
+        27,
+        28
+      ],
+      "Identity": [
+        31,
+        57
+      ],
+      "Identity.__post_init__": [
+        40,
+        45
+      ],
+      "Identity.base": [
+        47,
+        49
+      ],
+      "Identity.order": [
+        51,
+        53
+      ],
+      "Identity.unit": [
+        55,
+        57
+      ],
+      "Observation": [
+        60,
+        92
+      ],
+      "Observation.__post_init__": [
+        71,
+        92
+      ],
+      "_Content": [
+        95,
+        104
+      ],
+      "_State": [
+        107,
+        115
+      ],
+      "remember_closed_support": [
+        118,
+        123
+      ],
+      "cross_content_speaker": [
+        126,
+        143
+      ],
+      "_AlignmentWord": [
+        146,
+        153
+      ],
+      "_runs": [
+        156,
+        193
+      ],
+      "_stable_speakers": [
+        196,
+        211
+      ],
+      "_bounds_for_runs": [
+        214,
+        223
+      ],
+      "apply_observation": [
+        226,
+        332
+      ],
+      "ResultTranscriptRouter": [
+        335,
+        450
+      ],
+      "ResultTranscriptRouter.__init__": [
+        343,
+        352
+      ],
+      "ResultTranscriptRouter.accept": [
+        354,
+        370
+      ],
+      "ResultTranscriptRouter.accept_projected": [
+        372,
+        382
+      ],
+      "ResultTranscriptRouter.accept_coordinator_event": [
+        384,
+        391
+      ],
+      "ResultTranscriptRouter.flush": [
+        393,
+        402
+      ],
+      "ResultTranscriptRouter.deliver": [
+        404,
+        408
+      ],
+      "ResultTranscriptRouter.pending_output": [
+        410,
+        413
+      ],
+      "ResultTranscriptRouter._acknowledge": [
+        415,
+        420
+      ],
+      "ResultTranscriptRouter._finalize_content": [
+        422,
+        432
+      ],
+      "ResultTranscriptRouter._retire_closed": [
+        434,
+        450
+      ],
+      "CompletedSegmentBridge": [
+        453,
+        551
+      ],
+      "CompletedSegmentBridge.__init__": [
+        461,
+        467
+      ],
+      "CompletedSegmentBridge.accept_completed": [
+        469,
+        540
+      ],
+      "CompletedSegmentBridge.flush": [
+        542,
+        546
+      ],
+      "CompletedSegmentBridge.reset": [
+        548,
+        551
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/_coordinator_binding.py": {
+    "sha256": "4fc0eeae22ead8ffbbbd70af89e5b7fc3e3e17c41e6043431f82d63cce540622",
+    "lines": 410,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/_coordinator_binding.py.txt",
+    "symbols": {
+      "RuntimeGateError": [
+        19,
+        20
+      ],
+      "_Pending": [
+        23,
+        28
+      ],
+      "_value": [
+        31,
+        32
+      ],
+      "CoordinatorBinding": [
+        35,
+        410
+      ],
+      "CoordinatorBinding.__init__": [
+        38,
+        80
+      ],
+      "CoordinatorBinding._on_event": [
+        82,
+        89
+      ],
+      "CoordinatorBinding._collect": [
+        91,
+        128
+      ],
+      "CoordinatorBinding._predecessor_pending": [
+        130,
+        145
+      ],
+      "CoordinatorBinding._deliver": [
+        147,
+        152
+      ],
+      "CoordinatorBinding._drain": [
+        154,
+        178
+      ],
+      "CoordinatorBinding._finish_task": [
+        180,
+        200
+      ],
+      "CoordinatorBinding._run": [
+        202,
+        206
+      ],
+      "CoordinatorBinding.feed": [
+        208,
+        245
+      ],
+      "CoordinatorBinding.resume": [
+        247,
+        252
+      ],
+      "CoordinatorBinding._flush": [
+        254,
+        270
+      ],
+      "CoordinatorBinding.flush": [
+        272,
+        277
+      ],
+      "CoordinatorBinding.resync": [
+        279,
+        322
+      ],
+      "CoordinatorBinding.reset": [
+        324,
+        344
+      ],
+      "CoordinatorBinding.close": [
+        346,
+        364
+      ],
+      "CoordinatorBinding.pending_audio_bytes": [
+        366,
+        368
+      ],
+      "CoordinatorBinding._unfinished_offline": [
+        370,
+        373
+      ],
+      "CoordinatorBinding.recover_diarizer": [
+        375,
+        401
+      ],
+      "CoordinatorBinding.recovery_snapshot": [
+        403,
+        410
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/application/_producer_retention.py": {
+    "sha256": "828958ca7a089c82728e9585af1f5cf5dc5cf2a756ee212d4cb68ef66e3a3ad4",
+    "lines": 77,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/application/_producer_retention.py.txt",
+    "symbols": {
+      "value": [
+        8,
+        9
+      ],
+      "revision_closed": [
+        12,
+        24
+      ],
+      "prune_owned_producer": [
+        27,
+        77
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/domain/pipeline_config.py": {
+    "sha256": "7ff11f9b6683f8b84a4a486a80fcdde3d42d147fd89299ec527d3219ac2753c8",
+    "lines": 64,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/domain/pipeline_config.py.txt",
+    "symbols": {
+      "PipelineConfig": [
+        6,
+        64
+      ],
+      "PipelineConfig.__post_init__": [
+        20,
+        44
+      ],
+      "PipelineConfig.overlap_s": [
+        46,
+        48
+      ],
+      "PipelineConfig.window_samples": [
+        50,
+        52
+      ],
+      "PipelineConfig.stride_samples": [
+        54,
+        56
+      ],
+      "PipelineConfig.overlap_samples": [
+        58,
+        60
+      ],
+      "PipelineConfig.ring_buffer_samples": [
+        62,
+        64
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/domain/word_result.py": {
+    "sha256": "b0e9c040c2f2945979d285c49951076250fce870b86e85c87113f190c8a438dd",
+    "lines": 19,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/domain/word_result.py.txt",
+    "symbols": {
+      "WordResult": [
+        6,
+        19
+      ],
+      "WordResult.__post_init__": [
+        13,
+        19
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/ports/speech_recognizer.py": {
+    "sha256": "0de8116434386ea5c69f1e686992e5fd76f595b8a0ec78bc3d081132356c95eb",
+    "lines": 29,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/ports/speech_recognizer.py.txt",
+    "symbols": {
+      "SpeechRecognizerPort": [
+        13,
+        29
+      ],
+      "SpeechRecognizerPort.transcribe": [
+        16,
+        29
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/adapters/audio_input/pcm_stream_source.py": {
+    "sha256": "ee797b1155f75a1beaac758cba34ca96bcb2937b4c3710c2c7b9b8d25a5a78fa",
+    "lines": 146,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/adapters/audio_input/pcm_stream_source.py.txt",
+    "symbols": {
+      "_normalize_to_float32": [
+        17,
+        28
+      ],
+      "PcmStreamAudioSource": [
+        31,
+        89
+      ],
+      "PcmStreamAudioSource.__init__": [
+        34,
+        56
+      ],
+      "PcmStreamAudioSource.read_chunk": [
+        58,
+        65
+      ],
+      "PcmStreamAudioSource.stream_chunks": [
+        67,
+        85
+      ],
+      "PcmStreamAudioSource.close": [
+        87,
+        89
+      ],
+      "WavFileAudioSource": [
+        92,
+        146
+      ],
+      "WavFileAudioSource.__init__": [
+        95,
+        125
+      ],
+      "WavFileAudioSource.read_chunk": [
+        127,
+        134
+      ],
+      "WavFileAudioSource.stream_chunks": [
+        136,
+        142
+      ],
+      "WavFileAudioSource.close": [
+        144,
+        146
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/adapters/diarization/embedding_extractors.py": {
+    "sha256": "3b82568a18a44cb323ec084085fc082bc81b2fc052045d4338ef6d64e86bc296",
+    "lines": 215,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/adapters/diarization/embedding_extractors.py.txt",
+    "symbols": {
+      "extract_active_speech_samples": [
+        27,
+        83
+      ],
+      "AcousticSpectralEmbeddingExtractor": [
+        86,
+        172
+      ],
+      "AcousticSpectralEmbeddingExtractor.__init__": [
+        89,
+        105
+      ],
+      "AcousticSpectralEmbeddingExtractor.extract": [
+        107,
+        122
+      ],
+      "AcousticSpectralEmbeddingExtractor._compute_spectral_feature_vector": [
+        124,
+        172
+      ],
+      "PretrainedSpeakerEmbeddingExtractor": [
+        175,
+        215
+      ],
+      "PretrainedSpeakerEmbeddingExtractor.__init__": [
+        178,
+        195
+      ],
+      "PretrainedSpeakerEmbeddingExtractor.extract": [
+        197,
+        215
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/adapters/diarization/pyannote_adapter.py": {
+    "sha256": "2631a3329b9781769fb255ccc5921d86a2d3bd0ea99bd64e0ec66cbe614e7558",
+    "lines": 224,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/adapters/diarization/pyannote_adapter.py.txt",
+    "symbols": {
+      "segment_slice_into_turns": [
+        23,
+        89
+      ],
+      "_merge_adjacent_turns": [
+        92,
+        128
+      ],
+      "PyannoteDiarizer": [
+        131,
+        224
+      ],
+      "PyannoteDiarizer.__init__": [
+        134,
+        162
+      ],
+      "PyannoteDiarizer.registry": [
+        164,
+        167
+      ],
+      "PyannoteDiarizer.extractor": [
+        169,
+        172
+      ],
+      "PyannoteDiarizer.reset_session": [
+        174,
+        176
+      ],
+      "PyannoteDiarizer.diarize": [
+        178,
+        198
+      ],
+      "PyannoteDiarizer.diarize_turns": [
+        200,
+        224
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/adapters/asr/faster_whisper.py": {
+    "sha256": "b1e7e9f656715b3335b97bb9d892e5237765408efaab5de71721fa1333f213ce",
+    "lines": 115,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/adapters/asr/faster_whisper.py.txt",
+    "symbols": {
+      "_parse_backend_words": [
+        17,
+        50
+      ],
+      "FasterWhisperRecognizer": [
+        53,
+        115
+      ],
+      "FasterWhisperRecognizer.__init__": [
+        56,
+        72
+      ],
+      "FasterWhisperRecognizer._ensure_model": [
+        74,
+        87
+      ],
+      "FasterWhisperRecognizer.transcribe": [
+        89,
+        115
+      ]
+    }
+  },
+  "MIA:packages/audio/src/meeting_audio/adapters/asr/whisper_cpp.py": {
+    "sha256": "ecb922d19db53b366aac54ebbed845c0bc79bf9088e1903c2cc3b92b2207807d",
+    "lines": 84,
+    "snapshot": "evidence/source/MIA/packages/audio/src/meeting_audio/adapters/asr/whisper_cpp.py.txt",
+    "symbols": {
+      "WhisperCppRecognizer": [
+        18,
+        84
+      ],
+      "WhisperCppRecognizer.__init__": [
+        21,
+        35
+      ],
+      "WhisperCppRecognizer._ensure_model": [
+        37,
+        46
+      ],
+      "WhisperCppRecognizer.transcribe": [
+        48,
+        84
+      ]
+    }
+  },
+  "MIA:packages/contracts/src/meeting_contracts/models/transcript.py": {
+    "sha256": "cb23310d6c575e7f81d5962462fa74e8c9f9a67fb57bfd4265f75ecf81faba2c",
+    "lines": 33,
+    "snapshot": "evidence/source/MIA/packages/contracts/src/meeting_contracts/models/transcript.py.txt",
+    "symbols": {
+      "TranscriptSegment": [
+        8,
+        33
+      ],
+      "TranscriptSegment.reject_blank_strings": [
+        22,
+        27
+      ],
+      "TranscriptSegment.validate_interval": [
+        29,
+        33
+      ]
+    }
+  },
+  "MIA:apps/api/src/meeting_api/main.py": {
+    "sha256": "041a33c7428322062ae38e15f499f67b332eee7a7fbecd32f08734253045ce4b",
+    "lines": 93,
+    "snapshot": "evidence/source/MIA/apps/api/src/meeting_api/main.py.txt",
+    "symbols": {
+      "RoomManager": [
+        14,
+        38
+      ],
+      "RoomManager.__init__": [
+        15,
+        16
+      ],
+      "RoomManager.connect": [
+        18,
+        23
+      ],
+      "RoomManager.disconnect": [
+        25,
+        30
+      ],
+      "RoomManager.broadcast": [
+        32,
+        35
+      ],
+      "RoomManager._send_to": [
+        37,
+        38
+      ],
+      "create_app": [
+        41,
+        90
+      ],
+      "create_app.lifespan": [
+        44,
+        54
+      ],
+      "create_app.health": [
+        66,
+        73
+      ],
+      "create_app.signaling": [
+        75,
+        88
+      ]
+    }
+  },
+  "MIA:apps/api/src/meeting_api/settings.py": {
+    "sha256": "ba621dd46bd87146e00c899559c5bf275a116c73217eee03845faf3d8ea0be8b",
+    "lines": 54,
+    "snapshot": "evidence/source/MIA/apps/api/src/meeting_api/settings.py.txt",
+    "symbols": {
+      "Settings": [
+        12,
+        54
+      ],
+      "Settings.normalize_model_id": [
+        29,
+        34
+      ],
+      "Settings.require_distinct_models": [
+        36,
+        45
+      ],
+      "Settings.profiles_configured": [
+        47,
+        54
+      ]
+    }
+  },
+  "MIA:apps/api/src/meeting_api/_audio_integration.py": {
+    "sha256": "291a64d51a2b7eaefc5de2a2c7a2bc953a01b64528b3b8e35ec783be3a77ac4b",
+    "lines": 69,
+    "snapshot": "evidence/source/MIA/apps/api/src/meeting_api/_audio_integration.py.txt",
+    "symbols": {
+      "attach_completed_audio": [
+        11,
+        52
+      ],
+      "attach_completed_audio.deliver": [
+        29,
+        44
+      ],
+      "release_completed_audio": [
+        55,
+        69
+      ]
+    }
+  },
+  "MIA:packages/audio/tests/unit/test_diarization_benchmark_e2e.py": {
+    "sha256": "75564bfbc388d3978f432f35329c1ffed0c8dd405da6df240515086927315a81",
+    "lines": 185,
+    "snapshot": "evidence/source/MIA/packages/audio/tests/unit/test_diarization_benchmark_e2e.py.txt",
+    "symbols": {
+      "_synth_speaker_waveform": [
+        31,
+        45
+      ],
+      "_TimelineWordRecognizer": [
+        48,
+        71
+      ],
+      "_TimelineWordRecognizer.transcribe": [
+        51,
+        71
+      ],
+      "test_multi_speaker_diarization_meets_der_and_rtf_targets": [
+        74,
+        125
+      ],
+      "test_streaming_pipeline_with_online_diarizer_and_anti_flicker_fsm": [
+        128,
+        161
+      ],
+      "test_simultaneous_overlapping_speakers_rejected_as_uncertain": [
+        164,
+        185
+      ]
+    }
+  },
+  "MIA:packages/audio/tests/unit/test_ring_buffer.py": {
+    "sha256": "16bf8d90b1dd16606e16c20e77a6588d43198f006a743253e3dd952a8ed935bd",
+    "lines": 247,
+    "snapshot": "evidence/source/MIA/packages/audio/tests/unit/test_ring_buffer.py.txt",
+    "symbols": {
+      "TestRingBufferCreation": [
+        9,
+        34
+      ],
+      "TestRingBufferCreation.test_create_with_valid_capacity": [
+        12,
+        17
+      ],
+      "TestRingBufferCreation.test_create_with_duration_s": [
+        19,
+        22
+      ],
+      "TestRingBufferCreation.test_reject_zero_or_negative_capacity": [
+        24,
+        28
+      ],
+      "TestRingBufferCreation.test_reject_invalid_sample_rate": [
+        30,
+        34
+      ],
+      "TestRingBufferLinearWriteRead": [
+        37,
+        82
+      ],
+      "TestRingBufferLinearWriteRead.test_write_and_read_sequential": [
+        40,
+        52
+      ],
+      "TestRingBufferLinearWriteRead.test_read_without_advance": [
+        54,
+        69
+      ],
+      "TestRingBufferLinearWriteRead.test_peek_and_advance_read": [
+        71,
+        82
+      ],
+      "TestRingBufferUnderrun": [
+        85,
+        112
+      ],
+      "TestRingBufferUnderrun.test_read_more_than_available_raises_underrun": [
+        88,
+        93
+      ],
+      "TestRingBufferUnderrun.test_read_from_empty_buffer_raises_underrun": [
+        95,
+        98
+      ],
+      "TestRingBufferUnderrun.test_peek_beyond_available_raises_underrun": [
+        100,
+        105
+      ],
+      "TestRingBufferUnderrun.test_advance_read_beyond_available_raises_underrun": [
+        107,
+        112
+      ],
+      "TestRingBufferWraparoundAndOverrun": [
+        115,
+        198
+      ],
+      "TestRingBufferWraparoundAndOverrun.test_wraparound_maintains_chronological_order": [
+        118,
+        133
+      ],
+      "TestRingBufferWraparoundAndOverrun.test_overrun_triggers_backpressure_callback": [
+        135,
+        152
+      ],
+      "TestRingBufferWraparoundAndOverrun.test_overrun_triggers_backpressure_callback.callback": [
+        138,
+        139
+      ],
+      "TestRingBufferWraparoundAndOverrun.test_massive_chunk_exceeds_entire_capacity": [
+        154,
+        160
+      ],
+      "TestRingBufferWraparoundAndOverrun.test_unaligned_large_write_preserves_chronological_order": [
+        162,
+        186
+      ],
+      "TestRingBufferWraparoundAndOverrun.test_small_write_after_unaligned_large_write_stays_ordered": [
+        188,
+        198
+      ],
+      "TestRingBufferZeroPaddedDrain": [
+        201,
+        235
+      ],
+      "TestRingBufferZeroPaddedDrain.test_drain_all_available_without_padding": [
+        204,
+        212
+      ],
+      "TestRingBufferZeroPaddedDrain.test_drain_zero_padded_to_window": [
+        214,
+        224
+      ],
+      "TestRingBufferZeroPaddedDrain.test_drain_empty_buffer_with_zero_pad": [
+        226,
+        230
+      ],
+      "TestRingBufferZeroPaddedDrain.test_drain_empty_buffer_without_pad": [
+        232,
+        235
+      ],
+      "TestRingBufferReset": [
+        238,
+        247
+      ],
+      "TestRingBufferReset.test_reset_clears_state": [
+        241,
+        247
+      ]
+    }
+  },
+  "MIA:packages/audio/tests/unit/test_sliding_window.py": {
+    "sha256": "ff02b35cb1fa009acd3287b3c54beb22d369abdc765885c7d6067d805c4cfc08",
+    "lines": 227,
+    "snapshot": "evidence/source/MIA/packages/audio/tests/unit/test_sliding_window.py.txt",
+    "symbols": {
+      "default_config": [
+        12,
+        19
+      ],
+      "TestSlidingWindowSlicer": [
+        22,
+        95
+      ],
+      "TestSlidingWindowSlicer.test_overlap_and_window_duration": [
+        25,
+        59
+      ],
+      "TestSlidingWindowSlicer.test_multi_stride_burst_ingestion": [
+        61,
+        87
+      ],
+      "TestSlidingWindowSlicer.test_no_slices_when_insufficient_samples": [
+        89,
+        95
+      ],
+      "TestSlidingWindowDrainTail": [
+        98,
+        171
+      ],
+      "TestSlidingWindowDrainTail.test_drain_tail_with_zero_padding": [
+        101,
+        128
+      ],
+      "TestSlidingWindowDrainTail.test_drain_tail_when_empty_returns_none": [
+        130,
+        133
+      ],
+      "TestSlidingWindowDrainTail.test_reset_slicer": [
+        135,
+        145
+      ],
+      "TestSlidingWindowDrainTail.test_drain_tail_skips_pure_overlap_when_no_new_samples_arrived": [
+        147,
+        159
+      ],
+      "TestSlidingWindowDrainTail.test_drain_tail_without_padding_uses_real_duration": [
+        161,
+        171
+      ],
+      "TestSlidingWindowOverflowTimeline": [
+        174,
+        227
+      ],
+      "TestSlidingWindowOverflowTimeline._small_setup": [
+        177,
+        183
+      ],
+      "TestSlidingWindowOverflowTimeline.test_peek_reports_discontinuity_and_true_start_after_overflow": [
+        185,
+        200
+      ],
+      "TestSlidingWindowOverflowTimeline.test_peek_twice_without_commit_returns_same_window": [
+        202,
+        209
+      ],
+      "TestSlidingWindowOverflowTimeline.test_next_slices_timestamps_follow_read_pointer_after_overflow": [
+        211,
+        220
+      ],
+      "TestSlidingWindowOverflowTimeline.test_consume_discontinuity_reports_once": [
+        222,
+        227
+      ]
+    }
+  },
+  "MIA:tests/integration/test_phase3_application_audio.py": {
+    "sha256": "1d9c757c92a1892c9159ce43a9e29d8606599e71f2bc9262aa8f6e62adfa8b50",
+    "lines": 563,
+    "snapshot": "evidence/source/MIA/tests/integration/test_phase3_application_audio.py.txt",
+    "symbols": {
+      "external": [
+        24,
+        34
+      ],
+      "waveform": [
+        37,
+        44
+      ],
+      "Client": [
+        47,
+        55
+      ],
+      "Client.__init__": [
+        48,
+        50
+      ],
+      "Client.send_json": [
+        52,
+        55
+      ],
+      "Turns": [
+        58,
+        72
+      ],
+      "Turns.__init__": [
+        59,
+        61
+      ],
+      "Turns.reset_session": [
+        63,
+        64
+      ],
+      "Turns.diarize_turns": [
+        66,
+        72
+      ],
+      "attach": [
+        75,
+        89
+      ],
+      "completed_event": [
+        92,
+        93
+      ],
+      "test_m1_startup_default_has_no_audio_attachment_or_session": [
+        96,
+        99
+      ],
+      "test_m2_real_producer_listener_application_broadcast_and_schema": [
+        102,
+        127
+      ],
+      "test_m1_duplicate_and_revised_real_events_keep_identity": [
+        130,
+        148
+      ],
+      "test_m1_conflict_and_stale_event_are_retained_explicitly": [
+        151,
+        164
+      ],
+      "test_m3_serialization_failure_retains_crop_and_reuses_diarizer": [
+        167,
+        180
+      ],
+      "test_m3_broadcast_failure_keeps_exact_payload_until_ack": [
+        183,
+        194
+      ],
+      "test_m3_listener_exception_recovers_from_real_producer_log": [
+        197,
+        203
+      ],
+      "test_m3_no_recipient_retains_output_for_later_reconnect": [
+        206,
+        216
+      ],
+      "test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset": [
+        219,
+        236
+      ],
+      "test_m3_cancelled_producer_retains_original_audio_and_resumes_once": [
+        239,
+        261
+      ],
+      "test_m3_cancelled_producer_retains_original_audio_and_resumes_once.delayed": [
+        245,
+        249
+      ],
+      "test_m3_cancelled_delivery_retains_stable_payload": [
+        264,
+        285
+      ],
+      "test_m3_cancelled_delivery_retains_stable_payload.waiting": [
+        270,
+        273
+      ],
+      "test_m3_crop_capacity_fails_explicitly_without_losing_producer_audio": [
+        288,
+        297
+      ],
+      "test_m4_multiple_turns_remain_unknown_without_model_alignment_evidence": [
+        300,
+        307
+      ],
+      "test_m2_real_websocket_receives_opt_in_transcript_envelope": [
+        310,
+        321
+      ],
+      "test_m3_partial_broadcast_retry_does_not_resend_to_successful_recipient": [
+        324,
+        336
+      ],
+      "test_m3_tail_serializer_failure_retries_without_audio_refeed": [
+        339,
+        351
+      ],
+      "test_m3_resync_delivery_retry_does_not_run_producer_transition_twice": [
+        354,
+        367
+      ],
+      "test_m3_empty_completed_is_not_an_error_or_fake_transcript": [
+        370,
+        377
+      ],
+      "test_m3_inference_error_is_visible_and_source_crop_retained": [
+        380,
+        389
+      ],
+      "test_m3_inference_error_is_visible_and_source_crop_retained.fail": [
+        383,
+        384
+      ],
+      "test_m3_actual_async_completion_waits_for_source_order": [
+        392,
+        412
+      ],
+      "test_m3_actual_async_completion_waits_for_source_order.held_first": [
+        398,
+        402
+      ],
+      "test_m3_application_history_capacity_is_explicit_and_retains_audio": [
+        415,
+        423
+      ],
+      "test_m3_overlapping_different_content_is_explicitly_retained": [
+        426,
+        442
+      ],
+      "test_m3_lifespan_flushes_before_closing_real_producer": [
+        445,
+        451
+      ],
+      "test_m3_producer_exception_keeps_original_input_and_forbids_replay": [
+        454,
+        465
+      ],
+      "test_m3_producer_exception_keeps_original_input_and_forbids_replay.mutate_then_fail": [
+        457,
+        458
+      ],
+      "test_m3_cancelled_diarizer_keeps_crop_and_requires_explicit_session_recovery": [
+        468,
+        484
+      ],
+      "test_m3_cancelled_diarizer_keeps_crop_and_requires_explicit_session_recovery.cancelled_turns": [
+        472,
+        474
+      ],
+      "test_m5_recorded_waveform_through_connected_application": [
+        487,
+        505
+      ],
+      "test_m1_rejects_second_binding_and_uncheckpointed_log_adoption": [
+        508,
+        520
+      ],
+      "test_m3_cancelled_reset_retries_same_transition_once": [
+        523,
+        543
+      ],
+      "test_m3_cancelled_reset_retries_same_transition_once.delayed_reset": [
+        529,
+        533
+      ],
+      "test_m3_async_producer_resync_flushes_without_callback_lock_inversion": [
+        546,
+        552
+      ],
+      "test_m3_bad_source_index_rejected_before_producer_mutation": [
+        555,
+        563
+      ]
+    }
+  },
+  "MIA:scripts/e1_benchmark/run.py": {
+    "sha256": "eb52db0d7364389753f8f4f8fc42a8373708df9b1ab68355f5814538104d4477",
+    "lines": 192,
+    "snapshot": "evidence/source/MIA/scripts/e1_benchmark/run.py.txt",
+    "symbols": {
+      "sha": [
+        19,
+        21
+      ],
+      "load_backend": [
+        24,
+        40
+      ],
+      "recognize": [
+        43,
+        59
+      ],
+      "model_assets": [
+        62,
+        72
+      ],
+      "Memory": [
+        75,
+        92
+      ],
+      "Memory.__init__": [
+        76,
+        82
+      ],
+      "Memory.poll": [
+        84,
+        86
+      ],
+      "Memory.values": [
+        88,
+        92
+      ],
+      "run": [
+        95,
+        182
+      ]
+    }
+  },
+  "MIA:scripts/e1_benchmark/metrics.py": {
+    "sha256": "3b9d6d662e1e1a5e9cf4c28f302352f8f661cde58949a1749622ecec1d368ff8",
+    "lines": 61,
+    "snapshot": "evidence/source/MIA/scripts/e1_benchmark/metrics.py.txt",
+    "symbols": {
+      "normalize": [
+        6,
+        12
+      ],
+      "edits": [
+        15,
+        47
+      ],
+      "score": [
+        50,
+        53
+      ],
+      "aggregate": [
+        56,
+        61
+      ]
+    }
+  },
+  "MIA:scripts/audio_mvp_validation/run.py": {
+    "sha256": "c52d8f8e666b14e490fbe2861729a8f8e42e050a0aa23622bd582ea1908c1a4b",
+    "lines": 257,
+    "snapshot": "evidence/source/MIA/scripts/audio_mvp_validation/run.py.txt",
+    "symbols": {
+      "pcm_sha": [
+        20,
+        21
+      ],
+      "validate_public": [
+        24,
+        42
+      ],
+      "imports": [
+        45,
+        52
+      ],
+      "make_tracers": [
+        55,
+        115
+      ],
+      "make_tracers.Streaming": [
+        61,
+        85
+      ],
+      "make_tracers.Streaming.create_session": [
+        62,
+        85
+      ],
+      "make_tracers.Streaming.create_session.traced_accept": [
+        66,
+        73
+      ],
+      "make_tracers.Streaming.create_session.traced_finalize": [
+        75,
+        82
+      ],
+      "make_tracers.Offline": [
+        87,
+        98
+      ],
+      "make_tracers.Offline.transcribe": [
+        88,
+        98
+      ],
+      "make_tracers.VAD": [
+        100,
+        110
+      ],
+      "make_tracers.VAD.feed": [
+        101,
+        105
+      ],
+      "make_tracers.VAD.flush": [
+        107,
+        110
+      ],
+      "execute": [
+        118,
+        204
+      ],
+      "execute.Diarizer": [
+        135,
+        141
+      ],
+      "execute.Diarizer.diarize_turns": [
+        136,
+        141
+      ],
+      "execute.Client": [
+        146,
+        152
+      ],
+      "execute.Client.__init__": [
+        147,
+        148
+      ],
+      "execute.Client.send_json": [
+        150,
+        152
+      ],
+      "run": [
+        207,
+        248
+      ]
+    }
+  },
+  "MIA:apps/dataset_review/store.py": {
+    "sha256": "305327b887d5d884802054bad3e7a9ef275a27d395c6a0f8495f1cc248e0fb7f",
+    "lines": 114,
+    "snapshot": "evidence/source/MIA/apps/dataset_review/store.py.txt",
+    "symbols": {
+      "Conflict": [
+        16,
+        17
+      ],
+      "Store": [
+        20,
+        91
+      ],
+      "Store.__init__": [
+        21,
+        28
+      ],
+      "Store.connect": [
+        30,
+        41
+      ],
+      "Store.get": [
+        43,
+        46
+      ],
+      "Store.all": [
+        48,
+        50
+      ],
+      "Store.position": [
+        52,
+        57
+      ],
+      "Store.save": [
+        59,
+        91
+      ],
+      "export_reviews": [
+        94,
+        114
+      ]
+    }
+  },
+  "MIA:apps/dataset_review/catalog.py": {
+    "sha256": "9c01fb603d58cf0504c139ff6fe7a972ace4abbb1ffd0dc60997e9300a291667",
+    "lines": 255,
+    "snapshot": "evidence/source/MIA/apps/dataset_review/catalog.py.txt",
+    "symbols": {
+      "digest": [
+        13,
+        14
+      ],
+      "fingerprint": [
+        17,
+        18
+      ],
+      "jsonl": [
+        21,
+        25
+      ],
+      "DataError": [
+        28,
+        29
+      ],
+      "reject_links": [
+        32,
+        37
+      ],
+      "opened_path": [
+        40,
+        57
+      ],
+      "Catalog": [
+        60,
+        239
+      ],
+      "Catalog.__init__": [
+        61,
+        92
+      ],
+      "Catalog.scoped_read": [
+        94,
+        124
+      ],
+      "Catalog.identity": [
+        126,
+        130
+      ],
+      "Catalog.select": [
+        132,
+        179
+      ],
+      "Catalog.select.rank": [
+        133,
+        134
+      ],
+      "Catalog.select.priority": [
+        156,
+        163
+      ],
+      "Catalog.select.token": [
+        169,
+        170
+      ],
+      "Catalog.reference": [
+        181,
+        210
+      ],
+      "Catalog.item": [
+        212,
+        239
+      ],
+      "validate_output": [
+        242,
+        255
+      ]
+    }
+  },
+  "MIA:scripts/audit_datasets_d1.py": {
+    "sha256": "76222997bc0b24074be17f192c53f6a0127f78d5ff885c9d894dd908501f5ee6",
+    "lines": 716,
+    "snapshot": "evidence/source/MIA/scripts/audit_datasets_d1.py.txt",
+    "symbols": {
+      "dumps": [
+        37,
+        38
+      ],
+      "sha_file": [
+        41,
+        46
+      ],
+      "text_info": [
+        49,
+        63
+      ],
+      "read_text": [
+        66,
+        75
+      ],
+      "interval_issues": [
+        78,
+        87
+      ],
+      "utterance_intervals": [
+        90,
+        97
+      ],
+      "dataset_of": [
+        100,
+        107
+      ],
+      "discover": [
+        110,
+        143
+      ],
+      "hash_item": [
+        146,
+        158
+      ],
+      "bounded_map": [
+        161,
+        173
+      ],
+      "decode_audio": [
+        176,
+        256
+      ],
+      "resolve_reference": [
+        259,
+        272
+      ],
+      "audit": [
+        275,
+        474
+      ],
+      "audit.decode_job": [
+        320,
+        335
+      ],
+      "audit.add_annotation": [
+        353,
+        358
+      ],
+      "parse_table": [
+        477,
+        502
+      ],
+      "parse_table.seconds": [
+        496,
+        498
+      ],
+      "finish_audit": [
+        505,
+        705
+      ],
+      "finish_audit.rank": [
+        655,
+        656
+      ]
+    }
+  },
+  "MIA:packages/audio/docs/CP1_IMPLEMENTATION_REPORT.md": {
+    "sha256": "0b4a0e47acae322ec5bdf485a33be69dc674cbf54b2252b3ca656fb13f705af9",
+    "lines": 338,
+    "snapshot": "evidence/source/MIA/packages/audio/docs/CP1_IMPLEMENTATION_REPORT.md.txt",
+    "symbols": {}
+  },
+  "MIA:packages/audio/docs/INTEGRATION_PHASE2_IMPLEMENTATION_REPORT.md": {
+    "sha256": "e8be9e1ab7da4c744dd95314b845f7c7243ab34d1dd49b9fb49a6795ad26958c",
+    "lines": 138,
+    "snapshot": "evidence/source/MIA/packages/audio/docs/INTEGRATION_PHASE2_IMPLEMENTATION_REPORT.md.txt",
+    "symbols": {}
+  },
+  "MIA:packages/audio/docs/INTEGRATION_PHASE3_RELEASE_GATE.md": {
+    "sha256": "9c060db5e7d87436adf5e934690104a3538e38e9bd87ce503d8985e8452077c9",
+    "lines": 37,
+    "snapshot": "evidence/source/MIA/packages/audio/docs/INTEGRATION_PHASE3_RELEASE_GATE.md.txt",
+    "symbols": {}
+  },
+  "MIA:packages/audio/docs/INTEGRATION_PHASE4_RELEASE_GATE.md": {
+    "sha256": "b131a296389c0ed6b20bb685a3ebd7bdaee43b399d2c1853cc5f336eed880769",
+    "lines": 28,
+    "snapshot": "evidence/source/MIA/packages/audio/docs/INTEGRATION_PHASE4_RELEASE_GATE.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/dataset_audit/d1/READINESS_DECISIONS.md": {
+    "sha256": "fbf995127571224dc7b5584d4e6fffe4d3a61dd2f726792c7c8c862adec02ceb",
+    "lines": 33,
+    "snapshot": "evidence/source/MIA/docs/dataset_audit/d1/READINESS_DECISIONS.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/dataset_audit/d2/IMPLEMENTATION_REPORT.md": {
+    "sha256": "bf52922ed694c11da032f411c00d67557c80e80eeabc0d8586bde1e2c743a9be",
+    "lines": 65,
+    "snapshot": "evidence/source/MIA/docs/dataset_audit/d2/IMPLEMENTATION_REPORT.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/dataset_audit/d2_bugfix/REPORT.md": {
+    "sha256": "ac11a13a556edce7b23ba0e492f03fad8e12ed51bea158aa4d0943a5d91cb135",
+    "lines": 60,
+    "snapshot": "evidence/source/MIA/docs/dataset_audit/d2_bugfix/REPORT.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/asr_benchmark/e1/EXECUTIVE_SUMMARY.md": {
+    "sha256": "3564080828fd81497268f760858339a0b042b4c86f741d26ff7b6056dd8484ef",
+    "lines": 61,
+    "snapshot": "evidence/source/MIA/docs/asr_benchmark/e1/EXECUTIVE_SUMMARY.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/audio_mvp_validation/e2_e5/EXECUTIVE_SUMMARY.md": {
+    "sha256": "95cedda7c33782147942a0c032c8263c8ec866b49266d7dbfad2c0b547527688",
+    "lines": 21,
+    "snapshot": "evidence/source/MIA/docs/audio_mvp_validation/e2_e5/EXECUTIVE_SUMMARY.md.txt",
+    "symbols": {}
+  },
+  "MIA:docs/W2-Concept/sections/audio_asr.tex": {
+    "sha256": "34632b6718d621bd19e8db56884f38730b73234c8d47b08514ddd2518e0bc6dc",
+    "lines": 314,
+    "snapshot": "evidence/source/MIA/docs/W2-Concept/sections/audio_asr.tex.txt",
+    "symbols": {}
+  },
+  "ENGINE:VAD/feature_extraction.py": {
+    "sha256": "3796f13a32a129999a5c9a889436620d9e62a730029629fa4624290b1319fa6a",
+    "lines": 219,
+    "snapshot": "evidence/source/ENGINE/VAD/feature_extraction.py.txt",
+    "symbols": {
+      "VADFeatures": [
+        31,
+        38
+      ],
+      "VADFeatures.num_frames": [
+        36,
+        38
+      ],
+      "bin_frequencies": [
+        41,
+        43
+      ],
+      "_validate_freq_range": [
+        46,
+        56
+      ],
+      "build_band_masks": [
+        59,
+        88
+      ],
+      "_check_spec": [
+        92,
+        106
+      ],
+      "compute_band_power": [
+        107,
+        113
+      ],
+      "compute_sfm": [
+        116,
+        132
+      ],
+      "FeatureExtractor": [
+        136,
+        219
+      ],
+      "FeatureExtractor.__init__": [
+        147,
+        181
+      ],
+      "FeatureExtractor.num_bands": [
+        183,
+        185
+      ],
+      "FeatureExtractor.hop_seconds": [
+        187,
+        189
+      ],
+      "FeatureExtractor.extract": [
+        191,
+        196
+      ],
+      "FeatureExtractor.process_batch": [
+        198,
+        206
+      ],
+      "FeatureExtractor.process_chunk": [
+        208,
+        209
+      ],
+      "FeatureExtractor.flush": [
+        211,
+        212
+      ],
+      "FeatureExtractor.reset": [
+        214,
+        215
+      ],
+      "FeatureExtractor.__repr__": [
+        217,
+        219
+      ]
+    }
+  },
+  "ENGINE:VAD/noise_estimator.py": {
+    "sha256": "0b8ac245b795fc6bd7c351340284ba8858870a3318d1a141ef3e6d1ae980695d",
+    "lines": 304,
+    "snapshot": "evidence/source/ENGINE/VAD/noise_estimator.py.txt",
+    "symbols": {
+      "NoiseConfig": [
+        71,
+        112
+      ],
+      "NoiseConfig.validate": [
+        90,
+        112
+      ],
+      "NoiseOutput": [
+        115,
+        126
+      ],
+      "NoiseOutput.num_frames": [
+        124,
+        126
+      ],
+      "NoiseEstimator": [
+        129,
+        303
+      ],
+      "NoiseEstimator.__init__": [
+        130,
+        138
+      ],
+      "NoiseEstimator.reset": [
+        140,
+        150
+      ],
+      "NoiseEstimator.noise_floor": [
+        152,
+        158
+      ],
+      "NoiseEstimator.is_ready": [
+        160,
+        162
+      ],
+      "NoiseEstimator.update": [
+        164,
+        299
+      ],
+      "NoiseEstimator.__repr__": [
+        301,
+        303
+      ]
+    }
+  },
+  "ENGINE:VAD/sigmoid.py": {
+    "sha256": "94c1338bc17b2b2faa6ff35b7a156c07ff8ec69b5ff30d96b00c83148e6a5431",
+    "lines": 299,
+    "snapshot": "evidence/source/ENGINE/VAD/sigmoid.py.txt",
+    "symbols": {
+      "SigmoidConfig": [
+        52,
+        91
+      ],
+      "SigmoidConfig.validate": [
+        66,
+        91
+      ],
+      "SigmoidOutput": [
+        94,
+        108
+      ],
+      "SigmoidOutput.num_frames": [
+        106,
+        108
+      ],
+      "normalize_snr_db": [
+        111,
+        132
+      ],
+      "stable_sigmoid": [
+        135,
+        158
+      ],
+      "SigmoidScorer": [
+        161,
+        299
+      ],
+      "SigmoidScorer.__init__": [
+        168,
+        188
+      ],
+      "SigmoidScorer.reset": [
+        190,
+        192
+      ],
+      "SigmoidScorer.score_arrays": [
+        194,
+        279
+      ],
+      "SigmoidScorer.score": [
+        281,
+        293
+      ],
+      "SigmoidScorer.__repr__": [
+        295,
+        299
+      ]
+    }
+  },
+  "ENGINE:VAD/state_machine.py": {
+    "sha256": "64cc66c6204f448e2177ebf19571f356813adc5362d1cc15c0dcf300dfaa8320",
+    "lines": 514,
+    "snapshot": "evidence/source/ENGINE/VAD/state_machine.py.txt",
+    "symbols": {
+      "VADState": [
+        106,
+        111
+      ],
+      "StateMachineConfig": [
+        114,
+        165
+      ],
+      "StateMachineConfig.validate": [
+        128,
+        151
+      ],
+      "StateMachineConfig.to_frames": [
+        153,
+        165
+      ],
+      "StateMachineOutput": [
+        168,
+        185
+      ],
+      "StateMachineOutput.num_frames": [
+        183,
+        185
+      ],
+      "VADStateMachine": [
+        188,
+        514
+      ],
+      "VADStateMachine.__init__": [
+        195,
+        213
+      ],
+      "VADStateMachine.reset": [
+        215,
+        226
+      ],
+      "VADStateMachine.state": [
+        228,
+        231
+      ],
+      "VADStateMachine.frame_index": [
+        233,
+        236
+      ],
+      "VADStateMachine._close_candidate_segment": [
+        238,
+        263
+      ],
+      "VADStateMachine._maybe_release_pending_at_frame": [
+        265,
+        285
+      ],
+      "VADStateMachine.process_scores": [
+        287,
+        468
+      ],
+      "VADStateMachine.process_chunk": [
+        470,
+        476
+      ],
+      "VADStateMachine.flush": [
+        478,
+        508
+      ],
+      "VADStateMachine.__repr__": [
+        510,
+        514
+      ]
+    }
+  },
+  "ENGINE:VAD/pipeline/streaming.py": {
+    "sha256": "7aae38d8348320e6f24c7fd110fee2b973227517e44bde1684fe4a87a12be442",
+    "lines": 352,
+    "snapshot": "evidence/source/ENGINE/VAD/pipeline/streaming.py.txt",
+    "symbols": {
+      "VADStreamingSession": [
+        38,
+        352
+      ],
+      "VADStreamingSession.__init__": [
+        53,
+        89
+      ],
+      "VADStreamingSession.sample_rate": [
+        95,
+        97
+      ],
+      "VADStreamingSession.hop_seconds": [
+        99,
+        101
+      ],
+      "VADStreamingSession.num_bands": [
+        103,
+        105
+      ],
+      "VADStreamingSession.total_frames": [
+        107,
+        110
+      ],
+      "VADStreamingSession.total_samples": [
+        112,
+        115
+      ],
+      "VADStreamingSession.total_duration_s": [
+        117,
+        120
+      ],
+      "VADStreamingSession.accumulated_segments": [
+        122,
+        125
+      ],
+      "VADStreamingSession.is_flushed": [
+        127,
+        130
+      ],
+      "VADStreamingSession.mode": [
+        132,
+        134
+      ],
+      "VADStreamingSession.reset": [
+        140,
+        152
+      ],
+      "VADStreamingSession._validate_chunk": [
+        154,
+        176
+      ],
+      "VADStreamingSession.process_chunk": [
+        178,
+        249
+      ],
+      "VADStreamingSession.flush": [
+        251,
+        345
+      ],
+      "VADStreamingSession.__repr__": [
+        347,
+        352
+      ]
+    }
+  },
+  "ENGINE:VAD/pipeline/offline.py": {
+    "sha256": "88d55f9af33145eed97bde2a649773f45f36cc8c3b066e9fc00ac6b6bcf4dbe0",
+    "lines": 277,
+    "snapshot": "evidence/source/ENGINE/VAD/pipeline/offline.py.txt",
+    "symbols": {
+      "VADOfflineRunner": [
+        40,
+        277
+      ],
+      "VADOfflineRunner.__init__": [
+        54,
+        72
+      ],
+      "VADOfflineRunner.sample_rate": [
+        78,
+        80
+      ],
+      "VADOfflineRunner.hop_seconds": [
+        82,
+        85
+      ],
+      "VADOfflineRunner.num_bands": [
+        87,
+        89
+      ],
+      "VADOfflineRunner.mode": [
+        91,
+        93
+      ],
+      "VADOfflineRunner.causal": [
+        95,
+        98
+      ],
+      "VADOfflineRunner.reset": [
+        100,
+        102
+      ],
+      "VADOfflineRunner._validate_waveform": [
+        108,
+        130
+      ],
+      "VADOfflineRunner.process_audio": [
+        136,
+        256
+      ],
+      "VADOfflineRunner.process_file": [
+        258,
+        271
+      ],
+      "VADOfflineRunner.__repr__": [
+        273,
+        277
+      ]
+    }
+  },
+  "ENGINE:VAD/pipeline/noncausal.py": {
+    "sha256": "a2b9b4e6237496ecd974809f4830eb76658339048b403e86d760b24656ba360c",
+    "lines": 463,
+    "snapshot": "evidence/source/ENGINE/VAD/pipeline/noncausal.py.txt",
+    "symbols": {
+      "reconstruct_strong": [
+        49,
+        73
+      ],
+      "find_stale_spans": [
+        76,
+        145
+      ],
+      "fuse_bidirectional_noise": [
+        148,
+        226
+      ],
+      "process_noncausal_audio": [
+        229,
+        350
+      ],
+      "VADNonCausalRunner": [
+        353,
+        463
+      ],
+      "VADNonCausalRunner.__init__": [
+        361,
+        377
+      ],
+      "VADNonCausalRunner.sample_rate": [
+        379,
+        381
+      ],
+      "VADNonCausalRunner.hop_seconds": [
+        383,
+        385
+      ],
+      "VADNonCausalRunner.num_bands": [
+        387,
+        389
+      ],
+      "VADNonCausalRunner.mode": [
+        391,
+        393
+      ],
+      "VADNonCausalRunner.causal": [
+        395,
+        397
+      ],
+      "VADNonCausalRunner.reset": [
+        399,
+        400
+      ],
+      "VADNonCausalRunner._validate_waveform": [
+        402,
+        424
+      ],
+      "VADNonCausalRunner.process_audio": [
+        426,
+        445
+      ],
+      "VADNonCausalRunner.process_file": [
+        447,
+        457
+      ],
+      "VADNonCausalRunner.__repr__": [
+        459,
+        463
+      ]
+    }
+  },
+  "ENGINE:VAD/pipeline/ingest.py": {
+    "sha256": "d133b4c8f8b75cb77c4812ea89b661ecc617870139857eb391385fc353dc5ff4",
+    "lines": 226,
+    "snapshot": "evidence/source/ENGINE/VAD/pipeline/ingest.py.txt",
+    "symbols": {
+      "SampleDiscontinuityError": [
+        36,
+        52
+      ],
+      "SampleDiscontinuityError.__init__": [
+        39,
+        52
+      ],
+      "SpeechSpan": [
+        55,
+        77
+      ],
+      "SpeechSpan.__post_init__": [
+        68,
+        73
+      ],
+      "SpeechSpan.num_samples": [
+        75,
+        77
+      ],
+      "VADIngestAdapter": [
+        80,
+        226
+      ],
+      "VADIngestAdapter.__init__": [
+        91,
+        108
+      ],
+      "VADIngestAdapter.sample_rate": [
+        111,
+        113
+      ],
+      "VADIngestAdapter.next_sample_index": [
+        115,
+        118
+      ],
+      "VADIngestAdapter.samples_processed": [
+        120,
+        123
+      ],
+      "VADIngestAdapter.epoch": [
+        125,
+        127
+      ],
+      "VADIngestAdapter.is_flushed": [
+        129,
+        131
+      ],
+      "VADIngestAdapter.reset": [
+        134,
+        139
+      ],
+      "VADIngestAdapter.feed": [
+        141,
+        160
+      ],
+      "VADIngestAdapter.flush": [
+        162,
+        167
+      ],
+      "VADIngestAdapter.resync": [
+        169,
+        186
+      ],
+      "VADIngestAdapter._to_spans": [
+        189,
+        197
+      ],
+      "VADIngestAdapter._validate_index": [
+        199,
+        205
+      ],
+      "VADIngestAdapter._to_float32_mono": [
+        207,
+        226
+      ]
+    }
+  },
+  "ENGINE:VAD/pipeline/streaming_handoff.py": {
+    "sha256": "f7dbd404eab57d49c23d3325c6dd280ff5e83cc012eddf839d3d02096e2f3032",
+    "lines": 326,
+    "snapshot": "evidence/source/ENGINE/VAD/pipeline/streaming_handoff.py.txt",
+    "symbols": {
+      "StreamingAudioHandoffBuffer": [
+        21,
+        326
+      ],
+      "StreamingAudioHandoffBuffer.__init__": [
+        35,
+        71
+      ],
+      "StreamingAudioHandoffBuffer.sample_rate": [
+        74,
+        76
+      ],
+      "StreamingAudioHandoffBuffer.pre_roll_ms": [
+        78,
+        80
+      ],
+      "StreamingAudioHandoffBuffer.post_roll_ms": [
+        82,
+        84
+      ],
+      "StreamingAudioHandoffBuffer.next_sample_index": [
+        86,
+        89
+      ],
+      "StreamingAudioHandoffBuffer.samples_processed": [
+        91,
+        93
+      ],
+      "StreamingAudioHandoffBuffer.is_flushed": [
+        95,
+        97
+      ],
+      "StreamingAudioHandoffBuffer.pending_span_count": [
+        99,
+        102
+      ],
+      "StreamingAudioHandoffBuffer.emitted_segment_count": [
+        104,
+        107
+      ],
+      "StreamingAudioHandoffBuffer.reset": [
+        110,
+        118
+      ],
+      "StreamingAudioHandoffBuffer.feed": [
+        120,
+        152
+      ],
+      "StreamingAudioHandoffBuffer.flush": [
+        154,
+        186
+      ],
+      "StreamingAudioHandoffBuffer.resync": [
+        188,
+        199
+      ],
+      "StreamingAudioHandoffBuffer._harvest_ready_segments": [
+        202,
+        218
+      ],
+      "StreamingAudioHandoffBuffer._build_speech_segment_audio": [
+        220,
+        250
+      ],
+      "StreamingAudioHandoffBuffer.get_audio_slice": [
+        252,
+        254
+      ],
+      "StreamingAudioHandoffBuffer._get_audio_slice": [
+        256,
+        285
+      ],
+      "StreamingAudioHandoffBuffer._prune_history": [
+        287,
+        326
+      ]
+    }
+  },
+  "ENGINE:VAD/pipeline/asr_contracts.py": {
+    "sha256": "23c1571547701cd14d62a551078748784a040989088ea097a6b04fe2b017e4f4",
+    "lines": 167,
+    "snapshot": "evidence/source/ENGINE/VAD/pipeline/asr_contracts.py.txt",
+    "symbols": {
+      "_validate_padding_ms": [
+        16,
+        22
+      ],
+      "_as_normalized_float32": [
+        25,
+        38
+      ],
+      "SpeechSegmentAudio": [
+        41,
+        122
+      ],
+      "SpeechSegmentAudio.__post_init__": [
+        61,
+        99
+      ],
+      "SpeechSegmentAudio.duration_s": [
+        101,
+        103
+      ],
+      "SpeechSegmentAudio.speech_start_time_s": [
+        105,
+        107
+      ],
+      "SpeechSegmentAudio.speech_end_time_s": [
+        109,
+        111
+      ],
+      "SpeechSegmentAudio.absolute_time": [
+        113,
+        118
+      ],
+      "SpeechSegmentAudio.project_timestamp": [
+        120,
+        122
+      ],
+      "make_speech_segment_audio": [
+        125,
+        167
+      ]
+    }
+  },
+  "ENGINE:ASR/coordinator.py": {
+    "sha256": "9ed5bc3cc3b43a362422bad2210cf3a19d5e5ae968fb53e847cd7883adf00960",
+    "lines": 1434,
+    "snapshot": "evidence/source/ENGINE/ASR/coordinator.py.txt",
+    "symbols": {
+      "UtteranceState": [
+        62,
+        73
+      ],
+      "TranscriptEventType": [
+        76,
+        88
+      ],
+      "TranscriptEvent": [
+        91,
+        111
+      ],
+      "UtteranceRecord": [
+        114,
+        201
+      ],
+      "UtteranceRecord.effective_text": [
+        142,
+        163
+      ],
+      "UtteranceRecord.effective_revision": [
+        165,
+        174
+      ],
+      "UtteranceRecord.refinement_text": [
+        176,
+        183
+      ],
+      "UtteranceRecord.is_final": [
+        185,
+        193
+      ],
+      "UtteranceRecord.is_degraded": [
+        195,
+        201
+      ],
+      "DualTrackASRCoordinator": [
+        204,
+        1434
+      ],
+      "DualTrackASRCoordinator.__init__": [
+        217,
+        339
+      ],
+      "DualTrackASRCoordinator.sample_rate": [
+        342,
+        344
+      ],
+      "DualTrackASRCoordinator.session_id": [
+        346,
+        348
+      ],
+      "DualTrackASRCoordinator.next_expected_sample": [
+        350,
+        353
+      ],
+      "DualTrackASRCoordinator.source_samples_processed": [
+        355,
+        358
+      ],
+      "DualTrackASRCoordinator.active_utterance_id": [
+        360,
+        363
+      ],
+      "DualTrackASRCoordinator.is_closed": [
+        365,
+        368
+      ],
+      "DualTrackASRCoordinator.handoff_buffer": [
+        370,
+        372
+      ],
+      "DualTrackASRCoordinator.offline_service": [
+        374,
+        376
+      ],
+      "DualTrackASRCoordinator.offline_scheduler": [
+        378,
+        380
+      ],
+      "DualTrackASRCoordinator.max_offline_queue_size": [
+        382,
+        384
+      ],
+      "DualTrackASRCoordinator.refinement_service": [
+        386,
+        388
+      ],
+      "DualTrackASRCoordinator.refinement_scheduler": [
+        390,
+        392
+      ],
+      "DualTrackASRCoordinator.has_refinement": [
+        394,
+        396
+      ],
+      "DualTrackASRCoordinator.feed_audio": [
+        399,
+        435
+      ],
+      "DualTrackASRCoordinator._feed_streaming_chunk": [
+        437,
+        495
+      ],
+      "DualTrackASRCoordinator._process_streaming_step": [
+        497,
+        554
+      ],
+      "DualTrackASRCoordinator._finalize_utterance_and_advance": [
+        556,
+        677
+      ],
+      "DualTrackASRCoordinator._execute_offline_transcription": [
+        679,
+        786
+      ],
+      "DualTrackASRCoordinator._on_offline_state_change": [
+        788,
+        924
+      ],
+      "DualTrackASRCoordinator._create_utterance_stream_session": [
+        926,
+        937
+      ],
+      "DualTrackASRCoordinator._on_refinement_state_change": [
+        939,
+        1043
+      ],
+      "DualTrackASRCoordinator._record_and_dispatch_event": [
+        1045,
+        1052
+      ],
+      "DualTrackASRCoordinator.flush": [
+        1055,
+        1106
+      ],
+      "DualTrackASRCoordinator.wait_for_offline": [
+        1108,
+        1116
+      ],
+      "DualTrackASRCoordinator.wait_for_refinements": [
+        1118,
+        1126
+      ],
+      "DualTrackASRCoordinator.resync": [
+        1128,
+        1155
+      ],
+      "DualTrackASRCoordinator.reset": [
+        1157,
+        1205
+      ],
+      "DualTrackASRCoordinator.close": [
+        1207,
+        1248
+      ],
+      "DualTrackASRCoordinator.__enter__": [
+        1250,
+        1251
+      ],
+      "DualTrackASRCoordinator.__exit__": [
+        1253,
+        1254
+      ],
+      "DualTrackASRCoordinator.get_utterance": [
+        1257,
+        1259
+      ],
+      "DualTrackASRCoordinator.get_all_utterances": [
+        1261,
+        1264
+      ],
+      "DualTrackASRCoordinator.get_events": [
+        1266,
+        1268
+      ],
+      "DualTrackASRCoordinator.promote_refinement": [
+        1271,
+        1413
+      ],
+      "DualTrackASRCoordinator.get_utterance_revisions": [
+        1415,
+        1421
+      ],
+      "DualTrackASRCoordinator.get_effective_revision": [
+        1423,
+        1429
+      ],
+      "DualTrackASRCoordinator.set_event_listener": [
+        1431,
+        1434
+      ]
+    }
+  },
+  "ENGINE:ASR/contracts.py": {
+    "sha256": "9adad5c9953c880c65aab485cdb13586ac7bd56cc4934930c42a28623ae6fcd5",
+    "lines": 218,
+    "snapshot": "evidence/source/ENGINE/ASR/contracts.py.txt",
+    "symbols": {
+      "WordResult": [
+        14,
+        62
+      ],
+      "WordResult.__post_init__": [
+        29,
+        62
+      ],
+      "ASRRequest": [
+        65,
+        94
+      ],
+      "ASRRequest.__post_init__": [
+        74,
+        94
+      ],
+      "ASRResult": [
+        97,
+        133
+      ],
+      "ASRResult.__post_init__": [
+        107,
+        128
+      ],
+      "ASRResult.has_word_timestamps": [
+        130,
+        133
+      ],
+      "ProjectedWordResult": [
+        136,
+        168
+      ],
+      "ProjectedWordResult.__post_init__": [
+        145,
+        168
+      ],
+      "ProjectedASRResult": [
+        171,
+        218
+      ],
+      "ProjectedASRResult.__post_init__": [
+        185,
+        210
+      ],
+      "ProjectedASRResult.has_word_timestamps": [
+        212,
+        214
+      ],
+      "ProjectedASRResult.duration_s": [
+        216,
+        218
+      ]
+    }
+  },
+  "ENGINE:ASR/backends/sherpa_streaming.py": {
+    "sha256": "2d83bc5976249c1ebfaadadedcae554c54e253ec16ab93e65ec61c91f8669d4c",
+    "lines": 826,
+    "snapshot": "evidence/source/ENGINE/ASR/backends/sherpa_streaming.py.txt",
+    "symbols": {
+      "ASRStreamSessionStateError": [
+        61,
+        62
+      ],
+      "_default_models_root": [
+        76,
+        81
+      ],
+      "_compute_sha256_prefix": [
+        84,
+        92
+      ],
+      "_check_no_cross_profile_filename_mixup": [
+        95,
+        109
+      ],
+      "resolve_sherpa_streaming_model_paths": [
+        112,
+        217
+      ],
+      "_default_online_transducer_factory": [
+        220,
+        231
+      ],
+      "_extract_online_text": [
+        234,
+        249
+      ],
+      "SherpaZipformerStreamingSession": [
+        252,
+        626
+      ],
+      "SherpaZipformerStreamingSession.__init__": [
+        258,
+        291
+      ],
+      "SherpaZipformerStreamingSession.session_id": [
+        297,
+        299
+      ],
+      "SherpaZipformerStreamingSession.sample_rate": [
+        301,
+        303
+      ],
+      "SherpaZipformerStreamingSession.state": [
+        305,
+        307
+      ],
+      "SherpaZipformerStreamingSession.is_finalized": [
+        309,
+        311
+      ],
+      "SherpaZipformerStreamingSession.is_closed": [
+        313,
+        315
+      ],
+      "SherpaZipformerStreamingSession.start_sample": [
+        317,
+        319
+      ],
+      "SherpaZipformerStreamingSession.next_sample_index": [
+        321,
+        323
+      ],
+      "SherpaZipformerStreamingSession.total_source_samples": [
+        325,
+        327
+      ],
+      "SherpaZipformerStreamingSession.total_model_samples": [
+        329,
+        331
+      ],
+      "SherpaZipformerStreamingSession.sequence_number": [
+        333,
+        335
+      ],
+      "SherpaZipformerStreamingSession.revision": [
+        337,
+        339
+      ],
+      "SherpaZipformerStreamingSession.decode_step_count": [
+        341,
+        344
+      ],
+      "SherpaZipformerStreamingSession.stream_start_time_s": [
+        346,
+        348
+      ],
+      "SherpaZipformerStreamingSession.processed_duration_s": [
+        350,
+        352
+      ],
+      "SherpaZipformerStreamingSession.last_error": [
+        354,
+        356
+      ],
+      "SherpaZipformerStreamingSession._ensure_not_closed": [
+        362,
+        370
+      ],
+      "SherpaZipformerStreamingSession._build_partial_result": [
+        372,
+        388
+      ],
+      "SherpaZipformerStreamingSession.accept_audio_chunk": [
+        394,
+        475
+      ],
+      "SherpaZipformerStreamingSession.get_partial_result": [
+        480,
+        488
+      ],
+      "SherpaZipformerStreamingSession.finalize": [
+        493,
+        576
+      ],
+      "SherpaZipformerStreamingSession.reset": [
+        578,
+        609
+      ],
+      "SherpaZipformerStreamingSession.close": [
+        611,
+        619
+      ],
+      "SherpaZipformerStreamingSession.__enter__": [
+        621,
+        623
+      ],
+      "SherpaZipformerStreamingSession.__exit__": [
+        625,
+        626
+      ],
+      "SherpaZipformerStreamingBackend": [
+        629,
+        826
+      ],
+      "SherpaZipformerStreamingBackend.__init__": [
+        635,
+        684
+      ],
+      "SherpaZipformerStreamingBackend.backend_name": [
+        686,
+        688
+      ],
+      "SherpaZipformerStreamingBackend.profile": [
+        690,
+        692
+      ],
+      "SherpaZipformerStreamingBackend.profile_spec": [
+        694,
+        696
+      ],
+      "SherpaZipformerStreamingBackend.config": [
+        698,
+        700
+      ],
+      "SherpaZipformerStreamingBackend.artifact_metadata": [
+        702,
+        704
+      ],
+      "SherpaZipformerStreamingBackend.recognizer_init_kwargs": [
+        706,
+        708
+      ],
+      "SherpaZipformerStreamingBackend.license_info": [
+        710,
+        712
+      ],
+      "SherpaZipformerStreamingBackend.is_closed": [
+        714,
+        716
+      ],
+      "SherpaZipformerStreamingBackend.active_session_count": [
+        718,
+        721
+      ],
+      "SherpaZipformerStreamingBackend._stream_accept_waveform": [
+        723,
+        729
+      ],
+      "SherpaZipformerStreamingBackend._stream_input_finished": [
+        731,
+        737
+      ],
+      "SherpaZipformerStreamingBackend._create_raw_stream": [
+        739,
+        750
+      ],
+      "SherpaZipformerStreamingBackend._decode_ready_steps": [
+        752,
+        762
+      ],
+      "SherpaZipformerStreamingBackend._read_stream_text": [
+        764,
+        771
+      ],
+      "SherpaZipformerStreamingBackend._unregister_session": [
+        773,
+        775
+      ],
+      "SherpaZipformerStreamingBackend.create_session": [
+        777,
+        802
+      ],
+      "SherpaZipformerStreamingBackend.close": [
+        804,
+        818
+      ],
+      "SherpaZipformerStreamingBackend.__enter__": [
+        820,
+        823
+      ],
+      "SherpaZipformerStreamingBackend.__exit__": [
+        825,
+        826
+      ]
+    }
+  },
+  "ENGINE:ASR/backends/sherpa_offline.py": {
+    "sha256": "ecbcefe5d127d6cce6cb35b9c08af7216e48a934c4efef44c98ec91c230043c4",
+    "lines": 591,
+    "snapshot": "evidence/source/ENGINE/ASR/backends/sherpa_offline.py.txt",
+    "symbols": {
+      "ASRBackendError": [
+        52,
+        53
+      ],
+      "ASRBackendInitializationError": [
+        56,
+        57
+      ],
+      "ASRBackendInferenceError": [
+        60,
+        61
+      ],
+      "ASRBackendClosedError": [
+        64,
+        65
+      ],
+      "BackendLicenseInfo": [
+        68,
+        75
+      ],
+      "_OfflineVariantSpec": [
+        78,
+        88
+      ],
+      "SherpaOfflineModelPaths": [
+        149,
+        157
+      ],
+      "SherpaOfflineConfig": [
+        160,
+        233
+      ],
+      "SherpaOfflineConfig.__post_init__": [
+        190,
+        233
+      ],
+      "_default_models_root": [
+        236,
+        242
+      ],
+      "_validate_tokens_file": [
+        245,
+        282
+      ],
+      "resolve_sherpa_offline_model_paths": [
+        285,
+        341
+      ],
+      "_default_offline_transducer_factory": [
+        344,
+        355
+      ],
+      "_extract_sherpa_text": [
+        358,
+        373
+      ],
+      "SherpaZipformerOfflineBackend": [
+        376,
+        591
+      ],
+      "SherpaZipformerOfflineBackend.__init__": [
+        382,
+        432
+      ],
+      "SherpaZipformerOfflineBackend.backend_name": [
+        434,
+        437
+      ],
+      "SherpaZipformerOfflineBackend.config": [
+        439,
+        442
+      ],
+      "SherpaZipformerOfflineBackend.model_paths": [
+        444,
+        447
+      ],
+      "SherpaZipformerOfflineBackend.recognizer_init_kwargs": [
+        449,
+        452
+      ],
+      "SherpaZipformerOfflineBackend.license_info": [
+        454,
+        457
+      ],
+      "SherpaZipformerOfflineBackend.is_short_guard_empirically_probed": [
+        459,
+        462
+      ],
+      "SherpaZipformerOfflineBackend.is_closed": [
+        464,
+        467
+      ],
+      "SherpaZipformerOfflineBackend.short_input_skip_count": [
+        469,
+        472
+      ],
+      "SherpaZipformerOfflineBackend.inference_call_count": [
+        474,
+        477
+      ],
+      "SherpaZipformerOfflineBackend._validate_request": [
+        479,
+        509
+      ],
+      "SherpaZipformerOfflineBackend.transcribe": [
+        511,
+        577
+      ],
+      "SherpaZipformerOfflineBackend.close": [
+        579,
+        583
+      ],
+      "SherpaZipformerOfflineBackend.__enter__": [
+        585,
+        588
+      ],
+      "SherpaZipformerOfflineBackend.__exit__": [
+        590,
+        591
+      ]
+    }
+  },
+  "ENGINE:ASR/offline_scheduler.py": {
+    "sha256": "80888ddec313b5458f6103c3a9682e18a668cf67331a1dbac48df2ba9356244a",
+    "lines": 296,
+    "snapshot": "evidence/source/ENGINE/ASR/offline_scheduler.py.txt",
+    "symbols": {
+      "OfflineState": [
+        39,
+        48
+      ],
+      "OfflineSubmissionStatus": [
+        51,
+        57
+      ],
+      "OfflineConfig": [
+        60,
+        75
+      ],
+      "OfflineConfig.__post_init__": [
+        66,
+        70
+      ],
+      "OfflineConfig.total_capacity": [
+        72,
+        75
+      ],
+      "AsyncOfflineScheduler": [
+        78,
+        296
+      ],
+      "AsyncOfflineScheduler.__init__": [
+        92,
+        119
+      ],
+      "AsyncOfflineScheduler.config": [
+        121,
+        123
+      ],
+      "AsyncOfflineScheduler.outstanding_count": [
+        125,
+        128
+      ],
+      "AsyncOfflineScheduler.total_capacity": [
+        130,
+        132
+      ],
+      "AsyncOfflineScheduler.is_closed": [
+        134,
+        137
+      ],
+      "AsyncOfflineScheduler.schedule": [
+        139,
+        205
+      ],
+      "AsyncOfflineScheduler._worker_task": [
+        207,
+        242
+      ],
+      "AsyncOfflineScheduler._on_future_done": [
+        244,
+        266
+      ],
+      "AsyncOfflineScheduler.wait_for_all": [
+        268,
+        279
+      ],
+      "AsyncOfflineScheduler.shutdown": [
+        281,
+        296
+      ]
+    }
+  },
+  "ENGINE:ASR/reconciliation.py": {
+    "sha256": "e0758443084db14cbc21c214217ebe17fbc28b9e881b40299f498d9029718103",
+    "lines": 222,
+    "snapshot": "evidence/source/ENGINE/ASR/reconciliation.py.txt",
+    "symbols": {
+      "ReconciliationDecision": [
+        36,
+        42
+      ],
+      "PromotionError": [
+        45,
+        46
+      ],
+      "UtteranceNotFoundError": [
+        49,
+        50
+      ],
+      "StaleRevisionError": [
+        53,
+        54
+      ],
+      "InvalidCandidateError": [
+        57,
+        58
+      ],
+      "MissingBaselineError": [
+        61,
+        62
+      ],
+      "normalize_for_comparison": [
+        65,
+        87
+      ],
+      "ReconciliationEvaluation": [
+        90,
+        99
+      ],
+      "TranscriptRevision": [
+        102,
+        122
+      ],
+      "PromotionResult": [
+        125,
+        134
+      ],
+      "evaluate_refinement_candidate": [
+        137,
+        222
+      ]
+    }
+  },
+  "ENGINE:ASR/config.py": {
+    "sha256": "c5c1e40bb7dea193cd3e08b838603a4e0a13605ecc89426a89ec4f4a0376e0ff",
+    "lines": 135,
+    "snapshot": "evidence/source/ENGINE/ASR/config.py.txt",
+    "symbols": {
+      "CanonicalASRConfig": [
+        29,
+        87
+      ],
+      "create_canonical_coordinator": [
+        90,
+        135
+      ]
+    }
+  },
+  "ENGINE:Diarization/DTW.py": {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "lines": 0,
+    "snapshot": "evidence/source/ENGINE/Diarization/DTW.py.txt",
+    "symbols": {}
+  },
+  "ENGINE:tests/test_asr_native_concurrency.py": {
+    "sha256": "7b88576d386c59776a95d388fdda60f0c537a8a568cd1c6b301432d4c853136e",
+    "lines": 337,
+    "snapshot": "evidence/source/ENGINE/tests/test_asr_native_concurrency.py.txt",
+    "symbols": {
+      "_has_s01_streaming": [
+        49,
+        57
+      ],
+      "_has_s02_offline": [
+        60,
+        68
+      ],
+      "_has_s06b_phowhisper": [
+        71,
+        76
+      ],
+      "_load_real_speech_fixture": [
+        79,
+        104
+      ],
+      "test_real_s01_streaming_concurrent_sessions_shared_backend": [
+        112,
+        166
+      ],
+      "test_real_s01_streaming_concurrent_sessions_shared_backend.worker": [
+        131,
+        147
+      ],
+      "test_real_s02_offline_concurrent_transcriptions_shared_backend": [
+        174,
+        222
+      ],
+      "test_real_s02_offline_concurrent_transcriptions_shared_backend.worker": [
+        192,
+        204
+      ],
+      "test_real_s06b_phowhisper_concurrent_transcriptions_shared_backend": [
+        230,
+        275
+      ],
+      "test_real_s06b_phowhisper_concurrent_transcriptions_shared_backend.worker": [
+        247,
+        259
+      ],
+      "test_real_s01_streaming_close_and_reset_during_active_decoding": [
+        283,
+        337
+      ],
+      "test_real_s01_streaming_close_and_reset_during_active_decoding.heavy_streamer": [
+        300,
+        311
+      ],
+      "test_real_s01_streaming_close_and_reset_during_active_decoding.session_churner": [
+        313,
+        323
+      ]
+    }
+  },
+  "ENGINE:tests/test_asr_canonical_pipeline.py": {
+    "sha256": "529f5bcd2d0ad2f292c7dcdc9890b2a866a1001afd1bb45019c8ff02fecabff7",
+    "lines": 102,
+    "snapshot": "evidence/source/ENGINE/tests/test_asr_canonical_pipeline.py.txt",
+    "symbols": {
+      "_has_real_models": [
+        24,
+        33
+      ],
+      "test_canonical_config_defaults": [
+        36,
+        54
+      ],
+      "test_create_canonical_coordinator_lifecycle": [
+        57,
+        90
+      ],
+      "test_create_canonical_coordinator_dual_track_only": [
+        93,
+        102
+      ]
+    }
+  },
+  "ENGINE:VAD/report/tầng 4/PHASE_7C_5_4_4_ASR_MVP_HARDENING_REPORT.md": {
+    "sha256": "90f4abb0a8282c29eac758c5bd0403251c059cdc076163172307718bd8cf8395",
+    "lines": 226,
+    "snapshot": "evidence/source/ENGINE/VAD/report/tầng 4/PHASE_7C_5_4_4_ASR_MVP_HARDENING_REPORT.md.txt",
+    "symbols": {}
+  },
+  "ENGINE:docs/api/PHASE_7C_6_API_DOCUMENTATION_REPORT.md": {
+    "sha256": "ecf6ab677eac0ba377552918fb945e7b66cc112e24571d590b48f560eda7a38d",
+    "lines": 139,
+    "snapshot": "evidence/source/ENGINE/docs/api/PHASE_7C_6_API_DOCUMENTATION_REPORT.md.txt",
+    "symbols": {}
+  },
+  "PROTO:speaker_recognition_mquan/README.md": {
+    "sha256": "c2138dbb1ddf69d53d6f5a36582d0ff516d103fd9266d720ae8f4eaec9a52080",
+    "lines": 187,
+    "snapshot": "evidence/source/PROTO/speaker_recognition_mquan/README.md.txt",
+    "symbols": {}
+  },
+  "PROTO:speaker_recognition_mquan/asr_engine.py": {
+    "sha256": "82b95847b75fafd85452a2958d3c197fd1ce8309cd2e6c5cc0f9dd00614d5bd2",
+    "lines": 93,
+    "snapshot": "evidence/source/PROTO/speaker_recognition_mquan/asr_engine.py.txt",
+    "symbols": {
+      "ZipformerASREngine": [
+        15,
+        93
+      ],
+      "ZipformerASREngine.__init__": [
+        18,
+        43
+      ],
+      "ZipformerASREngine._normalize_audio": [
+        45,
+        51
+      ],
+      "ZipformerASREngine.transcribe_file": [
+        53,
+        77
+      ],
+      "ZipformerASREngine.create_stream": [
+        79,
+        81
+      ],
+      "ZipformerASREngine.process_chunk": [
+        83,
+        93
+      ]
+    }
+  },
+  "PROTO:speaker_recognition_mquan/app.py": {
+    "sha256": "f771739585d504644d2bbb206a4f17e13dc8930d1a96e887316bb2181d7fa337",
+    "lines": 186,
+    "snapshot": "evidence/source/PROTO/speaker_recognition_mquan/app.py.txt",
+    "symbols": {
+      "lifespan": [
+        30,
+        42
+      ],
+      "get_engine": [
+        53,
+        60
+      ],
+      "root": [
+        66,
+        80
+      ],
+      "health_check": [
+        86,
+        95
+      ],
+      "predict_speech": [
+        101,
+        141
+      ],
+      "websocket_stream": [
+        147,
+        186
+      ]
+    }
+  },
+  "PROTO:speaker_recognition_mquan/test_api.py": {
+    "sha256": "d3e2bcad5a80943520270a4b644c5c33cb91979cbe4a4ede3cd418b52c4ba5a0",
+    "lines": 124,
+    "snapshot": "evidence/source/PROTO/speaker_recognition_mquan/test_api.py.txt",
+    "symbols": {
+      "test_root_endpoint": [
+        19,
+        27
+      ],
+      "test_health_endpoint": [
+        30,
+        38
+      ],
+      "test_predict_sample1": [
+        41,
+        56
+      ],
+      "test_predict_sample2": [
+        59,
+        72
+      ],
+      "test_predict_empty_file_validation": [
+        75,
+        83
+      ],
+      "test_predict_invalid_extension": [
+        86,
+        94
+      ],
+      "main": [
+        97,
+        120
+      ]
+    }
+  }
+}

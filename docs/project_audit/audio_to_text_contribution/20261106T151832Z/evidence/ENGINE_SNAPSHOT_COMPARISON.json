@@ -1,0 +1,368 @@
+[
+  {
+    "path": "ASR/audio_utils.py",
+    "current_sha256": "dd6c98da7c1acb00bbc2126923421c857249fa01bcc145b5da3ef03f80e8e2e2",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "53b346ad9d322e71281788256bb01099991e5d0f014121034a5d3f20aa49ebbf",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/config.py",
+    "current_sha256": "c5c1e40bb7dea193cd3e08b838603a4e0a13605ecc89426a89ec4f4a0376e0ff",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "2d5e361e897136962c6ba781a8f2dbad67c21ac00697e56bdac876bd0bcc5259",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/contracts.py",
+    "current_sha256": "9adad5c9953c880c65aab485cdb13586ac7bd56cc4934930c42a28623ae6fcd5",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "9adad5c9953c880c65aab485cdb13586ac7bd56cc4934930c42a28623ae6fcd5",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/coordinator.py",
+    "current_sha256": "9ed5bc3cc3b43a362422bad2210cf3a19d5e5ae968fb53e847cd7883adf00960",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "d55f96eaf5642b77613189138ff362da6d999df7ffe1c0175791ce61a0a9c212",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/fake_backend.py",
+    "current_sha256": "898436138c8712d706c1b1d53e47ec51aef11a9359dfe8c6bbffefe0bc301bf2",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "898436138c8712d706c1b1d53e47ec51aef11a9359dfe8c6bbffefe0bc301bf2",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/offline_scheduler.py",
+    "current_sha256": "80888ddec313b5458f6103c3a9682e18a668cf67331a1dbac48df2ba9356244a",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "5fa33a2728de6b593ba76e0dd2a98539b66138459e9c151b2380649383fe7907",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/projector.py",
+    "current_sha256": "e072c9ef7a50b2f928c292fa63f38c44e02798f2f27c0aa0a67bbc180c4bc68e",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "e072c9ef7a50b2f928c292fa63f38c44e02798f2f27c0aa0a67bbc180c4bc68e",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/protocol.py",
+    "current_sha256": "4e0ea4587da3f5702861203fff3255fdc8eeed59ed94676ea10e61de7ce630d1",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "4e0ea4587da3f5702861203fff3255fdc8eeed59ed94676ea10e61de7ce630d1",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/reconciliation.py",
+    "current_sha256": "e0758443084db14cbc21c214217ebe17fbc28b9e881b40299f498d9029718103",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "7399e5d7a5562e70a769c04882788b7efbf9dd41c2147a80627126be463f419d",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/refinement.py",
+    "current_sha256": "4d877e04e410d0261bfc1c2e6e2a95551f817bb34360368cc7c64fc55097b745",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "5c1388dd84370020421f801267d50418ab971615ae98183286455bc84586cbfb",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/service.py",
+    "current_sha256": "e30890ef09406d8276edd55b33db826c7e7d3568b168dbed278fc6b425692d15",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "e30890ef09406d8276edd55b33db826c7e7d3568b168dbed278fc6b425692d15",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/streaming_contracts.py",
+    "current_sha256": "4d5feb1e0a803fd153a3cf1fa08f9d9e076311921a69adc34a85250ba2ef6415",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "4d5feb1e0a803fd153a3cf1fa08f9d9e076311921a69adc34a85250ba2ef6415",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/streaming_protocol.py",
+    "current_sha256": "2227bac082ac726b9579d0b702391ee9448781ca7655342b32b88352bd6137b6",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "2227bac082ac726b9579d0b702391ee9448781ca7655342b32b88352bd6137b6",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/__init__.py",
+    "current_sha256": "529a811e21973dc830e6fa59d0c0264dbbc3e3194879ef2737bcf87f88cc52ff",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "c10a5d1e62571b35732ddefb3894f4e8effa1baf79681bbd9feda3824b074bf6",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": false
+  },
+  {
+    "path": "ASR/backends/pho_whisper.py",
+    "current_sha256": "31e728e3da2e16411907b32741f391415a8644a4b129570881e98a91cb7798a7",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "9781f31666bfd87834ed1359dc974b74781f56cbdfde530c6a3503ebd3edd3a5",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/backends/sherpa_offline.py",
+    "current_sha256": "ecbcefe5d127d6cce6cb35b9c08af7216e48a934c4efef44c98ec91c230043c4",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "ecbcefe5d127d6cce6cb35b9c08af7216e48a934c4efef44c98ec91c230043c4",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/backends/sherpa_streaming.py",
+    "current_sha256": "2d83bc5976249c1ebfaadadedcae554c54e253ec16ab93e65ec61c91f8669d4c",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "2d83bc5976249c1ebfaadadedcae554c54e253ec16ab93e65ec61c91f8669d4c",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "ASR/backends/__init__.py",
+    "current_sha256": "d159b2c7c1c160f5a1acbfb70f1264638755423b0d97384389dcaee9132e99c9",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "d159b2c7c1c160f5a1acbfb70f1264638755423b0d97384389dcaee9132e99c9",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/feature_extraction.py",
+    "current_sha256": "3796f13a32a129999a5c9a889436620d9e62a730029629fa4624290b1319fa6a",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "ac62ecfa1f8bf3de7006727f3742683c1d665efc2583b00a1f6448939922da7d",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/noise_estimator.py",
+    "current_sha256": "0b8ac245b795fc6bd7c351340284ba8858870a3318d1a141ef3e6d1ae980695d",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "b1f44c476f12412f8976bb2e7e3e47e15f765579cd4771e9d535c4eaadb7b53c",
+    "byte_equal": false,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/sigmoid.py",
+    "current_sha256": "94c1338bc17b2b2faa6ff35b7a156c07ff8ec69b5ff30d96b00c83148e6a5431",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "3526629a051b3eed85f176d9bd3106bb27934baf9af7a4452c4eb6edd2804df4",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/state_machine.py",
+    "current_sha256": "64cc66c6204f448e2177ebf19571f356813adc5362d1cc15c0dcf300dfaa8320",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "64cc66c6204f448e2177ebf19571f356813adc5362d1cc15c0dcf300dfaa8320",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/asr_contracts.py",
+    "current_sha256": "23c1571547701cd14d62a551078748784a040989088ea097a6b04fe2b017e4f4",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "23c1571547701cd14d62a551078748784a040989088ea097a6b04fe2b017e4f4",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/contracts.py",
+    "current_sha256": "dc4cbde808a25d9cb467d74270cc917d92d2d778dbcf8b79ad3ae80e8f4d5de7",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "fd5171c7b1bfdf7dd41cb08a3cd600767069bb844c73e3de80b790acb7db0b0f",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/ingest.py",
+    "current_sha256": "d133b4c8f8b75cb77c4812ea89b661ecc617870139857eb391385fc353dc5ff4",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "d133b4c8f8b75cb77c4812ea89b661ecc617870139857eb391385fc353dc5ff4",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/noncausal.py",
+    "current_sha256": "a2b9b4e6237496ecd974809f4830eb76658339048b403e86d760b24656ba360c",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "a2b9b4e6237496ecd974809f4830eb76658339048b403e86d760b24656ba360c",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/offline.py",
+    "current_sha256": "88d55f9af33145eed97bde2a649773f45f36cc8c3b066e9fc00ac6b6bcf4dbe0",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "efb6029f57c9d48175f7538a333e808d48526b71479b2313dab7c0462159a40f",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/router.py",
+    "current_sha256": "fc6ab508b138335a80adcb340fbca22f2c8c791be15bcae98aff3ec95f60f4ab",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "fc6ab508b138335a80adcb340fbca22f2c8c791be15bcae98aff3ec95f60f4ab",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/streaming.py",
+    "current_sha256": "7aae38d8348320e6f24c7fd110fee2b973227517e44bde1684fe4a87a12be442",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "7aae38d8348320e6f24c7fd110fee2b973227517e44bde1684fe4a87a12be442",
+    "byte_equal": true,
+    "lf_equal": true,
+    "ast_equal": true,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/streaming_handoff.py",
+    "current_sha256": "f7dbd404eab57d49c23d3325c6dd280ff5e83cc012eddf839d3d02096e2f3032",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "f300d88694b57b3c37e2a055a38967e786d9989c3ccf10641515a402b79c3fce",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/pipeline/__init__.py",
+    "current_sha256": "85c204ab9a4e4e8bda7bb0efed891638729ef43ce0a9aa6c9edb4148d7cbe02f",
+    "committed_snapshot_found": true,
+    "snapshot_commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+    "snapshot_sha256": "db7dd83eb5f22afb8c31d1814c33b051ff58b8eed273ebe24422848c08335afc",
+    "byte_equal": false,
+    "lf_equal": false,
+    "ast_equal": false,
+    "non_import_definition_ast_equal": true
+  },
+  {
+    "path": "VAD/report/tầng 4/human_annotation_pilot/benchmark_multiband_vs_silero.py",
+    "current_sha256": "230686aff19699a05497edd24e37226983e4a5c7192e8aeb9bb21c337968cc90",
+    "committed_snapshot_found": false
+  },
+  {
+    "path": "VAD/report/tầng 4/human_annotation_pilot/compare_with_clean_ground_truth.py",
+    "current_sha256": "27e257442faefed567ac5af17d891fd9a9de24f970ed8317324446f0e335ccd7",
+    "committed_snapshot_found": false
+  },
+  {
+    "path": "VAD/report/tầng 4/human_annotation_pilot/generate_clean_ground_truth.py",
+    "current_sha256": "42b41e06fe5d073eb25a0f0d932dd47c111488f2febc25413d2f46403e94733f",
+    "committed_snapshot_found": false
+  },
+  {
+    "path": "VAD/report/tầng 4/human_annotation_pilot/pilot_tools.py",
+    "current_sha256": "9e29260a4b192b60cc0f7b256c8249e91b5446bd32fd50f8d649bc4561779755",
+    "committed_snapshot_found": false
+  },
+  {
+    "path": "VAD/report/tầng 4/human_annotation_pilot/preannotate_silero.py",
+    "current_sha256": "ecbd6fc04b9370beddfd5b3ebd48c6cf3e62b6d8b7d5d696d7d39f829aeb5869",
+    "committed_snapshot_found": false
+  }
+]
