@@ -2,7 +2,22 @@
 name = "meeting-audio"
 version = "0.1.0"
 requires-python = ">=3.12,<3.14"
-dependencies = ["meeting-contracts"]
+dependencies = [
+    "meeting-contracts",
+    "numpy>=1.26,<3",
+    "scipy>=1.13",
+    "soundfile>=0.12.1",
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+accelerator = [
+    "faster-whisper>=1.0.0",
+    "silero-vad>=5.1",
+]
+bench = [
+    "jiwer>=3.0",
+]
 
 [build-system]
 requires = ["hatchling>=1.26"]

@@ -1,0 +1,69 @@
+Integration preparation checkpoint — 2026-11-05
+
+Repository: C:\file\meeting-intelligence-assistant
+Target branch: feat/audio-vad-pipeline
+Original HEAD: 6b93a1a76a9950777e01f215559cd97620274e00
+Merged source: origin/feat/audio-streaming-pipeline
+Source revision: e1b7fb170463a6df8b8a10be6f83b1331dbe5199
+Merge performed with --no-ff --no-commit. No commit or push created.
+
+Preservation
+------------
+Original local audio manifest and PDF preserved outside the checkout at:
+C:\file\mia-premerge-92e1cb33c07e449ca6dafad455394d24
+PDF SHA-256: 774B074F84C3562BE041BEA2B8ED8536BF901CBF83BAB0F77EB1934A8A744303
+The PDF now in docs/W2-Concept/main.pdf is the incoming branch's tracked file.
+The local scipy>=1.13 requirement was retained alongside incoming audio dependencies.
+uv.lock was regenerated and uv sync --locked succeeded.
+Unrelated untracked directories were left untouched.
+
+Verified checks
+---------------
+uv run --locked pytest packages/audio/tests -q: 298 tests passed (progress output).
+uv run --locked pytest: 312 passed in 5.28s.
+uv run --locked ruff check packages/audio --output-format concise: passed.
+Git data policy and shared JSON Schema checks: passed.
+git diff HEAD --check: passed after removing trailing blank lines from three incoming tests.
+Whole-directory Ruff: 841 errors, including existing untracked presentations/tmp files.
+Ruff restricted to tracked Python files: one pre-existing I001 in
+apps/api/src/meeting_api/main.py; that file is unchanged relative to original HEAD.
+npm run contracts:check: unavailable; package.json has no such script although CI calls it.
+npm --prefix apps/web ci: succeeded; npm reported 30 dependency vulnerabilities
+(2 low, 6 moderate, 21 high, 1 critical). No automatic dependency fixes applied.
+npm --prefix apps/web run build: succeeded (Vite, 184 modules, 2.25s).
+
+Contract comparison (source inspection, not real-model validation)
+---------------------------------------------------------------
+1. meeting_audio now contains ring/window infrastructure, diarization adapters,
+   online speaker registry, word-speaker alignment, and a VAD bridge.
+2. The VAD/ASR implementation in C:\file\VAD_ASR_Diarization remains outside this
+   package. This merge does not migrate that implementation or its uncommitted changes.
+3. VADIngestAdapter.resync() returns finalized spans of the previous epoch.
+   RingBufferVADCoordinator currently types resync as returning None and drops its result.
+   Required follow-up: preserve old-epoch spans before new-epoch feed output.
+4. projected_words_to_word_results() invents 120ms intervals for missing word times.
+   Phase 6A requires untimed text to stay at segment/window level without interpolation.
+5. StreamingPipeline uses diarize() and one SpeakerResult for a window; the separate
+   diarize_turns()/word alignment bridge exists but is not called by this path.
+6. WaveformBuffer.append() still lacks an explicit source sample index, and handoff
+   remains a synchronous call without pending IDs. Earlier local PR7 repairs are not
+   present in this incoming source; do not assume those fixes were published.
+
+Recommended next phase: canonical VAD/ASR adapter integration
+----------------------------------------------------------
+Inventory source/test provenance before moving the dirty VAD/ASR working tree.
+Choose one implementation owner for crop, resampling, VAD state and ASR decoding;
+adapt to meeting_audio ports instead of duplicating those responsibilities.
+Fix and regression-test resync span preservation and missing-word-time handling.
+Exercise actual VAD output through the bridge for 8k/16k, chunk boundaries, overflow,
+flush/reset, pre/post-roll and absolute timestamp projection.
+Connect speaker turns to transcript output while preserving speaker_id=None when uncertain.
+Validate selected neural embedding availability separately from acoustic fallback tests.
+Use deterministic integration tests first, then a labeled multi-speaker audio evaluation.
+Synthetic tests alone do not establish diarization accuracy or production readiness.
+
+References inspected
+--------------------
+docs/development/WORKFLOW.md; packages/audio/docs/README.md; ASR_HANDOFF.md;
+incoming bridge, pipeline, ports, aligner and bridge tests; original Phase 6A contract;
+original VAD/pipeline/ingest.py, asr_contracts.py and ASR/contracts.py.

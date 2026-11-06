@@ -35,6 +35,7 @@ output/
 /project-planning/
 
 # Assistant development and runtime products
+.superpowers/
 .pytest_cache/
 .ruff_cache/
 **/build/
