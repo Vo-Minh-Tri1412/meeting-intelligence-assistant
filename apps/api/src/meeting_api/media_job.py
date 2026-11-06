@@ -7,10 +7,17 @@ import os
 import shutil
 import subprocess
 import uuid
+import wave
 from datetime import UTC, datetime
 from pathlib import Path
 
 from meeting_api.orchestration.audio_analysis import AudioAnalysisResult, AudioAnalysisService
+from meeting_api.speaker_attribution import (
+    assign_single_speaker,
+    cluster_speakers_from_wav,
+    merge_isolated_track_segments,
+)
+from meeting_audio.application.wav_transcription import transcribe_wav
 from meeting_audio.paths import project_root
 from meeting_audio.settings import AudioSettings
 
@@ -26,64 +33,194 @@ def atomic_json(path: Path, value: dict) -> None:
 def normalize_media(source: Path, destination: Path, settings: AudioSettings) -> dict:
     ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
-        raise ValueError("Máy chủ chưa cài FFmpeg/FFprobe để đọc video và âm thanh.")
+        raise ValueError("FFmpeg and FFprobe are required on the server to decode audio and video.")
     options = ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS]
     probe = subprocess.run(
         [ffprobe, "-v", "error", *options, "-show_format", "-show_streams", "-of", "json", str(source)],
-        capture_output=True, timeout=60, check=False,
+        capture_output=True,
+        timeout=60,
+        check=False,
     )
     if probe.returncode:
-        raise ValueError("Không đọc được tệp media; kiểm tra định dạng hoặc tệp bị hỏng.")
+        raise ValueError("Unable to read media file; verify the file format or integrity.")
     info = json.loads(probe.stdout)
     if not any(stream.get("codec_type") == "audio" for stream in info.get("streams", [])):
-        raise ValueError("Tệp không có luồng âm thanh để nhận dạng.")
-    duration = float(info.get("format", {}).get("duration", 0))
-    if not math.isfinite(duration) or duration <= 0:
-        raise ValueError("Không xác định được thời lượng âm thanh.")
-    if settings.max_duration_seconds and duration > settings.max_duration_seconds:
-        raise ValueError("Media vượt thời lượng đã cấu hình trên máy chủ.")
-    if duration * 16000 * 2 + 4096 > settings.max_upload_bytes:
-        raise ValueError("Âm thanh sau giải mã vượt ngân sách dung lượng của máy chủ.")
+        raise ValueError("Media file contains no audio stream to transcribe.")
+    raw_duration = info.get("format", {}).get("duration")
+    try:
+        duration = float(raw_duration) if raw_duration not in (None, "", "N/A") else 0.0
+    except (TypeError, ValueError):
+        duration = 0.0
+    if not math.isfinite(duration):
+        duration = 0.0
+    if duration > 0:
+        if settings.max_duration_seconds and duration > settings.max_duration_seconds:
+            raise ValueError("Media exceeds the maximum configured server duration.")
+        if duration * 16000 * 2 + 4096 > settings.max_upload_bytes:
+            raise ValueError("Decoded audio exceeds the configured server upload budget.")
+    duration_cap = (
+        ["-t", str(settings.max_duration_seconds + 1)] if settings.max_duration_seconds else []
+    )
     converted = subprocess.run(
-        [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *options,
-         "-i", str(source), "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000",
-         "-c:a", "pcm_s16le", "-fs", str(settings.max_upload_bytes), str(destination)],
-        capture_output=True, timeout=900, check=False,
+        [
+            ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *options,
+            "-i", str(source), "-map", "0:a:0", "-vn", *duration_cap, "-ac", "1", "-ar", "16000",
+            "-c:a", "pcm_s16le", "-fs", str(settings.max_upload_bytes), str(destination),
+        ],
+        capture_output=True,
+        timeout=900,
+        check=False,
     )
     if converted.returncode or not destination.exists():
-        raise ValueError("Không tách được âm thanh; kiểm tra tệp media.")
+        raise ValueError("Failed to extract 16 kHz mono audio from media file.")
+    if duration <= 0:
+        with wave.open(str(destination), "rb") as wav_file:
+            rate = wav_file.getframerate() or 16000
+            duration = wav_file.getnframes() / float(rate)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("Unable to determine audio duration from media stream.")
+    if settings.max_duration_seconds and duration > settings.max_duration_seconds:
+        raise ValueError("Media exceeds the maximum configured server duration.")
     return {
         "durationSec": duration,
         "kind": "video" if any(s.get("codec_type") == "video" for s in info["streams"]) else "audio",
     }
 
 
-def process_job(directory: Path, *, analysis_only=False, service_factory=AudioAnalysisService,
-                prepare=normalize_media) -> None:
+def _apply_speaker_hint(
+    wav_path: Path,
+    segments: list,
+    expected_speakers: int | None,
+    participants: list[str],
+) -> tuple[list, str]:
+    if not expected_speakers or expected_speakers <= 0:
+        return segments, "unspecified"
+    if expected_speakers == 1:
+        solo_name = participants[0] if len(participants) == 1 else "Speaker 1"
+        return assign_single_speaker(segments, solo_name), "single_speaker_declared"
+    if wav_path.exists():
+        return cluster_speakers_from_wav(wav_path, segments, expected_speakers), "acoustic_clustering_estimated"
+    return segments, "unspecified"
+
+
+def process_job(
+    directory: Path,
+    *,
+    analysis_only=False,
+    service_factory=AudioAnalysisService,
+    prepare=normalize_media,
+    track_transcriber=transcribe_wav,
+) -> None:
     request = json.loads((directory / "request.json").read_text(encoding="utf-8"))
     prior_status = directory / "status.json"
     previous_metadata = json.loads(prior_status.read_text(encoding="utf-8")) if prior_status.exists() else {}
     metadata = {key: previous_metadata[key] for key in ("durationSec", "kind") if key in previous_metadata}
 
+    raw_expected = request.get("expectedSpeakers")
+    expected_speakers = int(raw_expected) if raw_expected not in (None, "", 0, "0") else None
+    participants = [
+        str(item).strip()
+        for item in (request.get("participants") or [])
+        if str(item).strip()
+    ]
+    speaker_tracks = request.get("speakerTracks") or []
+    audio_settings = AudioSettings()
+
     def stage(status: str, **extra):
-        atomic_json(directory / "status.json", {
-            "status": status, "pid": os.getpid(), "updatedAt": datetime.now(UTC).isoformat(),
-            **metadata, **extra,
-        })
+        atomic_json(
+            directory / "status.json",
+            {
+                "status": status,
+                "pid": os.getpid(),
+                "updatedAt": datetime.now(UTC).isoformat(),
+                **metadata,
+                **extra,
+            },
+        )
 
     stage("preparing" if not analysis_only else "analyzing")
     try:
+        attribution_mode = "unspecified"
         if analysis_only:
             previous = AudioAnalysisResult.model_validate_json(
                 (directory / "result.json").read_text(encoding="utf-8")
             )
-            service = service_factory(transcriber=lambda *_: previous.transcripts)
+            reused = previous.transcripts
+            attribution_mode = previous.speaker_attribution_mode or "unspecified"
+            if attribution_mode != "isolated_tracks" and expected_speakers:
+                reused, attribution_mode = _apply_speaker_hint(
+                    directory / "audio.wav", reused, expected_speakers, participants
+                )
+            service = service_factory(transcriber=lambda *_: reused)
+        elif speaker_tracks:
+            metadata.update(prepare(directory / request["sourceFile"], directory / "audio.wav", audio_settings))
+            track_outputs = []
+            for idx, track in enumerate(speaker_tracks):
+                track_source = directory / str(track["file"])
+                if not track_source.exists() or track_source.stat().st_size == 0:
+                    continue
+                track_wav = directory / f"speaker_track_{idx}.wav"
+                try:
+                    prepare(track_source, track_wav, audio_settings)
+                except ValueError:
+                    # Skip silent/corrupt auxiliary track while preserving active tracks.
+                    continue
+                segs = track_transcriber(track_wav, f"{directory.name}-spk-{idx}", settings=audio_settings)
+                track_outputs.append(
+                    (
+                        str(track.get("speakerId") or f"Speaker {idx + 1}"),
+                        int(track.get("offsetMs") or 0),
+                        segs,
+                    )
+                )
+            if track_outputs:
+                attribution_mode = "isolated_tracks"
+                merged = merge_isolated_track_segments(directory.name, track_outputs)
+                if not expected_speakers:
+                    expected_speakers = len(track_outputs)
+                service = service_factory(transcriber=lambda *_: merged)
+            else:
+                service = service_factory()
+        elif expected_speakers:
+            metadata.update(prepare(directory / request["sourceFile"], directory / "audio.wav", audio_settings))
+            attribution_mode = (
+                "single_speaker_declared" if expected_speakers == 1 else "acoustic_clustering_estimated"
+            )
+
+            def hinted_transcribe(src, mid):
+                raw_segs = track_transcriber(src, mid, settings=audio_settings)
+                labeled, _ = _apply_speaker_hint(directory / "audio.wav", raw_segs, expected_speakers, participants)
+                return labeled
+
+            service = service_factory(transcriber=hinted_transcribe)
         else:
-            metadata.update(prepare(directory / request["sourceFile"], directory / "audio.wav", AudioSettings()))
+            metadata.update(prepare(directory / request["sourceFile"], directory / "audio.wav", audio_settings))
             service = service_factory()
+
+        raw_started_at = request.get("meetingStartedAt")
+        meeting_started_at = None
+        if raw_started_at:
+            text_started = str(raw_started_at).strip()
+            if text_started.endswith("Z"):
+                text_started = text_started[:-1] + "+00:00"
+            meeting_started_at = datetime.fromisoformat(text_started)
+
+        meeting_metadata = {
+            "title": request.get("title"),
+            "speaker_attribution_mode": attribution_mode,
+            "expected_speakers": expected_speakers,
+            "known_participants": participants,
+            "agenda_note": request.get("agendaNote"),
+        }
+
         result = service.analyze(
-            directory / "audio.wav", directory.name,
-            invoke_llm=request.get("invokeLlm", False), profile=request.get("profile", "fast"),
+            directory / "audio.wav",
+            directory.name,
+            invoke_llm=request.get("invokeLlm", False),
+            profile=request.get("profile", "fast"),
+            meeting_started_at=meeting_started_at,
+            workspace_context=request.get("workspaceContext"),
+            meeting_metadata=meeting_metadata,
             on_stage=stage,
             on_transcript=lambda result: atomic_json(directory / "result.json", result.model_dump(mode="json")),
         )
@@ -91,7 +228,10 @@ def process_job(directory: Path, *, analysis_only=False, service_factory=AudioAn
         stage("ready")
     except Exception:
         # Keep any prior transcript and source. Do not expose credentials or provider internals.
-        stage("failed", errorMessage="Xử lý chưa hoàn tất. Kiểm tra FFmpeg, model ASR và log máy chủ rồi thử lại.")
+        stage(
+            "failed",
+            errorMessage="Processing did not complete. Check FFmpeg, ASR models, and server logs before retrying.",
+        )
         raise
 
 
