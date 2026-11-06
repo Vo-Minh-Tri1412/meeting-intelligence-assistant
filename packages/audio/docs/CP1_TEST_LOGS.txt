@@ -1,0 +1,421 @@
+CP1 — actual terminal evidence (2026-11-05)
+
+===== Final scope/whitespace verification =====
+COMMAND:
+$cp1Code = @'
+import hashlib,pathlib,subprocess
+root=pathlib.Path('.')
+paths=sorted([p for p in root.glob('packages/audio/src/**/*.py') if p.name!='_asr_normalization.py']+list(root.glob('packages/contracts/src/**/*.py'))+[root/'packages/audio/pyproject.toml',root/'pyproject.toml',root/'uv.lock'])
+h=hashlib.sha256()
+for p in paths:
+ h.update(str(p).encode());h.update(p.read_bytes())
+assert h.hexdigest()=='2e05d3791be834dcc5361807c02e45a848e79b6ef1b2b788365e234fb9fe14ea'
+print('Protected existing source/contracts/dependencies: 44/44 byte-identical')
+new=['packages/audio/src/meeting_audio/application/_asr_normalization.py','packages/audio/tests/unit/test_asr_normalization.py','packages/audio/docs/CP1_IMPLEMENTATION_REPORT.md','packages/audio/docs/CP1_TEST_LOGS.txt','packages/audio/docs/CP1_GIT_DIFF.txt']
+for name in new:
+ p=root/name
+ text=p.read_text(encoding='utf-8')
+ bad=[i for i,line in enumerate(text.splitlines(),1) if line.rstrip()!=line]
+ assert not bad,(name,bad)
+ print(name,'bytes=',p.stat().st_size,'trailing_whitespace=none')
+assert subprocess.call(['git','diff','--check'])==0
+assert subprocess.call(['git','diff','--cached','--check'])==0
+print('HEAD/MERGE_HEAD unchanged:')
+print(subprocess.check_output(['git','rev-parse','HEAD','MERGE_HEAD'],text=True))
+print('CP1 files are untracked, not staged:')
+print(subprocess.check_output(['git','status','--short','--']+new,text=True))
+'@
+uv run --locked --no-sync python -X utf8 -B -c $cp1Code
+EXIT CODE: 0
+OUTPUT:
+Protected existing source/contracts/dependencies: 44/44 byte-identical
+packages/audio/src/meeting_audio/application/_asr_normalization.py bytes= 11331 trailing_whitespace=none
+packages/audio/tests/unit/test_asr_normalization.py bytes= 13225 trailing_whitespace=none
+packages/audio/docs/CP1_IMPLEMENTATION_REPORT.md bytes= 39914 trailing_whitespace=none
+packages/audio/docs/CP1_TEST_LOGS.txt bytes= 28094 trailing_whitespace=none
+packages/audio/docs/CP1_GIT_DIFF.txt bytes= 26445 trailing_whitespace=none
+HEAD/MERGE_HEAD unchanged:
+6b93a1a76a9950777e01f215559cd97620274e00
+e1b7fb170463a6df8b8a10be6f83b1331dbe5199
+
+CP1 files are untracked, not staged:
+?? packages/audio/docs/CP1_GIT_DIFF.txt
+?? packages/audio/docs/CP1_IMPLEMENTATION_REPORT.md
+?? packages/audio/docs/CP1_TEST_LOGS.txt
+?? packages/audio/src/meeting_audio/application/_asr_normalization.py
+?? packages/audio/tests/unit/test_asr_normalization.py
+
+
+
+Working directory: C:\file\meeting-intelligence-assistant
+All stdout/stderr below comes directly from executed tools. Text line endings normalized when saved. No historical 321-pass result is reused. Quiet runs have no numeric summary because repo defaults also contain -q; summary re-runs explicitly clear addopts. The first external ASR-contract invocation failed collection; the corrected PYTHONPATH invocation is retained separately. No acoustic model inference or audio from test_data was used.
+
+
+===== focused =====
+COMMAND:
+uv run --locked --no-sync pytest packages/audio/tests/unit/test_asr_normalization.py -vv --tb=short
+EXIT CODE: 0
+OUTPUT:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 56 items
+
+packages/audio/tests/unit/test_asr_normalization.py::test_s01_fully_timed_with_exact_character_evidence PASSED [  1%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s02_nonempty_text_without_word_list PASSED [  3%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s03_all_words_untimed_remain_missing PASSED [  5%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s04_mixed_alignment_keeps_full_original_text PASSED [  7%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s05_partial_pair_is_invalid_not_unavailable[None-0.3] PASSED [  8%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s05_partial_pair_is_invalid_not_unavailable[0.1-None] PASSED [ 10%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s06_outside_crop_is_invalid_and_never_clamped[-0.1-0.3] PASSED [ 12%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s06_outside_crop_is_invalid_and_never_clamped[1.9-2.1] PASSED [ 14%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s15_full_text_with_only_partial_word_coverage PASSED [ 16%]
+packages/audio/tests/unit/test_asr_normalization.py::test_numeric_timestamps_do_not_establish_model_provenance_or_coverage PASSED [ 17%]
+packages/audio/tests/unit/test_asr_normalization.py::test_explicit_estimated_provenance_survives_exact_coverage PASSED [ 19%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[nan-0.3] PASSED [ 21%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[0.1-inf] PASSED [ 23%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[-inf-0.3] PASSED [ 25%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[True-0.3] PASSED [ 26%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[0.1-0.3] PASSED [ 28%]
+packages/audio/tests/unit/test_asr_normalization.py::test_reversed_timing_is_not_repaired PASSED [ 30%]
+packages/audio/tests/unit/test_asr_normalization.py::test_zero_duration_point_is_supported_without_expansion PASSED [ 32%]
+packages/audio/tests/unit/test_asr_normalization.py::test_empty_success_is_not_missing_text[None] PASSED [ 33%]
+packages/audio/tests/unit/test_asr_normalization.py::test_empty_success_is_not_missing_text[words1] PASSED [ 35%]
+packages/audio/tests/unit/test_asr_normalization.py::test_missing_and_none_text_are_distinct_from_empty[value0-MISSING_TEXT-False] PASSED [ 37%]
+packages/audio/tests/unit/test_asr_normalization.py::test_missing_and_none_text_are_distinct_from_empty[value1-INVALID_TEXT-True] PASSED [ 39%]
+packages/audio/tests/unit/test_asr_normalization.py::test_unicode_normalization_is_never_applied_to_original_text PASSED [ 41%]
+packages/audio/tests/unit/test_asr_normalization.py::test_punctuation_without_alignment_prevents_complete_coverage PASSED [ 42%]
+packages/audio/tests/unit/test_asr_normalization.py::test_whitespace_gaps_are_exactly_preserved_with_complete_lexical_coverage PASSED [ 44%]
+packages/audio/tests/unit/test_asr_normalization.py::test_no_fuzzy_or_join_based_coverage_inference PASSED [ 46%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans0] PASSED [ 48%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans1] PASSED [ 50%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans2] PASSED [ 51%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans3] PASSED [ 53%]
+packages/audio/tests/unit/test_asr_normalization.py::test_input_snapshot_is_deeply_detached_and_output_frozen PASSED [ 55%]
+packages/audio/tests/unit/test_asr_normalization.py::test_repeated_normalization_is_deterministic PASSED [ 57%]
+packages/audio/tests/unit/test_asr_normalization.py::test_session_absolute_input_never_receives_crop_offset_twice PASSED [ 58%]
+packages/audio/tests/unit/test_asr_normalization.py::test_projected_metadata_cannot_be_declared_crop_relative PASSED [ 60%]
+packages/audio/tests/unit/test_asr_normalization.py::test_conflicting_crop_metadata_is_invalid PASSED [ 62%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop0] PASSED [ 64%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop1] PASSED [ 66%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop2] PASSED [ 67%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop3] PASSED [ 69%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop4] PASSED [ 71%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[nan] PASSED [ 73%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[inf] PASSED [ 75%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[-0.1] PASSED [ 76%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[1.1] PASSED [ 78%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[True] PASSED [ 80%]
+packages/audio/tests/unit/test_asr_normalization.py::test_provenance_must_be_consistent_with_timing_availability PASSED [ 82%]
+packages/audio/tests/unit/test_asr_normalization.py::test_bad_invocation_metadata_raises_instead_of_guessing PASSED [ 83%]
+packages/audio/tests/unit/test_asr_normalization.py::test_exact_crop_endpoints_are_valid_in_both_coordinate_systems PASSED [ 85%]
+packages/audio/tests/unit/test_asr_normalization.py::test_absolute_timing_before_crop_is_rejected_not_shifted PASSED [ 87%]
+packages/audio/tests/unit/test_asr_normalization.py::test_exact_nfd_character_mapping_can_confirm_text_coverage PASSED [ 89%]
+packages/audio/tests/unit/test_asr_normalization.py::test_tokenization_difference_without_character_mapping_stays_unknown PASSED [ 91%]
+packages/audio/tests/unit/test_asr_normalization.py::test_overlapping_character_spans_are_invalid PASSED [ 92%]
+packages/audio/tests/unit/test_asr_normalization.py::test_declared_model_without_timestamps_is_a_provenance_error PASSED [ 94%]
+packages/audio/tests/unit/test_asr_normalization.py::test_word_content_cannot_turn_empty_text_into_successful_silence PASSED [ 96%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_word_list_is_invalid_but_original_text_survives PASSED [ 98%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_mutable_context_is_detached_in_diagnostic_snapshot PASSED [100%]
+
+============================= 56 passed in 0.37s ==============================
+
+
+===== asr_contracts =====
+COMMAND:
+uv run --locked --no-sync pytest C:/file/VAD_ASR_Diarization/tests/test_asr_adapter_architecture.py -vv --tb=short
+EXIT CODE: 1
+OUTPUT:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 0 items / 1 error
+
+=================================== ERRORS ====================================
+_ ERROR collecting VAD_ASR_Diarization/tests/test_asr_adapter_architecture.py _
+ImportError while importing test module 'C:\file\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+.venv\Lib\site-packages\_pytest\python.py:498: in importtestmodule
+    mod = import_path(
+.venv\Lib\site-packages\_pytest\pathlib.py:587: in import_path
+    importlib.import_module(module_name)
+C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\importlib\__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen importlib._bootstrap>:1387: in _gcd_import
+    ???
+<frozen importlib._bootstrap>:1360: in _find_and_load
+    ???
+<frozen importlib._bootstrap>:1331: in _find_and_load_unlocked
+    ???
+<frozen importlib._bootstrap>:935: in _load_unlocked
+    ???
+.venv\Lib\site-packages\_pytest\assertion\rewrite.py:186: in exec_module
+    exec(co, module.__dict__)
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py:9: in <module>
+    from ASR import (
+E   ModuleNotFoundError: No module named 'ASR'
+=========================== short test summary info ===========================
+ERROR ..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+============================== 1 error in 0.37s ===============================
+
+
+===== asr_contracts_fixed =====
+COMMAND:
+$env:PYTHONPATH = 'C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest C:/file/VAD_ASR_Diarization/tests/test_asr_adapter_architecture.py -o 'addopts=' -vv --tb=short
+EXIT CODE: 0
+OUTPUT:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 14 items
+
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_1_create_asr_request_from_valid_segment_audio PASSED [  7%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_2_fake_backend_receives_correct_segment_metadata_and_sample_rate PASSED [ 14%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_3_sentence_level_transcript_without_word_timestamps_is_valid PASSED [ 21%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_4_word_level_timestamps_projected_correctly_to_absolute_timeline PASSED [ 28%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_5_timestamps_use_crop_start_as_origin_not_speech_start PASSED [ 35%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_6_negative_timestamp_rejected PASSED [ 42%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_7_timestamp_exceeding_crop_interval_rejected PASSED [ 50%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_8_inverted_timestamp_start_greater_than_end_rejected PASSED [ 57%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_9_incomplete_timestamp_pair_rejected PASSED [ 64%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_10_no_word_alignment_does_not_invent_alignment PASSED [ 71%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_11_projection_does_not_mutate_raw_asr_result PASSED [ 78%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_12_segment_id_preserved_and_mismatch_rejected PASSED [ 85%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_13_supported_sample_rates_8k_and_16k PASSED [ 92%]
+..\VAD_ASR_Diarization\tests\test_asr_adapter_architecture.py::test_14_input_audio_waveform_and_metadata_not_mutated PASSED [100%]
+
+============================= 14 passed in 1.43s ==============================
+
+
+===== audio =====
+COMMAND:
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest packages/audio/tests -q
+EXIT CODE: 0
+OUTPUT:
+........................................................................ [ 19%]
+........................................................................ [ 39%]
+........................................................................ [ 59%]
+........................................................................ [ 79%]
+........................................................................ [ 99%]
+...                                                                      [100%]
+
+
+===== audio_summary =====
+COMMAND:
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest packages/audio/tests -o 'addopts=' -q
+EXIT CODE: 0
+OUTPUT:
+........................................................................ [ 19%]
+........................................................................ [ 39%]
+........................................................................ [ 59%]
+........................................................................ [ 79%]
+........................................................................ [ 99%]
+...                                                                      [100%]
+363 passed in 3.29s
+
+
+===== full =====
+COMMAND:
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest -q
+EXIT CODE: 0
+OUTPUT:
+........................................................................ [ 19%]
+........................................................................ [ 38%]
+........................................................................ [ 57%]
+........................................................................ [ 76%]
+........................................................................ [ 95%]
+.................                                                        [100%]
+
+
+===== full_summary =====
+COMMAND:
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest -o 'addopts=' -q
+EXIT CODE: 0
+OUTPUT:
+........................................................................ [ 19%]
+........................................................................ [ 38%]
+........................................................................ [ 57%]
+........................................................................ [ 76%]
+........................................................................ [ 95%]
+.................                                                        [100%]
+377 passed in 3.41s
+
+
+===== lint =====
+COMMAND:
+uv run --locked --no-sync ruff check packages/audio --output-format concise
+EXIT CODE: 0
+OUTPUT:
+All checks passed!
+
+
+===== whitespace =====
+COMMAND:
+git diff --check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; git diff --cached --check; exit $LASTEXITCODE
+EXIT CODE: 0
+OUTPUT:
+
+
+===== protected =====
+COMMAND:
+$cp1Code = @'
+import hashlib,pathlib,json,subprocess
+root=pathlib.Path('.')
+paths=sorted([p for p in root.glob('packages/audio/src/**/*.py') if p.name!='_asr_normalization.py']+list(root.glob('packages/contracts/src/**/*.py'))+[root/'packages/audio/pyproject.toml',root/'pyproject.toml',root/'uv.lock'])
+h=hashlib.sha256()
+for p in paths:
+ h.update(str(p).encode());h.update(p.read_bytes())
+print(json.dumps({'protected_files':len(paths),'sha256':h.hexdigest()}))
+print('Existing production argument signatures and dependencies: byte-identical protected files')
+print('Package exports contain no normalization re-export:')
+print(subprocess.check_output(['git','diff','--','packages/audio/src/meeting_audio/__init__.py','packages/audio/src/meeting_audio/application/__init__.py','packages/audio/pyproject.toml','pyproject.toml','uv.lock'],text=True))
+print('Prior phase hashes:')
+print(subprocess.check_output(['git','hash-object','packages/audio/src/meeting_audio/application/vad_handoff_bridge.py','packages/audio/tests/unit/test_vad_handoff_bridge.py','packages/audio/tests/integration/test_existing_vad_asr_bridge.py'],text=True))
+'@
+uv run --locked --no-sync python -B -c $cp1Code
+EXIT CODE: 0
+OUTPUT:
+{"protected_files": 44, "sha256": "2e05d3791be834dcc5361807c02e45a848e79b6ef1b2b788365e234fb9fe14ea"}
+Existing production argument signatures and dependencies: byte-identical protected files
+Package exports contain no normalization re-export:
+
+Prior phase hashes:
+79ae26a59d7ab84d54e624ec1e22b17d949cf77f
+6cce1a1371ef7dae9b5776403de69278b2904774
+a41e6df07688f09c9d23e6008ace6ce6f28488de
+
+
+
+===== real_objects =====
+COMMAND:
+$env:PYTHONPATH = 'C:\file\VAD_ASR_Diarization'
+$cp1Code = @'
+from ASR.contracts import ASRResult, WordResult
+from ASR.projector import ASRResultProjector
+from VAD.pipeline.asr_contracts import make_speech_segment_audio
+from VAD.pipeline.contracts import VADSegment
+from meeting_audio.application._asr_normalization import normalize_asr_result,Coordinates,CropBounds,Provenance
+import numpy as np
+seg=make_speech_segment_audio(np.zeros(32000,dtype=np.float32),16000,VADSegment(0.5,1.0),17)
+raw=ASRResult(segment_id=17,text='Xin chào!',words=(WordResult('Xin',0.1,0.2),WordResult('chào!',None,None)))
+projected=ASRResultProjector().project(raw,seg)
+ctx=CropBounds(seg.crop_start_time_s,seg.crop_end_time_s,16000,seg.crop_start_sample,seg.crop_end_sample)
+out=normalize_asr_result(projected,coordinates=Coordinates.SESSION_ABSOLUTE,crop=ctx)
+assert out.valid and out.original_text=='Xin chào!'
+assert out.words[0].session_start_s==projected.words[0].start_s
+assert out.words[0].provenance is Provenance.UNKNOWN
+assert out.words[1].start_s is None
+print('Actual ASRResult -> projector -> internal normalization: PASS; mixed timing; UNKNOWN numeric provenance; no inference; no test_data files')
+'@
+uv run --locked --no-sync python -B -c $cp1Code
+EXIT CODE: 0
+OUTPUT:
+Actual ASRResult -> projector -> internal normalization: PASS; mixed timing; UNKNOWN numeric provenance; no inference; no test_data files
+
+
+===== Iterative development runs =====
+An initial focused run completed 47 passed in 0.32s (exit 0); raw output is in the chat execution history, not this saved log. The next 55-case iteration is captured below. Final evidence uses the later 56-case run.
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 55 items
+
+packages/audio/tests/unit/test_asr_normalization.py::test_s01_fully_timed_with_exact_character_evidence PASSED [  1%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s02_nonempty_text_without_word_list PASSED [  3%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s03_all_words_untimed_remain_missing PASSED [  5%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s04_mixed_alignment_keeps_full_original_text PASSED [  7%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s05_partial_pair_is_invalid_not_unavailable[None-0.3] PASSED [  9%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s05_partial_pair_is_invalid_not_unavailable[0.1-None] PASSED [ 10%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s06_outside_crop_is_invalid_and_never_clamped[-0.1-0.3] PASSED [ 12%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s06_outside_crop_is_invalid_and_never_clamped[1.9-2.1] PASSED [ 14%]
+packages/audio/tests/unit/test_asr_normalization.py::test_s15_full_text_with_only_partial_word_coverage PASSED [ 16%]
+packages/audio/tests/unit/test_asr_normalization.py::test_numeric_timestamps_do_not_establish_model_provenance_or_coverage PASSED [ 18%]
+packages/audio/tests/unit/test_asr_normalization.py::test_explicit_estimated_provenance_survives_exact_coverage PASSED [ 20%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[nan-0.3] PASSED [ 21%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[0.1-inf] PASSED [ 23%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[-inf-0.3] PASSED [ 25%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[True-0.3] PASSED [ 27%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_numeric_timing_has_explicit_diagnostics[0.1-0.3] PASSED [ 29%]
+packages/audio/tests/unit/test_asr_normalization.py::test_reversed_timing_is_not_repaired PASSED [ 30%]
+packages/audio/tests/unit/test_asr_normalization.py::test_zero_duration_point_is_supported_without_expansion PASSED [ 32%]
+packages/audio/tests/unit/test_asr_normalization.py::test_empty_success_is_not_missing_text[None] PASSED [ 34%]
+packages/audio/tests/unit/test_asr_normalization.py::test_empty_success_is_not_missing_text[words1] PASSED [ 36%]
+packages/audio/tests/unit/test_asr_normalization.py::test_missing_and_none_text_are_distinct_from_empty[value0-MISSING_TEXT-False] PASSED [ 38%]
+packages/audio/tests/unit/test_asr_normalization.py::test_missing_and_none_text_are_distinct_from_empty[value1-INVALID_TEXT-True] PASSED [ 40%]
+packages/audio/tests/unit/test_asr_normalization.py::test_unicode_normalization_is_never_applied_to_original_text PASSED [ 41%]
+packages/audio/tests/unit/test_asr_normalization.py::test_punctuation_without_alignment_prevents_complete_coverage PASSED [ 43%]
+packages/audio/tests/unit/test_asr_normalization.py::test_whitespace_gaps_are_exactly_preserved_with_complete_lexical_coverage PASSED [ 45%]
+packages/audio/tests/unit/test_asr_normalization.py::test_no_fuzzy_or_join_based_coverage_inference PASSED [ 47%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans0] PASSED [ 49%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans1] PASSED [ 50%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans2] PASSED [ 52%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_character_offsets_never_confirm_coverage[spans3] PASSED [ 54%]
+packages/audio/tests/unit/test_asr_normalization.py::test_input_snapshot_is_deeply_detached_and_output_frozen PASSED [ 56%]
+packages/audio/tests/unit/test_asr_normalization.py::test_repeated_normalization_is_deterministic PASSED [ 58%]
+packages/audio/tests/unit/test_asr_normalization.py::test_session_absolute_input_never_receives_crop_offset_twice PASSED [ 60%]
+packages/audio/tests/unit/test_asr_normalization.py::test_projected_metadata_cannot_be_declared_crop_relative PASSED [ 61%]
+packages/audio/tests/unit/test_asr_normalization.py::test_conflicting_crop_metadata_is_invalid PASSED [ 63%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop0] PASSED [ 65%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop1] PASSED [ 67%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop2] PASSED [ 69%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop3] PASSED [ 70%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_crop_or_sample_metadata_retains_text[crop4] PASSED [ 72%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[nan] PASSED [ 74%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[inf] PASSED [ 76%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[-0.1] PASSED [ 78%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[1.1] PASSED [ 80%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_confidence_is_not_clamped_or_defaulted[True] PASSED [ 81%]
+packages/audio/tests/unit/test_asr_normalization.py::test_provenance_must_be_consistent_with_timing_availability PASSED [ 83%]
+packages/audio/tests/unit/test_asr_normalization.py::test_bad_invocation_metadata_raises_instead_of_guessing PASSED [ 85%]
+packages/audio/tests/unit/test_asr_normalization.py::test_exact_crop_endpoints_are_valid_in_both_coordinate_systems PASSED [ 87%]
+packages/audio/tests/unit/test_asr_normalization.py::test_absolute_timing_before_crop_is_rejected_not_shifted PASSED [ 89%]
+packages/audio/tests/unit/test_asr_normalization.py::test_exact_nfd_character_mapping_can_confirm_text_coverage PASSED [ 90%]
+packages/audio/tests/unit/test_asr_normalization.py::test_tokenization_difference_without_character_mapping_stays_unknown PASSED [ 92%]
+packages/audio/tests/unit/test_asr_normalization.py::test_overlapping_character_spans_are_invalid PASSED [ 94%]
+packages/audio/tests/unit/test_asr_normalization.py::test_declared_model_without_timestamps_is_a_provenance_error PASSED [ 96%]
+packages/audio/tests/unit/test_asr_normalization.py::test_word_content_cannot_turn_empty_text_into_successful_silence PASSED [ 98%]
+packages/audio/tests/unit/test_asr_normalization.py::test_invalid_word_list_is_invalid_but_original_text_survives PASSED [100%]
+
+============================= 55 passed in 0.33s ==============================
+All checks passed!
+
+===== Diff export encoding failure (not a test/product failure) =====
+First diff export used Python's default cp1252 stdout and exited 1 while printing Vietnamese test source. Below is its captured output; the corrected UTF-8 export succeeded and is saved in CP1_GIT_DIFF.txt.
+gment_id = getattr(result, "segment_id", None)
++    if isinstance(segment_id, Integral) and not isinstance(segment_id, bool):
++        segment_id = int(segment_id)
++    elif not isinstance(segment_id, str):
++        segment_id = None
++    backend = getattr(result, "backend_name", None)
++    return NormalizedResult(
++        text, present, segment_id, backend if isinstance(backend, str) else None,
++        coordinates, bounds, None if raw_words is None else tuple(words),
++        timing, coverage, tuple(issues),
++    )
+Traceback (most recent call last):
+  File "<string>", line 5, in <module>
+  File "C:\Users\minhq\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode character '\u1ec7' in position 1682: character maps to <undefined>
+
+Untracked CP1 file: unified diff against empty file
+
+
