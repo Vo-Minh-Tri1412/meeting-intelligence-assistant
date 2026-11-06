@@ -149,11 +149,12 @@ class OnlineSpeakerRegistry:
         """Match an embedding to an existing speaker, register a new speaker, or reject as uncertain.
 
         Returns ``SpeakerResult(speaker_id=None, confidence=0.0)`` when:
-        - ``embedding`` is ``None`` or shorter than ``min_speech_ms``
+        - ``embedding`` is ``None``, shorter than ``min_speech_ms``, or has zero confidence
         - Two registered speakers have high similarity within ``overlap_margin`` (overlapping speech)
         - ``max_speakers`` is reached and the embedding does not match any registered speaker
         """
-        if embedding is None or embedding.speech_duration_ms < self.min_speech_ms:
+        if (embedding is None or embedding.speech_duration_ms < self.min_speech_ms
+                or embedding.confidence <= 0.0):
             return SpeakerResult(speaker_id=None, confidence=0.0)
 
         if self._dimension is not None and embedding.dimension != self._dimension:

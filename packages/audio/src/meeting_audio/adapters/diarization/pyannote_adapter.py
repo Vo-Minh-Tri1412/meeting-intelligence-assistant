@@ -1,4 +1,4 @@
-"""Primary SpeakerDiarizerPort adapter backed by pyannote/WeSpeaker embeddings and OnlineSpeakerRegistry."""
+"""Speaker adapter with injectable embeddings/registry; default extraction is spectral."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def _merge_adjacent_turns(turns: list[SpeakerTurn]) -> list[SpeakerTurn]:
 
 
 class PyannoteDiarizer(SpeakerDiarizerPort):
-    """Deep neural speaker diarization adapter with online cosine-centroid tracking."""
+    """Online turn/centroid adapter; its class/model name does not load a neural model."""
 
     def __init__(
         self,

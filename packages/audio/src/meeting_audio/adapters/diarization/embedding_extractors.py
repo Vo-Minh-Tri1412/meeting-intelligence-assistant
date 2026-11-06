@@ -4,15 +4,15 @@ Provides:
 1. ``AcousticSpectralEmbeddingExtractor``: Zero-dependency, gain-invariant, deterministic
    spectral/cepstral/formant speaker embedding extractor in pure NumPy for CPU fallback
    and deterministic CI verification (Project Decision 14).
-2. ``PretrainedSpeakerEmbeddingExtractor``: Production adapter supporting lazy-loaded
-   neural speaker verification models (``pyannote/wespeaker-voxceleb-resnet34-LM``,
-   ``sherpa-onnx`` / ONNX Runtime speaker models, or custom callable backends) with
-   automatic fallback to ``AcousticSpectralEmbeddingExtractor``.
+2. ``PretrainedSpeakerEmbeddingExtractor``: Caller-injected embedding callable or
+   deterministic spectral fallback. A model name does not load a neural model.
+   Diagnostics identify the executed path, not the accuracy of its embeddings.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -22,6 +22,19 @@ from meeting_audio.domain.speaker_turn import SpeakerEmbedding
 from meeting_audio.ports.speaker_embedding import SpeakerEmbeddingExtractorPort
 
 EmbeddingBackendCallable = Callable[[np.ndarray, int], np.ndarray]
+
+
+@dataclass(frozen=True)
+class EmbeddingDiagnostic:
+    """Latest extraction only; callable execution is not proof of neural inference."""
+
+    requested_model: str
+    selected_backend: str
+    status: str
+    executed_backend: str | None = None
+    speech_duration_ms: int = 0
+    dimension: int | None = None
+    error_type: str | None = None
 
 
 def extract_active_speech_samples(
@@ -49,6 +62,10 @@ def extract_active_speech_samples(
     tuple[np.ndarray, int, float]
         ``(active_samples, active_speech_duration_ms, energy_confidence)``
     """
+    samples = np.asarray(samples)
+    if (samples.ndim != 1 or not np.issubdtype(samples.dtype, np.number)
+            or np.iscomplexobj(samples) or not np.all(np.isfinite(samples))):
+        raise ValueError("speech samples must be finite real mono audio")
     if samples.size == 0 or sample_rate <= 0:
         return np.empty(0, dtype=np.float32), 0, 0.0
 
@@ -173,7 +190,12 @@ class AcousticSpectralEmbeddingExtractor(SpeakerEmbeddingExtractorPort):
 
 
 class PretrainedSpeakerEmbeddingExtractor(SpeakerEmbeddingExtractorPort):
-    """Neural speaker embedding extractor with lazy model loading and deterministic CPU fallback."""
+    """Injected callable or spectral fallback, without automatic model loading.
+
+    Backend exceptions remain errors; a selected callable never silently degrades
+    to spectral extraction. ``last_diagnostic`` is per-instance last-call state.
+    Existing extract return types and successful valid-input behavior are preserved.
+    """
 
     def __init__(
         self,
@@ -193,23 +215,44 @@ class PretrainedSpeakerEmbeddingExtractor(SpeakerEmbeddingExtractorPort):
             min_speech_ms=min_speech_ms,
         )
         self._inference_model: Any = None
+        self._last_diagnostic = EmbeddingDiagnostic(model_name, self.backend_kind, "not_run")
+
+    @property
+    def backend_kind(self) -> str:
+        if self._embed_fn is not None:
+            return "injected_callable"
+        return ("spectral_fallback" if type(self._fallback) is AcousticSpectralEmbeddingExtractor
+                else "custom_fallback")
+
+    @property
+    def last_diagnostic(self) -> EmbeddingDiagnostic:
+        return self._last_diagnostic
 
     def extract(self, audio_slice: AudioSlice) -> SpeakerEmbedding | None:
-        """Extract an L2-normalized speaker embedding using the neural backend or fallback."""
-        active, speech_ms, conf = extract_active_speech_samples(
-            audio_slice.samples,
-            audio_slice.sample_rate,
-            energy_threshold=self.energy_threshold,
-        )
-        if speech_ms < self.min_speech_ms or active.size == 0:
-            return None
-
-        if self._embed_fn is not None:
-            raw_vec = np.asarray(self._embed_fn(active, audio_slice.sample_rate), dtype=np.float32)
-            return SpeakerEmbedding(
-                vector=raw_vec,
-                speech_duration_ms=speech_ms,
-                confidence=conf,
+        """Extract without inventing neural capability or treating invalid audio as silence."""
+        selected, executed, speech_ms = self.backend_kind, None, 0
+        try:
+            active, speech_ms, conf = extract_active_speech_samples(
+                audio_slice.samples, audio_slice.sample_rate,
+                energy_threshold=self.energy_threshold,
             )
-
-        return self._fallback.extract(audio_slice)
+            if active.size == 0 or speech_ms < self.min_speech_ms:
+                status = "no_active_speech" if active.size == 0 else "insufficient_speech"
+                self._last_diagnostic = EmbeddingDiagnostic(
+                    self.model_name, selected, status, speech_duration_ms=speech_ms)
+                return None
+            executed = selected
+            if self._embed_fn is not None:
+                raw_vec = np.asarray(self._embed_fn(active, audio_slice.sample_rate), dtype=np.float32)
+                result = SpeakerEmbedding(raw_vec, speech_ms, conf)
+            else:
+                result = self._fallback.extract(audio_slice)
+            self._last_diagnostic = EmbeddingDiagnostic(
+                self.model_name, selected, "embedding" if result is not None else "no_embedding",
+                executed, speech_ms, result.dimension if result is not None else None)
+            return result
+        except Exception as exc:
+            self._last_diagnostic = EmbeddingDiagnostic(
+                self.model_name, selected, "error", executed, speech_ms,
+                error_type=type(exc).__name__)
+            raise
