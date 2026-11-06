@@ -52,9 +52,8 @@ ML gating/escalation, final reconciliation and durable LLM checkpoints are also 
 - `/audio-demo` is explicitly an **integration test UI**, added while normalizing the audio work.
 - The React workspace and meeting UI originate in PR #12. The integration follow-up repairs
   path/contract synchronization, room authorization, password/session handling and optional Redis behavior.
-- `/calendar`, `/history`, `/meeting/:id` and `/media/:id` are visual test pages with a visible
-  preview notice. AI panels are mounted in the meeting/media previews; their mock data,
-  simulated processing and local approve/edit state do not represent live model calls or saved changes.
+- `/workspace` uploads and `/history?tab=uploads` use authenticated Node media APIs. File uploads persist under runtime/media; a queued Python worker runs FFmpeg, ASR and optional Gemini. `/media/:id` shows real transcript/analysis and supports reload, seeking and AI-only retry.
+- Calendar and online meeting previews still use mocks. Uploaded media does not fabricate task/calendar proposals.
 - `/workspace` and `/meet/:id` retain the backend-connected meeting prototype. The latter
   is distinct from the mock `/meeting/:id` route and has no live ASR/Gemini panel connection.
 - README screenshots use fictional API responses and synthetic media. See the asset provenance note.

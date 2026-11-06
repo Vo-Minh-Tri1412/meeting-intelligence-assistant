@@ -1,4 +1,6 @@
 const STATUS_CONFIG = {
+  queued: { label: "Đang chờ xử lý", className: "badge-info" },
+  preparing: { label: "Đang tách âm thanh", className: "badge-warning" },
   // Trạng thái xử lý media
   uploading: { label: "Đang tải lên", className: "badge-info" },
   transcribing: { label: "Đang chuyển thành văn bản", className: "badge-warning" },
@@ -10,7 +12,7 @@ const STATUS_CONFIG = {
   edited: { label: "Đã sửa", className: "badge-primary badge-outline" },
 };
 
-export const PROCESSING_STATUSES = ["uploading", "transcribing", "analyzing"];
+export const PROCESSING_STATUSES = ["uploading", "queued", "preparing", "transcribing", "analyzing"];
 
 /**
  * StatusBadge — badge trạng thái xử lý / duyệt.
