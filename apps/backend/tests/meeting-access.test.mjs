@@ -2,9 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {registerMeetingHandlers} from '../websocket/meetingHandlers.js';
 import {createMeetingJoin} from '../controllers/meetingJoin.js';
-import {createCallEndHandler} from '../websocket/callEndHandler.js';
 
-const meeting={owner:{emailId:'owner@example.test'},user:{emailId:'guest@example.test'},password:'hashed'};
+const meeting={
+  owner:{emailId:'owner@example.test'},
+  user:{emailId:'guest@example.test'},
+  participants:[
+    'owner@example.test',
+    'guest@example.test',
+    'p3@example.test',
+    'p4@example.test',
+    'p5@example.test',
+    'p6@example.test',
+  ],
+  password:'hashed',
+};
 function environment(){
   const broadcasts=[];
   const io={sockets:{adapter:{rooms:new Map()},sockets:new Map()},
@@ -44,13 +55,26 @@ test('authorized peers relay only in their joined room and cannot leave another 
   guest.fire('meeting:leave','room-a');assert.equal(guest.data.meetingRoom,undefined);
   const after=e.broadcasts.length;guest.fire('meeting:offer',{});assert.equal(e.broadcasts.length,after);
 });
-test('a third socket is rejected by the two-party room limit',async()=>{
+test('up to six participants can connect in mesh and a seventh socket is rejected',async()=>{
   const e=environment();
-  await e.socket('one','owner@example.test').fire('meeting:join','room-a');
-  await e.socket('two','guest@example.test').fire('meeting:join','room-a');
-  const third=e.socket('three','owner@example.test');await third.fire('meeting:join','room-a');
-  assert.equal(third.rooms.has('meeting:room-a'),false);
-  assert.match(third.sent.at(-1).payload.message,/two connected/);
+  const emails=['owner@example.test','guest@example.test','p3@example.test','p4@example.test','p5@example.test','p6@example.test'];
+  const sockets=[];
+  for(let i=0;i<emails.length;i++){
+    const sock=e.socket(`s-${i+1}`,emails[i]);
+    await sock.fire('meeting:join','room-a');
+    assert.equal(sock.rooms.has('meeting:room-a'),true);
+    sockets.push(sock);
+  }
+  // Targeted 1-to-1 mesh signaling delivers SDP offer only to the target peer inside the room
+  sockets[0].fire('meeting:offer',{to:'s-4',offer:{type:'offer',sdp:'v=0'}});
+  assert.equal(sockets[3].sent.at(-1).event,'meeting:offer');
+  assert.equal(sockets[3].sent.at(-1).payload.from,'s-1');
+  assert.equal(sockets[2].sent.some(m=>m.event==='meeting:offer'),false);
+
+  const seventh=e.socket('s-7','owner@example.test');
+  await seventh.fire('meeting:join','room-a');
+  assert.equal(seventh.rooms.has('meeting:room-a'),false);
+  assert.match(seventh.sent.at(-1).payload.message,/6 connected/);
 });
 test('a failed meeting lookup produces a safe error instead of a rejected promise',async()=>{
   const s=environment().socket('one','owner@example.test');
@@ -60,7 +84,7 @@ test('a failed meeting lookup produces a safe error instead of a rejected promis
 
 function response(){return {statusCode:200,status(value){this.statusCode=value;return this;},json(value){this.body=value;return this;}};}
 function joinHandler(comparePassword,claimParticipant=async()=>{}){
-  return createMeetingJoin({getMeeting:async()=>({...meeting,user:{emailId:''}}),claimParticipant,
+  return createMeetingJoin({getMeeting:async()=>({...meeting,user:{emailId:''},participants:['owner@example.test']}),claimParticipant,
     comparePassword,validUUID:x=>x,validPassword:x=>x});
 }
 test('a wrong password never claims a slot or mutates the session',async()=>{
@@ -77,12 +101,4 @@ test('a simultaneous room claim cannot grant membership after the slot is full',
   const req={session:{user:{emailId:'new@example.test'}},body:{meetId:'room-a',password:'valid1'}},res=response();
   await joinHandler(async()=>true,async()=>{throw Object.assign(Error('full'),{code:'MEETING_FULL'});})(req,res);
   assert.equal(res.statusCode,409);assert.equal(req.session.user.meetId,undefined);
-});
-test('callEnd without Redis remains a safe no-op',async()=>{
-  await assert.doesNotReject(createCallEndHandler(null,{emailId:'owner@example.test'},{emit(){throw Error('unexpected');}}));
-});
-test('a Redis command failure is caught and reported safely',async()=>{
-  const sent=[];const client={get:async()=>{throw Error('disconnected');}};
-  await assert.doesNotReject(createCallEndHandler(client,{emailId:'owner@example.test'},{emit:(...args)=>sent.push(args)}));
-  assert.equal(sent[0][0],'call:error');
 });

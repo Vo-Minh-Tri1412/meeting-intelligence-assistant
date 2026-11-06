@@ -2,8 +2,7 @@ import { useRef, useState } from "react";
 import { formatClock } from "../../lib/format";
 
 /**
- * SeekBar — thanh tua, có vạch đánh dấu thời điểm AI trích dẫn bằng chứng cho proposal.
- * Kéo/bấm để tua; phím ←/→ ±5s, PageUp/PageDown ±60s, Home/End.
+ * SeekBar — timeline scrubber with optional evidence markers.
  *
  * @param {{
  *   currentTime: number, duration: number,
@@ -62,12 +61,12 @@ export default function SeekBar({ currentTime, duration, onSeek, markers = [], d
       <div
         role="slider"
         tabIndex={disabled ? -1 : 0}
-        aria-label="Thanh tua"
+        aria-label="Seek bar"
         aria-disabled={disabled}
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
-        aria-valuetext={`${formatClock(currentTime)} trên ${formatClock(duration)}`}
+        aria-valuetext={`${formatClock(currentTime)} of ${formatClock(duration)}`}
         onKeyDown={handleKeyDown}
         className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-white/20 outline-none transition-[height] duration-150 group-hover:h-2 focus-visible:ring-2 focus-visible:ring-primary-300 focus-visible:ring-offset-2 focus-visible:ring-offset-call-bg"
       >
@@ -86,7 +85,7 @@ export default function SeekBar({ currentTime, duration, onSeek, markers = [], d
             key={m.id}
             type="button"
             data-tip={m.label}
-            aria-label={`Bằng chứng “${m.label}” lúc ${formatClock(m.timeSec)}`}
+            aria-label={`Evidence "${m.label}" at ${formatClock(m.timeSec)}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onSeek(m.timeSec, { play: true })}
             disabled={disabled}

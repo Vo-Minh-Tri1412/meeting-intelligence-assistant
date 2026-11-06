@@ -1,16 +1,15 @@
 import { RefreshCw } from "lucide-react";
 
 const PROCESSING_LABELS = {
-  queued: "Đang chờ lượt xử lý…",
-  preparing: "Đang tách âm thanh từ tệp…",
-  uploading: "Đang tải lên…",
-  transcribing: "Đang chuyển thành văn bản…",
-  analyzing: "Đang phân tích…",
+  queued: "Queued for processing…",
+  preparing: "Extracting audio track…",
+  uploading: "Uploading…",
+  transcribing: "Running ASR transcription…",
+  analyzing: "Running Gemini analysis…",
 };
 
 /**
- * MediaStatusBar — AI Status Bar của trang phát (thay cho thanh "đang lắng nghe" của cuộc họp).
- * Không có sóng âm và nút tạm dừng.
+ * MediaStatusBar — bottom status bar for the uploaded media player.
  *
  * @param {{ status: string, progress?: number, onReanalyze?: () => void, onRetry?: () => void }} props
  */
@@ -28,8 +27,8 @@ export default function MediaStatusBar({ status, progress, onReanalyze, onRetry 
           aria-hidden
         />
         <span className="flex-1 text-xs font-medium">
-          {status === "ready" && "Đã xử lý xong"}
-          {status === "failed" && "Lỗi xử lý"}
+          {status === "ready" && "Processing complete"}
+          {status === "failed" && "Processing failed"}
           {processing && (
             <>
               {PROCESSING_LABELS[status]} {progress != null && <span className="tabular-nums">{Math.round(progress)}%</span>}
@@ -45,18 +44,18 @@ export default function MediaStatusBar({ status, progress, onReanalyze, onRetry 
             onClick={onReanalyze}
             className="btn btn-xs rounded-full border-0 bg-call-control text-white hover:bg-primary-400/40"
           >
-            <RefreshCw size={12} aria-hidden /> Phân tích lại
+            <RefreshCw size={12} aria-hidden /> Re-analyze
           </button>
         )}
         {status === "failed" && (
           <button type="button" onClick={onRetry} className="btn btn-xs rounded-full border-0 bg-error text-white hover:brightness-110">
-            <RefreshCw size={12} aria-hidden /> Thử lại
+            <RefreshCw size={12} aria-hidden /> Retry
           </button>
         )}
       </div>
 
       {processing && (
-        <progress className="progress progress-warning mt-1.5 h-1 w-full" value={progress} max={100} aria-label="Tiến trình phân tích" />
+        <progress className="progress progress-warning mt-1.5 h-1 w-full" value={progress} max={100} aria-label="Processing progress" />
       )}
     </div>
   );

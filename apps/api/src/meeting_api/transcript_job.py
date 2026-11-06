@@ -1,0 +1,184 @@
+"""Standalone clean-transcript analysis job for independent Gemini testing (0 ASR wait)."""
+
+import argparse
+import json
+import re
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from meeting_api.orchestration.audio_analysis import AudioAnalysisResult, gemini_agent
+from meeting_contracts.models.transcript import TranscriptSegment
+from meeting_intelligence.ports.chat import AgentError
+
+TIMESTAMP_LINE_RE = re.compile(
+    r"^\s*(?:\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]\s*)?(?:([A-Za-zÀ-ỹ0-9_ .@-]{1,40})\s*:\s+)?(.+?)\s*$"
+)
+
+
+def parse_started_at(raw: str | None) -> datetime | None:
+    if not raw or not str(raw).strip():
+        return None
+    text = str(raw).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(text)
+    if parsed.utcoffset() is None:
+        raise ValueError("meetingStartedAt must include a timezone offset (e.g. +07:00).")
+    return parsed
+
+
+def parse_transcript_input(
+    meeting_id: str,
+    *,
+    raw_text: str | None = None,
+    segments_data: list[dict] | None = None,
+) -> list[TranscriptSegment]:
+    if segments_data:
+        built: list[TranscriptSegment] = []
+        for idx, item in enumerate(segments_data):
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            start_ms = max(0, int(item.get("start_ms", idx * 5000)))
+            end_raw = item.get("end_ms")
+            end_ms = max(start_ms, int(end_raw)) if end_raw is not None else start_ms + 4000
+            speaker = str(item.get("speaker_id") or "").strip() or None
+            seg_id = str(item.get("segment_id") or f"segment-{idx:06d}").strip()
+            revision = max(1, int(item.get("revision", 1)))
+            built.append(
+                TranscriptSegment(
+                    meeting_id=meeting_id,
+                    segment_id=seg_id,
+                    sequence=idx,
+                    revision=revision,
+                    start_ms=start_ms,
+                    end_ms=end_ms,
+                    speaker_id=speaker,
+                    text=text,
+                    is_final=True,
+                )
+            )
+        return built
+
+    content = (raw_text or "").strip()
+    if not content:
+        return []
+
+    # Support pasting a JSON array of segment objects directly.
+    if content.startswith("["):
+        try:
+            decoded = json.loads(content)
+            if isinstance(decoded, list) and all(isinstance(row, dict) for row in decoded):
+                return parse_transcript_input(meeting_id, segments_data=decoded)
+        except json.JSONDecodeError:
+            pass
+
+    segments: list[TranscriptSegment] = []
+    cursor_ms = 0
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        match = TIMESTAMP_LINE_RE.match(stripped)
+        if not match:
+            continue
+        hours, minutes, seconds, speaker, utterance = match.groups()
+        if minutes is not None and seconds is not None:
+            total_sec = (int(hours or 0) * 3600) + (int(minutes) * 60) + int(seconds)
+            start_ms = max(cursor_ms, total_sec * 1000)
+        else:
+            start_ms = cursor_ms
+        end_ms = start_ms + 4000
+        cursor_ms = end_ms
+        idx = len(segments)
+        segments.append(
+            TranscriptSegment(
+                meeting_id=meeting_id,
+                segment_id=f"segment-{idx:06d}",
+                sequence=idx,
+                revision=1,
+                start_ms=start_ms,
+                end_ms=end_ms,
+                speaker_id=speaker.strip() if speaker and speaker.strip() else None,
+                text=utterance.strip(),
+                is_final=True,
+            )
+        )
+    return segments
+
+
+def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> AudioAnalysisResult:
+    meeting_id = str(payload.get("meetingId") or "transcript-lab").strip() or "transcript-lab"
+    profile = payload.get("profile") if payload.get("profile") in {"fast", "deep"} else "fast"
+    meeting_started_at = parse_started_at(payload.get("meetingStartedAt"))
+    transcripts = parse_transcript_input(
+        meeting_id,
+        raw_text=payload.get("rawText"),
+        segments_data=payload.get("segments"),
+    )
+    if not transcripts:
+        return AudioAnalysisResult(
+            meeting_id=meeting_id,
+            transcripts=[],
+            assistant_status="no_speech",
+            profile=profile,
+        )
+
+    dialogue = []
+    for segment in transcripts:
+        item = segment.model_dump(
+            include={"segment_id", "revision", "start_ms", "end_ms", "speaker_id", "text"}
+        )
+        if meeting_started_at is not None:
+            item["utterance_at"] = (
+                meeting_started_at + timedelta(milliseconds=segment.start_ms)
+            ).isoformat()
+        dialogue.append(item)
+
+    result = AudioAnalysisResult(
+        meeting_id=meeting_id,
+        transcripts=transcripts,
+        assistant_status="not_requested",
+        profile=profile,
+    )
+    agent = None
+    try:
+        agent = agent_factory(profile)
+        structured = agent.analyze_meeting(
+            meeting_id=meeting_id,
+            transcripts=transcripts,
+            dialogue=dialogue,
+            meeting_started_at=meeting_started_at,
+            workspace_context=payload.get("workspaceContext"),
+        )
+        result.thought_summary = structured.thought_summary
+        result.proposal_batch = structured.proposal_batch
+        result.assistant_response = structured.markdown_response
+        result.assistant_status = "completed"
+    except AgentError as exc:
+        result.assistant_status = "failed"
+        result.assistant_error = str(exc)
+    finally:
+        if agent is not None:
+            agent.close()
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-file", type=Path, default=None)
+    args = parser.parse_args()
+    if args.input_file is not None:
+        raw = args.input_file.read_text(encoding="utf-8")
+    else:
+        raw = sys.stdin.read()
+    payload = json.loads(raw)
+    result = analyze_transcript_payload(payload)
+    sys.stdout.buffer.write(
+        json.dumps(result.model_dump(mode="json"), ensure_ascii=False).encode("utf-8")
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,21 +1,20 @@
 const STATUS_CONFIG = {
-  queued: { label: "Đang chờ xử lý", className: "badge-info" },
-  preparing: { label: "Đang tách âm thanh", className: "badge-warning" },
-  // Trạng thái xử lý media
-  uploading: { label: "Đang tải lên", className: "badge-info" },
-  transcribing: { label: "Đang chuyển thành văn bản", className: "badge-warning" },
-  analyzing: { label: "Đang phân tích", className: "badge-warning" },
-  ready: { label: "Sẵn sàng", className: "badge-success text-white" },
-  failed: { label: "Lỗi", className: "badge-error text-white" },
-  // Trạng thái event đã tạo trong cuộc họp
-  approved: { label: "Đã duyệt", className: "badge-success badge-outline" },
-  edited: { label: "Đã sửa", className: "badge-primary badge-outline" },
+  queued: { label: "Queued", className: "badge-info" },
+  preparing: { label: "Extracting audio", className: "badge-warning" },
+  uploading: { label: "Uploading", className: "badge-info" },
+  uploading_tracks: { label: "Uploading mic tracks", className: "badge-info" },
+  transcribing: { label: "Transcribing", className: "badge-warning" },
+  analyzing: { label: "Analyzing", className: "badge-warning" },
+  ready: { label: "Ready", className: "badge-success text-white" },
+  failed: { label: "Failed", className: "badge-error text-white" },
+  approved: { label: "Approved", className: "badge-success badge-outline" },
+  edited: { label: "Edited", className: "badge-primary badge-outline" },
 };
 
-export const PROCESSING_STATUSES = ["uploading", "queued", "preparing", "transcribing", "analyzing"];
+export const PROCESSING_STATUSES = ["uploading", "uploading_tracks", "queued", "preparing", "transcribing", "analyzing"];
 
 /**
- * StatusBadge — badge trạng thái xử lý / duyệt.
+ * StatusBadge — displays processing or review status.
  *
  * @param {{ status: string, progress?: number, size?: "sm" | "xs" }} props
  */

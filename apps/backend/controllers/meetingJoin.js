@@ -1,5 +1,14 @@
-/** Dependency-injected join use case, with authorization before session mutation. */
-export function createMeetingJoin({ getMeeting, claimParticipant, comparePassword, validUUID, validPassword }) {
+import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS } from "../data/meets.js";
+
+/** Dependency-injected join use case, with authorization before session mutation (up to 6 participants). */
+export function createMeetingJoin({
+  getMeeting,
+  claimParticipant,
+  comparePassword,
+  validUUID,
+  validPassword,
+  maxParticipants = MAX_MEETING_PARTICIPANTS,
+}) {
   return async (req, res) => {
     const email = req.session?.user?.emailId;
     if (!email) return res.status(403).json({ msg: "Please log in" });
@@ -12,9 +21,12 @@ export function createMeetingJoin({ getMeeting, claimParticipant, comparePasswor
     }
     try {
       const meeting = await getMeeting(meetingId);
-      const existingMember = [meeting.owner?.emailId, meeting.user?.emailId].includes(email);
+      const roster = getMeetingParticipants(meeting);
+      const existingMember = roster.includes(email);
       if (!existingMember) {
-        if (meeting.user?.emailId) return res.status(403).json({ msg: "Meeting is full" });
+        if (roster.length >= maxParticipants) {
+          return res.status(403).json({ msg: "Meeting is full" });
+        }
         if (!await comparePassword(password, meeting.password)) {
           return res.status(403).json({ msg: "Incorrect meeting ID or password" });
         }

@@ -1,11 +1,11 @@
 import { Search, X } from "lucide-react";
 
 /**
- * SearchBar — ô tìm kiếm bo tròn, có nút xoá.
+ * SearchBar — rounded search input with clear button.
  *
  * @param {{ value: string, onChange: (v: string) => void, placeholder?: string, label?: string, className?: string }} props
  */
-export default function SearchBar({ value, onChange, placeholder = "Tìm kiếm…", label = "Tìm kiếm", className = "" }) {
+export default function SearchBar({ value, onChange, placeholder = "Search…", label = "Search", className = "" }) {
   return (
     <label
       className={[
@@ -27,7 +27,7 @@ export default function SearchBar({ value, onChange, placeholder = "Tìm kiếm�
         <button
           type="button"
           onClick={() => onChange("")}
-          aria-label="Xoá nội dung tìm kiếm"
+          aria-label="Clear search"
           className="btn btn-ghost btn-circle btn-xs text-base-content/50"
         >
           <X size={14} aria-hidden />

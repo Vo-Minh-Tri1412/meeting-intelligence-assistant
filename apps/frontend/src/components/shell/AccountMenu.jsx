@@ -1,11 +1,11 @@
 import { useNavigate } from "react-router-dom";
-import { LogOut, Settings } from "lucide-react";
+import { LayoutGrid, LogOut } from "lucide-react";
 import { useAuth } from "../conextAPI/authContext";
 import { logoutApiCall } from "../../service/apiCalls";
 
-const FALLBACK_EMAIL = "developer@meeting.ai";
+const FALLBACK_EMAIL = "signed-in-user";
 
-/** AccountMenu — avatar tròn + email, bấm mở menu Cài đặt / Đăng xuất. */
+/** AccountMenu — circular avatar + email dropdown with Workspace & Sign out actions. */
 export default function AccountMenu() {
   const navigate = useNavigate();
   const { logoutHandle } = useAuth();
@@ -23,7 +23,7 @@ export default function AccountMenu() {
       <div
         tabIndex={0}
         role="button"
-        aria-label={`Tài khoản ${email}`}
+        aria-label={`Account ${email}`}
         aria-haspopup="menu"
         className="flex h-10 items-center gap-2 rounded-full px-1 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-primary-300 xl:pr-3"
       >
@@ -35,14 +35,13 @@ export default function AccountMenu() {
       <ul tabIndex={0} role="menu" className="menu dropdown-content z-50 mt-2 w-56 rounded-box bg-base-100 p-2 text-base-content shadow-lg">
         <li className="menu-title truncate text-xs">{email}</li>
         <li role="none">
-          {/* TODO: trang cài đặt tài khoản */}
-          <button type="button" role="menuitem">
-            <Settings size={16} strokeWidth={1.75} aria-hidden /> Cài đặt
+          <button type="button" role="menuitem" onClick={() => navigate("/workspace?view=uploads")}>
+            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden /> Workspace
           </button>
         </li>
         <li role="none">
           <button type="button" role="menuitem" onClick={handleLogout} className="text-error">
-            <LogOut size={16} strokeWidth={1.75} aria-hidden /> Đăng xuất
+            <LogOut size={16} strokeWidth={1.75} aria-hidden /> Sign out
           </button>
         </li>
       </ul>

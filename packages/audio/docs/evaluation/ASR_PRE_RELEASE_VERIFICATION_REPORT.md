@@ -162,7 +162,7 @@ The 60 speech-reference test clips (883 reference syllables, 843 reference compo
 3. **Telephony 8 kHz High-Frequency Attenuation:**
    Audio downsampled to 8 kHz experiences severe attenuation above 3.4 kHz (telephony codec bandpass filter). High-frequency fricatives (`s`, `x`, `ch`, `tr`) suffer higher substitution rates under S01.
 4. **Pretrained Dataset Overlap Disclosure:**
-   Official model cards on Hugging Face for `hynt/Zipformer-30M-RNNT-Streaming-6000h` and `hynt/ZipFormer-150M-CR-CTC-RNNT-6000h` explicitly list FOSD (FPT Open Speech Data) among their constituent training corpora (`PHASE_7B_1_MODEL_CANDIDATE_REGISTRY.md`, lines 73 & 101). While sample-level overlap with the 56 FOSD test clips is unverified, absolute clean-speech WER reflects in-distribution performance.
+   Official model cards on Hugging Face for `hynt/Zipformer-30M-RNNT-Streaming-6000h` and `hynt/ZipFormer-150M-CR-CTC-RNNT-6000h` explicitly list FOSD (FPT Open Speech Data) among their constituent training corpora. While sample-level overlap with the 56 FOSD test clips is unverified, absolute clean-speech WER reflects in-distribution performance.
 
 > **AUDIT DECLARATION:** `HUMAN AUDIO REVIEW — NOT PERFORMED`.
 

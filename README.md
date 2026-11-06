@@ -1,92 +1,57 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="Meeting Intelligence Assistant — Vietnamese audio, explicit AI calls and versioned evidence" width="100%" />
+  <img src="docs/assets/banner.svg" alt="Meeting Intelligence Assistant — Vietnamese audio, post-meeting AI synthesis and versioned evidence" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://github.com/Vo-Minh-Tri1412/meeting-intelligence-assistant/actions/workflows/foundation.yml"><img src="https://github.com/Vo-Minh-Tri1412/meeting-intelligence-assistant/actions/workflows/foundation.yml/badge.svg?branch=main" alt="Foundation checks" /></a>
-  <img src="https://img.shields.io/badge/status-research_MVP-C79D53?style=flat-square" alt="Research MVP" />
-  <img src="https://img.shields.io/badge/AI_calls-explicit_opt--in-26856A?style=flat-square" alt="Explicit opt-in AI calls" />
+  <img src="https://img.shields.io/badge/status-integrated_MVP-26856A?style=flat-square" alt="Integrated MVP" />
+  <img src="https://img.shields.io/badge/meeting_rooms-up_to_6_peers-3B66B0?style=flat-square" alt="Up to 6 WebRTC peers" />
   <img src="https://img.shields.io/badge/data-DVC_versioned-9C526F?style=flat-square" alt="DVC-versioned data" />
 </p>
 
 <p align="center">
+  <a href="#product-flows">Product flows</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#interface-preview">Interface</a> ·
   <a href="#technology-stack">Tech stack</a> ·
   <a href="#llm-capabilities">LLM capabilities</a> ·
   <a href="docs/README.md">Documentation</a>
 </p>
 
-A Vietnamese-first meeting assistant research MVP: turn recorded audio into versioned
-transcript evidence, request Gemini analysis, and prepare reviewed data for an ML router.
-The web prototype adds account/meeting management, two-party WebRTC and chat.
+A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC meetings (up to 6 participants) or upload recorded media, turn speech into versioned transcript evidence via local ONNX Zipformer ASR, synthesize post-meeting plans and structured action proposals with Gemini, and approve tasks/events into a persistent workspace while preparing reviewed data for the GPU-backed PyTorch ML router.
 
 > [!IMPORTANT]
-> The working audio flow is **WAV → VAD/ASR → shared transcript → explicit Gemini analysis**.
-> `/audio-demo` is an **integration test UI**. Browser-call audio is not yet connected to ASR;
-> automatic ML routing and task/calendar execution remain future work.
+> The web interface and API surface operate in **100% English**, while local ASR transcribes Vietnamese speech and preserves verbatim transcript quotes as grounding evidence. In MVP, AI runs **post-meeting** (and on uploaded media); live mid-meeting ML routing (on the isolated PyTorch/CUDA worker), historical RAG, and full neural single-file speaker diarization remain post-MVP milestones.
+
+## Product flows
+
+1. **Online Meeting (`/meet/:meetingId`) — Direct Per-Participant Speaker Capture:**
+   - Supports **up to 6 simultaneous participants** in a WebRTC Mesh room with password/membership checks and chat.
+   - **Automatic background capture:** Whenever a participant's microphone is active, `useMeetingCapture` silently records isolated per-participant audio streams tagged with each user's account identity — with zero extra Record/Stop buttons in the call UI.
+   - **MVP mode (implemented):** Hanging up automatically uploads the isolated tracks, runs per-speaker ASR (`merge_isolated_track_segments`) + Gemini `deep` synthesis, and opens `/media/:id?tab=analysis` to review the plan and approve tasks/events.
+   - **Full-product seam (planned post-MVP):** `useMeetingCapture` emits `1000ms` audio chunks (`onAudioChunk`) and `TranscriptSegment` carries `revision` / `is_final` so streaming ASR + the trained PyTorch ML router can surface live mid-meeting suggestions later without changing room UI or shared contracts.
+2. **Media Upload (`/workspace` → `/media/:mediaId`) — Pre-Recorded File Analysis:**
+   - Streams authenticated video/audio files (`mp4`, `webm`, `mov`, `mp3`, `wav`, `m4a`, `ogg`, `flac` up to 2 GiB) through FFmpeg 16 kHz normalization, VAD/S01/S02 ASR, and Gemini structured synthesis.
+   - **ASR-owned speaker attribution:** Speaker differentiation belongs strictly to Module 1 (ASR) before passing canonical `TranscriptSegment[]` to Module 2 (LLM). Single-file uploads support an optional `expectedSpeakers` hint with baseline acoustic voice clustering (`cluster_speakers_from_wav`); full neural speaker diarization remains post-MVP ASR work.
+
+*(An auxiliary **Transcript lab** at `/workspace?view=lab` is also included to test Gemini reasoning and workspace mutations directly on text transcripts).*
 
 ## What works today
 
 | Capability | Status | Entry point |
 |---|---|---|
+| Online WebRTC rooms (up to 6 peers) | Implemented; password claim, mesh signaling, automatic per-speaker capture and post-meeting AI synthesis | `/workspace?view=meetings`, `/meet/:id` |
+| Video/audio upload and media analysis | Implemented; FFmpeg (including headerless browser WebM), ASR, synced player, AI retry and proposal review | `/workspace?view=uploads`, `/media/:id` |
+| Structured Gemini plan & 6 workspace actions | Implemented; `ProposalBatch` v0.1 JSON Schema, thought summary, `503`/`504` fallback, and human-approved MongoDB `tasks`/`events` | `/workspace?view=tasks`, `/workspace?view=schedule`, `/actions/*` |
+| Self-hosted HTTPS deployment | Implemented; single-port Express (`:8000`) + 1-command Cloudflare HTTPS tunnel | `scripts/start_public_host.ps1` |
 | Full WAV processing | Implemented; bounded blocks, one timeline, configurable upload budget | [Audio runbook](packages/audio/docs/RUNBOOK.md) |
-| Gemini chat and transcript interpretation | Implemented; manually selected fast/deep profiles | `meeting-agent` |
-| Optional Gemini analysis after ASR | Implemented; preserves transcript on provider failure | `/audio-demo`, audio API and CLI |
+| Gemini CLI chat & transcript lab | Implemented; manually selected `fast`/`deep` profiles | `meeting-agent`, `/workspace?view=lab` |
 | Human/AI conversation annotation | Implemented; `non / fast / deep`, provenance and immutable exports | [Annotation Studio](apps/labeler/README.md) |
-| Web workspace and video rooms | Two-party prototype; MongoDB records and Socket.IO signaling | [Frontend](apps/frontend/README.md) · [Backend](apps/backend/README.md) |
-| Video/audio upload and media analysis | Authenticated persistent uploads, FFmpeg, ASR and optional Gemini; real job states | `/workspace`, `/history?tab=uploads`, `/media/:id` |
-| Calendar and online meeting AI preview | Mock records and local edits | `/calendar`, `/meeting/:id` |
-| Router training preparation | Implemented; PyTorch baseline is **untrained** | [ML workflow](packages/intelligence/docs/ml/README.md) |
-| Task/calendar tools, RAG and automatic routing | Designed; execution/integration pending | [Implementation status](docs/architecture/IMPLEMENTATION_STATUS.md) |
+| Router training preparation (GPU) | Implemented; PyTorch two-head baseline (`.venv-ml` / CUDA 12.8) is **untrained** | [ML workflow](packages/intelligence/docs/ml/README.md) |
+| Live in-meeting AI, RAG & neural diarization | Designed with chunk/contract seams ready; execution/training pending | [Implementation status](docs/architecture/IMPLEMENTATION_STATUS.md) |
 
 The 21-minute Vietnamese fixture has completed file processing. Its recognition output
 remains fragmented; no WER or task-extraction accuracy is claimed without reviewed references.
 See the [verification record](packages/audio/docs/FULL_MEETING_TEST.md).
-
-## Interface preview
-
-**Calendar and history preview** — current UI with explicit mock-data status.
-
-![Calendar interface with demo events](docs/assets/pr12-calendar-preview.png)
-
-<details>
-<summary><strong>History and AI panel</strong> — expand preview</summary>
-
-These pages use built-in fixtures. Analysis progress and task/calendar approval are visual
-simulations; they do not call Gemini or persist approved changes.
-
-![Meeting history preview](docs/assets/pr12-history-preview.png)
-
-![Meeting preview with AI transcript panel](docs/assets/pr12-ai-panel-preview.png)
-
-</details>
-
-**Backend-connected workspace prototype** — fictional meeting/account responses in this capture.
-
-![Workspace interface with meeting records](docs/assets/pr12-workspace-preview.png)
-
-<details>
-<summary><strong>Two-party meeting room</strong> — expand preview</summary>
-
-The media tiles below are synthetic preview streams. This screenshot illustrates the UI,
-not a claim that a physical-device call or live ASR integration was tested.
-
-![Two-party meeting-room interface](docs/assets/pr12-meeting-preview.png)
-
-</details>
-
-<details>
-<summary><strong>WAV integration test screen</strong> — expand preview</summary>
-
-The test screen exercises audio analysis independently of the browser meeting room.
-Screenshot transcript/assistant values are fictional fixtures; actual-run evidence is linked above.
-
-![WAV analysis integration test interface](docs/assets/wav-integration-test.png)
-
-</details>
-
-Screenshot sources and fixture boundaries: [asset provenance](docs/assets/README.md).
 
 ## Technology stack
 
@@ -103,106 +68,89 @@ Screenshot sources and fixture boundaries: [asset provenance](docs/assets/README
 
 | Layer | Technology | Current role |
 |---|---|---|
-| Audio | NumPy, SciPy, sherpa-onnx / Zipformer; optional PhoWhisper | VAD, normalization, streaming/offline ASR |
-| Intelligence | Google `google-genai` SDK | Explicit chat, audio analysis and annotation suggestions |
-| ML | PyTorch, scikit-learn, TF-IDF/two-head MLP | Optional research/training environment; no trained router |
-| Python API | FastAPI, Uvicorn, Pydantic | Audio composition and shared transcript validation |
-| Web UI | React **JavaScript/JSX**, Vite, Tailwind CSS, DaisyUI | Workspace and two-party meeting prototype |
-| Web backend | Node.js, Express, Socket.IO, MongoDB | Accounts, meeting records, sessions and signaling |
-| Storage | MongoDB for web records; SQLite WAL for annotation; optional Redis | Distinct stores with distinct ownership |
+| Audio (Module 1) | NumPy, SciPy, sherpa-onnx / Zipformer, FFmpeg; optional PhoWhisper | VAD, 16 kHz normalization, streaming/offline ASR, per-speaker track merging and baseline voice clustering |
+| Intelligence (Module 2) | Google `google-genai` SDK + Pydantic v2 | Structured `ProposalBatch` v0.1 synthesis, thought summaries, CLI chat and annotation suggestions |
+| ML (GPU) | PyTorch, scikit-learn, TF-IDF/two-head MLP | Isolated `.venv-ml` / CUDA 12.8 training & router environment (GPU required for ML worker); untrained in MVP |
+| Python API & workers | FastAPI, Uvicorn, Pydantic (`media_job`, `transcript_job`) | Background media/transcript workers, HTTP WAV analysis and shared contract validation |
+| Web UI | React **JavaScript/JSX**, Vite, Tailwind CSS, DaisyUI | Unified 100% English Workspace, 6-peer WebRTC `MeetingRoom` and `MediaPlayerPage` |
+| Web backend (Module 3) | Node.js, Express, Socket.IO, MongoDB | Single-port hosting (`:8000`), auth, 6-peer signaling, media queue and approved action execution |
+| Storage | MongoDB for web workspace; SQLite WAL for annotation; optional Redis | Owner-isolated tasks, events, media, meetings and label history |
 | Data & quality | uv, DVC/Google Drive, Pytest, Node test runner, Ruff, GitHub Actions | Locked dependencies, reproducible artifacts and checks |
 
-TypeScript is generated for boundary contracts; the React app is not a completed TypeScript
-migration. The old SQLite workspace plan and the report's PostgreSQL suggestion are not
-implemented task/calendar stores. [Full stack and process boundaries →](docs/architecture/TECH_STACK.md)
+TypeScript is generated for transcript boundary contracts; the React app is not a full TypeScript migration. [Full stack and process boundaries →](docs/architecture/TECH_STACK.md)
 
 ## LLM capabilities
 
-**4 invocation workflows · 2 manual profiles · 0 executable task/calendar tools.**
+**5 invocation workflows · 2 reasoning profiles (`fast` / `deep`) · 6 human-approved workspace operations.**
 
-1. **Chat / text transcript:** interactive CLI or one UTF-8 transcript request.
-2. **Audio analysis:** finalized WAV transcript followed by an optional Gemini request.
-   HTTP, CLI and test UI share this use case.
-3. **Annotation suggestions:** structured `non / fast / deep` plus reason, using dialogue only
-   through the selected anchor, dual confidence scores, evidence and a context snapshot.
-   Missing/low confidence enters the review queue. Human confirmation takes over provenance.
-4. **Source curation judge:** optional isolated full-conversation evaluation after local PII
-   checks, followed by deterministic gates and deduplication. The CLI defaults to offline mode.
+1. **Structured meeting & media synthesis (`GeminiProposalAnalyzer`):** Consumes canonical `TranscriptSegment[]` + `meeting_started_at` + `workspace_context`, returning thought summaries and validated `ProposalBatch` v0.1 drafts (`503`/`504` capacity fallback from `deep` to `fast` HIGH thinking).
+2. **Clean-transcript lab (`transcript_job`):** Runs `GeminiProposalAnalyzer` directly on timestamped speaker text without ASR wait.
+3. **Chat / text transcript (`meeting-agent`):** Interactive CLI or single UTF-8 transcript request.
+4. **Annotation suggestions (`apps/labeler`):** Structured `non / fast / deep` plus reason, dual confidence scores, evidence and Human provenance takeover.
+5. **Source curation judge:** Optional isolated full-conversation evaluation after local PII checks and deterministic gates.
 
-Fast uses low thinking effort; deep uses high effort. Model IDs, keys and budgets are configured
-in `.env`. Profile selection is manual, and provider availability/quota remains account-specific.
-
-Six operations are defined in the proposal **design**: create/update/cancel a task or event.
-Their validators, tool handlers and approved persistence path are not implemented. The online meeting AI panel uses mock data. Uploaded media uses real transcript and Gemini results in `/media/:id`.
-The backend-connected `/meet/:id` WebRTC room has no live ASR/Gemini panel connection.
+Six canonical operations (`create_task`, `update_task`, `cancel_task`, `create_event`, `update_event`, `cancel_event`) are validated deterministically (`validator.py`) and persisted in MongoDB only after explicit human approval (`POST /actions/proposals/apply`), enforcing `proposalId` idempotency, `version` increments, `end > start` ordering, and overlapping-event confirmation.
 [Detailed capability matrix →](docs/architecture/IMPLEMENTATION_STATUS.md)
 
 ## Architecture at a glance
 
 ```mermaid
 flowchart LR
-  WAV[WAV file] --> API[Python API / CLI]
-  API --> ASR[VAD + S01 / S02]
-  ASR --> SEG[Versioned transcript]
-  SEG -->|Explicit opt-in| GEM[Gemini fast / deep]
-  GEM --> TEXT[Assistant text + evidence]
-  WEB[React workspace] <--> NODE[Node + Socket.IO]
-  NODE <--> MONGO[(MongoDB)]
-  WEB <-->|WebRTC media| PEER[Second browser]
+  MEET["6-Peer WebRTC Meeting\n(auto per-speaker capture)"] -->|On call end| NODE[Node + Socket.IO :8000]
+  UP[Media Upload] --> NODE
+  NODE --> JOB[Python media_job + FFmpeg]
+  JOB --> ASR[VAD + S01 / S02 + Speaker Attribution]
+  ASR --> SEG[TranscriptSegment v0.1]
+  SEG --> GEM[Gemini fast / deep]
+  GEM --> VAL[ProposalBatch v0.1 Validator]
+  VAL -->|Human approval| NODE
+  NODE <--> MONGO[(MongoDB: users · meets · media · tasks · events)]
   IDE[Annotation Studio] --> LABELS[(SQLite labels + history)]
   IDE -->|Explicit suggestion| GEM
   classDef core fill:#e5f4ee,stroke:#298363,color:#183c30;
   classDef model fill:#f5edda,stroke:#b38a40,color:#493b21;
   classDef web fill:#e8ecfa,stroke:#6874b1,color:#26304b;
-  class API,ASR,SEG,IDE core;
-  class GEM,TEXT model;
-  class WEB,NODE,PEER web;
+  class JOB,ASR,SEG,IDE core;
+  class GEM,VAL model;
+  class MEET,UP,NODE,MONGO web;
 ```
-
-Browser WebRTC media currently stays between peers. Forwarding PCM into the Python audio
-pipeline, diarization and durable proposal review/application are separate integration work.
 
 ## Quick start
 
-**Requirements:** uv, Python 3.12, Node.js 22.19+ (CI uses 24). MongoDB is required for the web
-prototype. Redis is optional for local development. FFmpeg/Node are used by recording acquisition.
+**Requirements:** `uv`, Python 3.12, Node.js 22.19+ (CI uses 24), FFmpeg/FFprobe on `PATH`, and MongoDB on `127.0.0.1:27017` (Redis optional). GPU (CUDA 12.8) is required for the optional `.venv-ml` PyTorch router environment.
 
-### 1. Audio + Gemini test flow
+### 1. Environment & ASR model setup
 
 ```powershell
 uv sync --locked --all-packages --extra asr --group data
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 uv run --no-sync python scripts/fetch_audio_artifacts.py
+```
+
+Add `GEMINI_API_KEY` to the gitignored `.env` to enable Gemini synthesis. Standalone CLI / HTTP audio checks are also available:
+
+```powershell
+uv run --no-sync meeting-agent --check
+uv run --no-sync meeting-audio-demo data/raw/asr/sherpa_demo/test_wavs/0.wav --invoke-llm --profile fast
 uv run --no-sync uvicorn meeting_api.main:app --host 127.0.0.1 --port 8001
 ```
 
-Open **http://127.0.0.1:8001/audio-demo**. Add `GEMINI_API_KEY` to the ignored `.env` to enable
-the explicit AI step. The UI is for integration testing only. File duration is not capped by
-default; the upload budget is configurable and defaults to 2 GiB.
+### 2. Web workspace, 6-peer video rooms & public HTTPS tunnel
 
-```powershell
-uv run --no-sync meeting-agent
-uv run --no-sync meeting-audio-demo data/raw/asr/sherpa_demo/test_wavs/0.wav --invoke-llm --profile fast
-```
-
-### 2. Web workspace and video rooms
-
-With MongoDB running, use two terminals:
+With MongoDB running:
 
 ```powershell
 npm --prefix apps/backend ci
+npm --prefix apps/frontend ci
+npm --prefix apps/frontend run build
 npm --prefix apps/backend start
 ```
 
-```powershell
-npm --prefix apps/frontend ci
-npm --prefix apps/frontend run dev
-```
+Open **http://localhost:8000/workspace** (single-port Express serving the built React SPA, REST APIs, and Socket.IO). For hot-reload frontend development, also run `npm --prefix apps/frontend run dev` on **http://localhost:3000**. To expose an instant HTTPS URL so up to 6 teammates on separate devices can join with browser microphone/camera permissions:
 
-Open **http://localhost:3000** for the mock calendar preview, or **http://localhost:3000/workspace**
-for the backend-connected prototype. The Node service listens on **8000** and reads the root `.env`.
-Use a local session secret and configure MongoDB/CORS values from `.env.example`.
-The current room design supports **two connected participants**, plus chat and mic/camera controls.
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_public_host.ps1
+```
 
 ### 3. Conversation annotation
 
