@@ -22,3 +22,8 @@ language = "en"
 [sources.seadialogues]
 format = "seadialogues"
 language = "vi"
+
+[sources.v5cd_multiturn_vi]
+format = "curated_accepted"
+language = "vi"
+accepted_manifest = "data/processed/intelligence/curated_v1/v5cd_multiturn_vi/accepted/accepted_manifest.json"

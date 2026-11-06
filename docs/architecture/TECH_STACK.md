@@ -8,7 +8,7 @@ implementation inventory, not a list of every technology proposed in the report.
 | Python environment | Python 3.12, `uv` workspace and shared lockfile | API, audio, intelligence, contracts and annotation packages |
 | Audio math | NumPy 2 / SciPy | STFT/VAD, channel conversion and phase-aligned resampling |
 | Recognition | `sherpa-onnx` 2.x / ONNX Zipformer S01+S02 | CPU-capable pretrained Vietnamese ASR; optional PhoWhisper via faster-whisper/CTranslate2 |
-| LLM | Google Gemini Developer API / official `google-genai` SDK | Three explicit workflows, manual fast/deep profiles; no execution tools |
+| LLM | Google Gemini Developer API / official `google-genai` SDK | Four explicit workflows including optional source curation, manual fast/deep profiles; no execution tools |
 | ML research | PyTorch, scikit-learn, character TF-IDF and two-head MLP | Optional ML/CUDA environment; untrained baseline |
 | Python service | FastAPI / Uvicorn / Pydantic | WAV analysis, transcript validation, local test UI and separate signaling endpoint |
 | Web client | React 18, **JavaScript/JSX**, Vite 5 | TypeScript is used for generated boundary types; the UI is not a completed TS migration |

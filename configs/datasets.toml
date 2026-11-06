@@ -73,3 +73,16 @@ homepage = "https://huggingface.co/datasets/SEACrowd/SEADialogues"
 license = "CC-BY-SA-4.0; synthetic dialogue variants"
 push_allowed = false
 training_allowed = true
+
+[datasets.v5cd_multiturn_vi]
+kind = "huggingface"
+repo = "5CD-AI/Vietnamese-Multi-turn-Chat-Alpaca"
+revision = "3a1bef5b6681fe78eeaa25a97c4da1a2a1145a9e"
+include_files = ["vi_chatalpaca_cleaned.json", "README.md"]
+record_format = "json_array_conversations"
+expected_min_records = 12000
+target = "data/raw/intelligence/v5cd_multiturn_vi"
+homepage = "https://huggingface.co/datasets/5CD-AI/Vietnamese-Multi-turn-Chat-Alpaca"
+license = "Apache-2.0"
+push_allowed = true
+training_allowed = true

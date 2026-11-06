@@ -17,14 +17,14 @@
       <div class="section-label">EXPLORER <span id="total-count">0</span></div>
       <label class="search"><span>⌕</span><input id="search" placeholder="Tìm hội thoại…" aria-label="Tìm hội thoại"></label>
       <select id="source" aria-label="Nguồn dữ liệu"><option value="">Tất cả nguồn</option></select>
-      <div class="status-tabs" role="group" aria-label="Lọc nguồn nhãn"><button data-status="all" class="active">Tất cả</button><button data-status="unlabeled">Chưa gán</button><button data-status="ai">AI</button><button data-status="human">Người</button></div>
+      <div class="status-tabs" role="group" aria-label="Lọc nguồn nhãn"><button data-status="all" class="active">Tất cả</button><button data-status="needs_review" title="Confidence thấp, thiếu context, speaker chưa xác minh hoặc AI mâu thuẫn">Cần xem</button><button data-status="unlabeled">Chưa gán</button><button data-status="ai">AI</button><button data-status="human">Người</button></div>
       <div class="list-caption"><span>HỘI THOẠI</span><span id="list-total"></span></div>
       <div id="conversation-list" class="conversation-list"></div>
       <button id="load-more" class="button ghost more" hidden>Xem thêm hội thoại</button>
       <div class="sidebar-bottom"><div class="live-badge"><span class="green-dot"></span> Lưu tự động sau xác nhận</div><p>SQLite local · Snapshot DVC<br>Snapshot không tự đẩy lên remote.</p><button id="import" class="text-button">↻ Nhập / cập nhật dataset</button></div>
     </aside>
     <main class="workspace">
-      <div class="workspace-heading"><div><div class="eyebrow">ANNOTATION WORKSPACE</div><h1>Gắn nhãn đúng lúc.</h1><p>Đọc ngữ cảnh. Chọn điểm xử lý. Quyết định mức suy luận.</p></div><div class="workspace-counts"><span><b id="human-count">0</b><small>NGƯỜI DUYỆT</small></span><span><b id="ai-count">0</b><small>AI ĐỀ XUẤT</small></span></div></div>
+      <div class="workspace-heading"><div><div class="eyebrow">ANNOTATION WORKSPACE</div><h1>Gắn nhãn đúng lúc.</h1><p>Đọc ngữ cảnh. Chọn điểm xử lý. Quyết định mức suy luận.</p></div><div class="workspace-counts"><span><b id="review-count">0</b><small>CẦN XEM KỸ</small></span><span><b id="human-count">0</b><small>NGƯỜI DUYỆT</small></span><span><b id="ai-count">0</b><small>AI ĐỀ XUẤT</small></span></div></div>
       <section class="transcript-panel">
         <div id="conversation-header" class="conversation-header"><div class="empty-title">Chọn một hội thoại để bắt đầu</div></div>
         <div class="reading-bar"><span><i class="green-dot"></i> Ngữ cảnh đến điểm đang chọn</span><label><input type="checkbox" id="show-future"> Hiện phần sau</label></div>

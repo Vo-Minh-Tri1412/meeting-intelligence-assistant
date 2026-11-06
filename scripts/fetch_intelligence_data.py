@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -47,6 +48,49 @@ def download(client: httpx.Client, url: str) -> bytes:
     return response.content
 
 
+def validate_hf_payload(target: Path, entry: dict, paths: list[str]) -> dict:
+    payload_paths = [p for p in paths if PurePosixPath(p).name not in {"README.md", "LICENSE"}]
+    if not payload_paths:
+        raise ValueError("Refusing dataset download that matched only README/LICENSE files")
+    if "expected_cases" in entry:
+        cases = len(list((target / "data").glob("*/transcript.txt")))
+        if cases != entry["expected_cases"]:
+            raise ValueError("Unexpected synthetic meeting case count")
+        return {"cases": cases}
+    record_format = entry.get("record_format")
+    if record_format == "json_array_conversations":
+        json_paths = [p for p in payload_paths if p.endswith(".json")]
+        if not json_paths:
+            raise ValueError("Expected JSON conversation payload files")
+        total = 0
+        multi_turn = 0
+        for rel in json_paths:
+            rows = json.loads((target / rel).read_text(encoding="utf-8"))
+            if not isinstance(rows, list) or not rows:
+                raise ValueError(f"Expected non-empty JSON array in {rel}")
+            for index, row in enumerate(rows):
+                turns = row.get("conversations") if isinstance(row, dict) else None
+                if not isinstance(turns, list) or not turns:
+                    raise ValueError(f"Invalid conversation schema at {rel}[{index}]")
+                if any(
+                    not isinstance(turn, dict)
+                    or not str(turn.get("from", "")).strip()
+                    or not isinstance(turn.get("value"), str)
+                    for turn in turns
+                ):
+                    raise ValueError(f"Invalid turn entry at {rel}[{index}]")
+                total += 1
+                if len(turns) >= 2:
+                    multi_turn += 1
+        min_expected = entry.get("expected_min_records", 1)
+        if total < min_expected:
+            raise ValueError(f"Expected at least {min_expected} records, found {total}")
+        return {"files": len(paths), "records": total, "multi_turn_records": multi_turn}
+    if "expected_min_records" in entry:
+        raise ValueError(f"expected_min_records requires a supported record_format: {record_format}")
+    return {"files": len(paths)}
+
+
 def fetch(client: httpx.Client, entry: dict, target: Path) -> dict:
     kind = entry["kind"]
     if kind == "massive_tar":
@@ -85,9 +129,25 @@ def fetch(client: httpx.Client, entry: dict, target: Path) -> dict:
         api = f"https://huggingface.co/api/datasets/{entry['repo']}/revision/{entry['revision']}"
         info = client.get(api)
         info.raise_for_status()
-        paths = [item["rfilename"] for item in info.json()["siblings"]
-                 if item["rfilename"].startswith("data/")
-                 or item["rfilename"] in {"README.md", "LICENSE"}]
+        available = [item["rfilename"] for item in info.json()["siblings"]]
+        available_set = set(available)
+        if "include_files" in entry:
+            missing = [name for name in entry["include_files"] if name not in available_set]
+            if missing:
+                raise ValueError(f"Missing declared upstream files: {missing}")
+            paths = list(dict.fromkeys(entry["include_files"]))
+            for doc in ("README.md", "LICENSE"):
+                if doc in available_set and doc not in paths:
+                    paths.append(doc)
+        else:
+            prefixes = tuple(entry.get("include_prefixes", ["data/"]))
+            paths = [
+                name for name in available
+                if name.startswith(prefixes) or name in {"README.md", "LICENSE"}
+            ]
+        payload_paths = [p for p in paths if PurePosixPath(p).name not in {"README.md", "LICENSE"}]
+        if not payload_paths:
+            raise ValueError("Refusing dataset download that matched only README/LICENSE files")
 
         def get_one(relative: str) -> None:
             url = (f"https://huggingface.co/datasets/{entry['repo']}/resolve/"
@@ -96,10 +156,7 @@ def fetch(client: httpx.Client, entry: dict, target: Path) -> dict:
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(get_one, paths))
-        cases = len(list((target / "data").glob("*/transcript.txt")))
-        if "expected_cases" in entry and cases != entry["expected_cases"]:
-            raise ValueError("Unexpected synthetic meeting case count")
-        return {"cases": cases} if "expected_cases" in entry else {"files": len(paths)}
+        return validate_hf_payload(target, entry, paths)
     raise ValueError(f"Unsupported source kind: {kind}")
 
 
@@ -170,8 +227,14 @@ def main() -> None:
             if not (target / "receipt.json").exists():
                 if args.verify:
                     raise ValueError(f"Missing receipt: {name}")
+                created_fresh = not target.exists()
                 target.mkdir(parents=True, exist_ok=True)
-                stats = fetch(client, entry, target)
+                try:
+                    stats = fetch(client, entry, target)
+                except Exception:
+                    if created_fresh:
+                        shutil.rmtree(target, ignore_errors=True)
+                    raise
                 receipt = {
                     "schema_version": "1.0", "dataset": name, "source": entry,
                     "statistics": stats,
