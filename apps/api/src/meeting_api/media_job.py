@@ -176,8 +176,9 @@ def process_job(
             if track_outputs:
                 attribution_mode = "isolated_tracks"
                 merged = merge_isolated_track_segments(directory.name, track_outputs)
+                unique_speakers = len({item[0] for item in track_outputs if item[0]})
                 if not expected_speakers:
-                    expected_speakers = len(track_outputs)
+                    expected_speakers = unique_speakers or len(track_outputs)
                 service = service_factory(transcriber=lambda *_: merged)
             else:
                 service = service_factory()
@@ -217,7 +218,7 @@ def process_job(
             directory / "audio.wav",
             directory.name,
             invoke_llm=request.get("invokeLlm", False),
-            profile=request.get("profile", "fast"),
+            profile=request.get("profile") or "deep",
             meeting_started_at=meeting_started_at,
             workspace_context=request.get("workspaceContext"),
             meeting_metadata=meeting_metadata,

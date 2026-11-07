@@ -1,7 +1,22 @@
 import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS } from "../data/meets.js";
 
+function cleanName(value) {
+  if (!value || typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 /** Register signaling only after server-side membership and room-capacity checks (up to 6 participants). */
-export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipants = MAX_MEETING_PARTICIPANTS, onLeave = () => {} } = {}) {
+export function registerMeetingHandlers(
+  io,
+  socket,
+  getMeeting,
+  {
+    maxParticipants = MAX_MEETING_PARTICIPANTS,
+    onLeave = () => {},
+    resolveDirectory = null,
+    claimProjectParticipant = null,
+  } = {},
+) {
   const currentRoom = () =>
     socket.data.meetingRoom && socket.rooms.has(socket.data.meetingRoom)
       ? socket.data.meetingRoom
@@ -16,16 +31,34 @@ export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipant
     socket.to(room).emit("meeting:peer-left", {
       socketId: socket.id,
       name: socket.data.meetingName,
+      displayName: socket.data.displayName || "",
     });
   };
 
-  socket.on("meeting:join", async (meetingId) => {
+  socket.on("meeting:join", async (rawPayload) => {
     try {
-      if (typeof meetingId !== "string" || !meetingId) return;
+      const meetingId =
+        typeof rawPayload === "string"
+          ? rawPayload
+          : (rawPayload && typeof rawPayload.meetingId === "string" ? rawPayload.meetingId : "");
+      const requestedDisplayName =
+        rawPayload && typeof rawPayload === "object" ? cleanName(rawPayload.displayName) : "";
+      if (!meetingId) return;
       const email = socket.request.session?.user?.emailId;
+      const sessionDisplayName = cleanName(socket.request.session?.user?.displayName);
       const meeting = await getMeeting(meetingId);
-      const roster = getMeetingParticipants(meeting);
-      if (!email || !roster.includes(email)) {
+      let roster = getMeetingParticipants(meeting);
+      if (!email) {
+        socket.emit("meeting:error", { message: "You are not authorized to join this meeting." });
+        return;
+      }
+      if (!roster.includes(email) && meeting.projectId && claimProjectParticipant) {
+        const claimed = await claimProjectParticipant(meeting, email).catch(() => false);
+        if (claimed) {
+          roster = Array.from(new Set([...roster, email]));
+        }
+      }
+      if (!roster.includes(email)) {
         socket.emit("meeting:error", { message: "You are not authorized to join this meeting." });
         return;
       }
@@ -38,34 +71,63 @@ export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipant
         });
         return;
       }
+
+      const directory = resolveDirectory
+        ? await resolveDirectory(Array.from(new Set([email, ...roster])), meeting).catch(() => ({}))
+        : {};
+      const resolvedSelfName =
+        requestedDisplayName ||
+        directory[email.toLowerCase()]?.name ||
+        sessionDisplayName ||
+        "";
+
       const peers = members
         .map((id) => {
           const peerSocket = io.sockets.sockets.get(id);
-          return peerSocket?.data.meetingName
-            ? { socketId: id, name: peerSocket.data.meetingName }
-            : null;
+          if (!peerSocket?.data.meetingName) return null;
+          const peerEmail = peerSocket.data.meetingName;
+          const peerDisplay =
+            peerSocket.data.displayName ||
+            directory[peerEmail.toLowerCase()]?.name ||
+            "";
+          return {
+            socketId: id,
+            name: peerEmail,
+            displayName: peerDisplay,
+          };
         })
         .filter(Boolean);
       const participants = peers.map((peer) => peer.name);
+      const hostEmail = meeting.owner?.emailId || "";
       const joinedPayload = {
         participants,
         peers,
         selfSocketId: socket.id,
         selfEmail: email,
-        isHost: !meeting.owner?.emailId || meeting.owner.emailId === email,
+        selfDisplayName: resolvedSelfName,
+        isHost: !hostEmail || hostEmail === email,
+        hostEmail,
         meetingTitle: meeting.name || "",
+        projectId: meeting.projectId || null,
         roster,
+        directory,
       };
       if (currentRoom() === room) {
+        socket.data.displayName = resolvedSelfName;
         socket.emit("meeting:joined", joinedPayload);
         return;
       }
       leave();
       socket.data.meetingRoom = room;
       socket.data.meetingName = email;
+      socket.data.displayName = resolvedSelfName;
       await socket.join(room);
       socket.emit("meeting:joined", joinedPayload);
-      socket.to(room).emit("meeting:peer-joined", { socketId: socket.id, name: email });
+      socket.to(room).emit("meeting:peer-joined", {
+        socketId: socket.id,
+        name: email,
+        displayName: resolvedSelfName,
+      });
     } catch {
       socket.emit("meeting:error", { message: "Unable to join this meeting. Check access and try again." });
     }
@@ -84,6 +146,7 @@ export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipant
             ...payload,
             from: socket.id,
             name: socket.data.meetingName,
+            displayName: socket.data.displayName || "",
           });
         }
         return;
@@ -98,9 +161,29 @@ export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipant
     io.to(room).emit("meeting:chat", {
       id: socket.id,
       name: socket.data.meetingName,
+      displayName: socket.data.displayName || "",
       text: text.trim().slice(0, 1000),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  socket.on("meeting:ended-by-host", async (payload) => {
+    const meetingId = payload?.meetingId;
+    const mediaId = payload?.mediaId;
+    const room = currentRoom();
+    if (!room || typeof meetingId !== "string" || room !== `meeting:${meetingId}`) return;
+    try {
+      const meeting = await getMeeting(meetingId);
+      const hostEmail = meeting?.owner?.emailId || "";
+      if (hostEmail && hostEmail !== socket.data.meetingName) return;
+      socket.to(room).emit("meeting:ended-by-host", {
+        meetingId,
+        mediaId: typeof mediaId === "string" ? mediaId : null,
+        hostEmail: socket.data.meetingName,
+      });
+    } catch {
+      /* Ignore lookup error on room teardown */
+    }
   });
 
   socket.on("meeting:leave", (meetingId) => {

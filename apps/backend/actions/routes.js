@@ -2,6 +2,8 @@ import express from "express";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
+import { canUserViewMedia, extractMediaEmails, isUserMediaHost } from "../media/routes.js";
 
 const OPERATIONS = new Set([
   "create_task",
@@ -21,11 +23,23 @@ export class ActionError extends Error {
   }
 }
 
-function cleanPublicRecord(row) {
+function isRowManager(row, viewerEmail, ownedProjectIds = new Set()) {
+  if (!row || !viewerEmail) return true;
+  const emailLower = String(viewerEmail).trim().toLowerCase();
+  if (String(row.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
+  if (row.projectId && ownedProjectIds.has(row.projectId)) return true;
+  return false;
+}
+
+function cleanPublicRecord(row, viewerEmail = null, ownedProjectIds = new Set()) {
   if (!row) return null;
   const copy = { ...row };
+  const canManage = isRowManager(row, viewerEmail, ownedProjectIds);
+  copy.canManage = canManage;
+  copy.isShared = !canManage;
   delete copy._id;
   delete copy.ownerEmail;
+  delete copy.sharedWithEmails;
   return copy;
 }
 
@@ -79,7 +93,7 @@ function defaultPythonRunner({ projectRoot }) {
     const timer = setTimeout(() => {
       child.kill();
       reject(new ActionError(504, "Gemini transcript analysis timed out. Please retry."));
-    }, 120000);
+    }, 150000);
     child.stdout.on("data", (chunk) => out.push(chunk));
     child.stderr.on("data", (chunk) => err.push(chunk));
     child.once("error", () => {
@@ -102,25 +116,218 @@ function defaultPythonRunner({ projectRoot }) {
   });
 }
 
-export async function buildWorkspaceContext(ownerEmail, tasksCollection, eventsCollection) {
-  const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
-  const [taskRows, eventRows] = await Promise.all([
-    tasksDb.find({ ownerEmail }).sort({ updatedAt: -1 }).limit(50).toArray(),
-    eventsDb.find({ ownerEmail }).sort({ start: 1 }).limit(50).toArray(),
+async function resolveAccessibleMedia(ownerEmail, accessibleProjectIds, ownedProjectIds, mediaCollection) {
+  if (!mediaCollection) {
+    return { accessibleMediaIds: new Set(), hostedMediaIds: new Set(), mediaById: new Map() };
+  }
+  const emailLower = String(ownerEmail || "").trim().toLowerCase();
+  const accessibleMediaIds = new Set();
+  const hostedMediaIds = new Set();
+  const mediaById = new Map();
+  try {
+    const mediaDb = await mediaCollection();
+    const ownedDocs = await mediaDb.find({ ownerEmail }).limit(200).toArray();
+    for (const d of ownedDocs) mediaById.set(d.id, d);
+    try {
+      const orClauses = [
+        { participantEmails: emailLower },
+        { participants: ownerEmail },
+        { participants: emailLower },
+      ];
+      if (accessibleProjectIds.size > 0) {
+        orClauses.push({ projectId: { $in: [...accessibleProjectIds] } });
+      }
+      const sharedDocs = await mediaDb.find({ $or: orClauses }).limit(200).toArray();
+      for (const d of sharedDocs) {
+        if (canUserViewMedia(d, ownerEmail, accessibleProjectIds)) {
+          mediaById.set(d.id, d);
+        }
+      }
+    } catch {
+      /* Fallback if custom test mock does not support $or */
+    }
+    for (const doc of mediaById.values()) {
+      accessibleMediaIds.add(doc.id);
+      if (isUserMediaHost(doc, ownerEmail, ownedProjectIds)) {
+        hostedMediaIds.add(doc.id);
+      }
+    }
+  } catch {
+    /* ignore optional media lookup failure */
+  }
+  return { accessibleMediaIds, hostedMediaIds, mediaById };
+}
+
+function canUserViewActionRow(row, email, accessibleProjectIds, accessibleMediaIds) {
+  if (!row || !email) return false;
+  const emailLower = String(email).trim().toLowerCase();
+  if (String(row.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
+  if (row.projectId && accessibleProjectIds.has(row.projectId)) return true;
+  if (row.sourceMediaId && accessibleMediaIds.has(row.sourceMediaId)) return true;
+  const sharedEmails = extractMediaEmails([
+    ...(row.sharedWithEmails || []),
+    row.owner || "",
+    ...(row.participants || []),
   ]);
-  return {
+  return sharedEmails.has(emailLower);
+}
+
+async function queryScopedRows(
+  db,
+  ownerEmail,
+  { accessibleProjectIds = new Set(), accessibleMediaIds = new Set(), enableSharedLookup = false } = {},
+  sortSpec,
+  limitCount,
+) {
+  if (!enableSharedLookup && accessibleProjectIds.size === 0 && accessibleMediaIds.size === 0) {
+    return db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray();
+  }
+  const emailLower = String(ownerEmail || "").trim().toLowerCase();
+  const byId = new Map();
+  const ownedRows = await db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray();
+  for (const r of ownedRows) byId.set(r.id, r);
+
+  try {
+    const orClauses = [
+      { sharedWithEmails: emailLower },
+      { owner: ownerEmail },
+      { owner: emailLower },
+      { participants: ownerEmail },
+      { participants: emailLower },
+    ];
+    if (accessibleProjectIds.size > 0) {
+      orClauses.push({ projectId: { $in: [...accessibleProjectIds] } });
+    }
+    if (accessibleMediaIds.size > 0) {
+      orClauses.push({ sourceMediaId: { $in: [...accessibleMediaIds] } });
+    }
+    const sharedRows = await db.find({ $or: orClauses }).sort(sortSpec).limit(limitCount).toArray();
+    for (const r of sharedRows) {
+      if (canUserViewActionRow(r, ownerEmail, accessibleProjectIds, accessibleMediaIds)) {
+        byId.set(r.id, r);
+      }
+    }
+  } catch {
+    /* Fallback if test mock does not support $or */
+  }
+
+  return [...byId.values()].slice(0, limitCount);
+}
+
+export async function buildWorkspaceContext(
+  ownerEmail,
+  tasksCollection,
+  eventsCollection,
+  {
+    projectId = null,
+    participants = [],
+    projectsCollection = null,
+    usersCollection = null,
+    mediaCollection = null,
+    mediaJobs = null,
+  } = {},
+) {
+  const emailLower = String(ownerEmail || "").trim().toLowerCase();
+  const accessibleProjects = projectsCollection
+    ? await listAccessibleProjects(ownerEmail, { projectsCollection, usersCollection }).catch(() => [])
+    : [];
+  const accessibleProjectIds = new Set(accessibleProjects.map((p) => p.id));
+  const ownedProjectIds = new Set(
+    accessibleProjects
+      .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
+      .map((p) => p.id),
+  );
+  const activeProject =
+    projectId && accessibleProjectIds.has(projectId)
+      ? accessibleProjects.find((p) => p.id === projectId)
+      : null;
+
+  const { accessibleMediaIds } = await resolveAccessibleMedia(
+    ownerEmail,
+    accessibleProjectIds,
+    ownedProjectIds,
+    mediaCollection,
+  );
+  const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
+
+  const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
+  const [rawTaskRows, rawEventRows] = await Promise.all([
+    queryScopedRows(
+      tasksDb,
+      ownerEmail,
+      { accessibleProjectIds, accessibleMediaIds, enableSharedLookup },
+      { updatedAt: -1 },
+      100,
+    ),
+    queryScopedRows(
+      eventsDb,
+      ownerEmail,
+      { accessibleProjectIds, accessibleMediaIds, enableSharedLookup },
+      { start: 1 },
+      100,
+    ),
+  ]);
+
+  const taskRows = activeProject
+    ? rawTaskRows.filter((t) => t.projectId === activeProject.id)
+    : rawTaskRows;
+  const eventRows = activeProject
+    ? rawEventRows.filter((e) => e.projectId === activeProject.id)
+    : rawEventRows;
+
+  let recentSummaries = [];
+  if (activeProject && mediaCollection && mediaJobs) {
+    try {
+      const mediaDb = await mediaCollection();
+      const recentMedia = await mediaDb
+        .find({ projectId: activeProject.id })
+        .sort({ uploadedAt: -1 })
+        .limit(6)
+        .toArray();
+      for (const doc of recentMedia) {
+        const resJson = mediaJobs.read(doc.id, "result.json");
+        const summary = resJson?.proposal_batch?.summary;
+        if (summary) {
+          recentSummaries.push({
+            media_id: doc.id,
+            title: doc.title || "Meeting recording",
+            meeting_started_at: doc.meetingStartedAt || doc.uploadedAt || null,
+            summary,
+          });
+        }
+        if (recentSummaries.length >= 4) break;
+      }
+    } catch {
+      recentSummaries = [];
+    }
+  }
+
+  const participantDirectory =
+    projectsCollection || usersCollection
+      ? await buildMemberDirectory(
+          [ownerEmail, ...(participants || [])],
+          activeProject ? [activeProject] : accessibleProjects,
+          usersCollection,
+        ).catch(() => ({}))
+      : undefined;
+
+  const context = {
     tasks: taskRows
       .filter((t) => t.status !== "cancelled")
+      .slice(0, 50)
       .map((t) => ({
         id: t.id,
         version: t.version || 1,
         title: t.title,
+        description: t.description || null,
         owner: t.owner || null,
         deadline: t.deadline || null,
         status: t.status || "open",
+        projectId: t.projectId || null,
       })),
     events: eventRows
       .filter((e) => e.status !== "cancelled")
+      .slice(0, 50)
       .map((e) => ({
         id: e.id,
         version: e.version || 1,
@@ -130,14 +337,40 @@ export async function buildWorkspaceContext(ownerEmail, tasksCollection, eventsC
         participants: e.participants || [],
         location: e.location || null,
         status: e.status || "scheduled",
+        projectId: e.projectId || null,
       })),
   };
+
+  if (activeProject) {
+    context.project = {
+      id: activeProject.id,
+      name: activeProject.name,
+      description: activeProject.description || "",
+      member_count: (activeProject.members || []).length,
+      members: (activeProject.members || []).map((m) => ({
+        name: m.name,
+        email: m.email || null,
+        aliases: m.aliases || "",
+        role: m.role || "",
+      })),
+      recent_meeting_summaries: recentSummaries,
+    };
+  }
+  if (participantDirectory && Object.keys(participantDirectory).length > 0) {
+    context.participant_directory = participantDirectory;
+  }
+
+  return context;
 }
 
 export function actionsRouter({
   tasksCollection,
   eventsCollection,
   runsCollection,
+  projectsCollection = null,
+  usersCollection = null,
+  mediaCollection = null,
+  mediaJobs = null,
   projectRoot,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
 }) {
@@ -163,22 +396,59 @@ export function actionsRouter({
     }
   };
 
+  const getUserAccessScope = async (email) => {
+    const emailLower = String(email || "").trim().toLowerCase();
+    const projects = projectsCollection
+      ? await listAccessibleProjects(email, { projectsCollection, usersCollection }).catch(() => [])
+      : [];
+    const accessibleProjectIds = new Set(projects.map((p) => p.id));
+    const ownedProjectIds = new Set(
+      projects
+        .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
+        .map((p) => p.id),
+    );
+    const { accessibleMediaIds, hostedMediaIds, mediaById } = await resolveAccessibleMedia(
+      email,
+      accessibleProjectIds,
+      ownedProjectIds,
+      mediaCollection,
+    );
+    const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
+    return {
+      projects,
+      accessibleProjectIds,
+      ownedProjectIds,
+      accessibleMediaIds,
+      hostedMediaIds,
+      mediaById,
+      enableSharedLookup,
+    };
+  };
+
   router.get("/state", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
+    const scope = await getUserAccessScope(ownerEmail);
     const [tasksDb, eventsDb, runsDb] = await Promise.all([
       tasksCollection(),
       eventsCollection(),
       runsCollection(),
     ]);
     const [taskRows, eventRows, runRows] = await Promise.all([
-      tasksDb.find({ ownerEmail }).sort({ updatedAt: -1 }).limit(100).toArray(),
-      eventsDb.find({ ownerEmail }).sort({ start: 1 }).limit(100).toArray(),
-      runsDb.find({ ownerEmail }).sort({ createdAt: -1 }).limit(20).toArray(),
+      queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 150),
+      queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 150),
+      queryScopedRows(
+        runsDb,
+        ownerEmail,
+        { accessibleProjectIds: scope.accessibleProjectIds, enableSharedLookup: Boolean(projectsCollection) },
+        { createdAt: -1 },
+        30,
+      ),
     ]);
     res.set("Cache-Control", "no-store").json({
-      tasks: taskRows.map(cleanPublicRecord),
-      events: eventRows.map(cleanPublicRecord),
-      transcriptRuns: runRows.map(cleanPublicRecord),
+      tasks: taskRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
+      events: eventRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
+      transcriptRuns: runRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
+      projects: scope.projects,
     });
   }));
 
@@ -190,39 +460,105 @@ export function actionsRouter({
     const operation = String(body.operation || "").trim();
     if (!OPERATIONS.has(operation)) throw new ActionError(400, `Unsupported operation: ${operation}`);
 
+    const scope = await getUserAccessScope(ownerEmail);
+    const { accessibleProjectIds, ownedProjectIds } = scope;
+    const sourceMediaId = body.sourceMediaId ? String(body.sourceMediaId).trim() : null;
+    const sourceRunId = body.sourceRunId ? String(body.sourceRunId).trim() : null;
+
+    // Enforce Host-only approval when applying AI proposals from a meeting recording!
+    let srcMediaDoc = null;
+    if (sourceMediaId && mediaCollection) {
+      const mediaDb = await mediaCollection();
+      srcMediaDoc = scope.mediaById.get(sourceMediaId) || await mediaDb.findOne({ id: sourceMediaId });
+      if (!srcMediaDoc) {
+        throw new ActionError(404, "Source meeting recording was not found.");
+      }
+      if (!isUserMediaHost(srcMediaDoc, ownerEmail, ownedProjectIds)) {
+        throw new ActionError(
+          403,
+          "Only the meeting host can approve or apply AI proposals for this recording. Approved items sync to all participants automatically.",
+        );
+      }
+    }
+
     const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
     const [allTasks, allEvents] = await Promise.all([
-      tasksDb.find({ ownerEmail }).toArray(),
-      eventsDb.find({ ownerEmail }).toArray(),
+      queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500),
+      queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 500),
     ]);
 
     // Idempotency check: never apply the same proposalId twice.
     const existingTask = allTasks.find((t) => (t.appliedProposalIds || []).includes(proposalId));
     if (existingTask) {
-      return res.json({ alreadyApplied: true, kind: "task", item: cleanPublicRecord(existingTask) });
+      return res.json({
+        alreadyApplied: true,
+        kind: "task",
+        item: cleanPublicRecord(existingTask, ownerEmail, ownedProjectIds),
+      });
     }
     const existingEvent = allEvents.find((e) => (e.appliedProposalIds || []).includes(proposalId));
     if (existingEvent) {
-      return res.json({ alreadyApplied: true, kind: "event", item: cleanPublicRecord(existingEvent) });
+      return res.json({
+        alreadyApplied: true,
+        kind: "event",
+        item: cleanPublicRecord(existingEvent, ownerEmail, ownedProjectIds),
+      });
     }
 
     const now = new Date().toISOString();
     const sourceRefs = Array.isArray(body.sourceRefs || body.source_refs)
       ? (body.sourceRefs || body.source_refs)
       : [];
-    const sourceMediaId = body.sourceMediaId ? String(body.sourceMediaId) : null;
-    const sourceRunId = body.sourceRunId ? String(body.sourceRunId) : null;
+
+    let resolvedProjectId = null;
+    const requestedProjectId = body.projectId ? String(body.projectId).trim() : "";
+    if (requestedProjectId && accessibleProjectIds.has(requestedProjectId)) {
+      resolvedProjectId = requestedProjectId;
+    } else if (!requestedProjectId && srcMediaDoc?.projectId && accessibleProjectIds.has(srcMediaDoc.projectId)) {
+      resolvedProjectId = srcMediaDoc.projectId;
+    } else if (!requestedProjectId && sourceRunId) {
+      try {
+        const runsDb = await runsCollection();
+        const srcRun = await runsDb.findOne({ id: sourceRunId });
+        if (srcRun?.projectId && accessibleProjectIds.has(srcRun.projectId)) {
+          resolvedProjectId = srcRun.projectId;
+        }
+      } catch {
+        /* ignore optional project inheritance */
+      }
+    }
+
+    const projectMemberEmails = resolvedProjectId
+      ? (scope.projects.find((p) => p.id === resolvedProjectId)?.members || [])
+          .map((m) => m.email)
+          .filter(Boolean)
+      : [];
+    const mediaParticipantEmails = srcMediaDoc
+      ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])]
+      : [];
+
+    const buildSharedEmails = (...extraValues) => [
+      ...extractMediaEmails([
+        ownerEmail,
+        ...projectMemberEmails,
+        ...mediaParticipantEmails,
+        ...extraValues,
+      ]),
+    ];
 
     if (operation === "create_task") {
       const title = String(body.title || "").trim();
       if (!title) throw new ActionError(400, "Task title is required.");
       const deadline = parseOptionalIso(body.deadline, "Task deadline");
+      const ownerText = body.owner ? String(body.owner).trim().slice(0, 200) : null;
       const record = {
         id: randomUUID(),
         ownerEmail,
+        projectId: resolvedProjectId,
+        sharedWithEmails: buildSharedEmails(ownerText),
         title: title.slice(0, 240),
         description: body.description ? String(body.description).trim().slice(0, 2000) : null,
-        owner: body.owner ? String(body.owner).trim().slice(0, 120) : null,
+        owner: ownerText,
         deadline,
         status: "open",
         version: 1,
@@ -235,7 +571,11 @@ export function actionsRouter({
         updatedAt: now,
       };
       await tasksDb.insertOne(record);
-      return res.status(201).json({ alreadyApplied: false, kind: "task", item: cleanPublicRecord(record) });
+      return res.status(201).json({
+        alreadyApplied: false,
+        kind: "task",
+        item: cleanPublicRecord(record, ownerEmail, ownedProjectIds),
+      });
     }
 
     if (operation === "update_task" || operation === "cancel_task") {
@@ -243,12 +583,18 @@ export function actionsRouter({
       if (!targetId) throw new ActionError(400, `targetId is required for ${operation}.`);
       const current = allTasks.find((t) => t.id === targetId);
       if (!current) throw new ActionError(404, "Target task was not found in your workspace.");
+      if (!isRowManager(current, ownerEmail, ownedProjectIds)) {
+        throw new ActionError(403, "Only the host can modify or cancel this task via proposals.");
+      }
 
       const nextFields = {
         version: (current.version || 1) + 1,
         updatedAt: now,
         appliedProposalIds: [...(current.appliedProposalIds || []), proposalId],
       };
+      if (body.projectId !== undefined) {
+        nextFields.projectId = resolvedProjectId;
+      }
 
       if (operation === "cancel_task") {
         nextFields.status = "cancelled";
@@ -265,7 +611,7 @@ export function actionsRouter({
           nextFields.description = body.description ? String(body.description).trim().slice(0, 2000) : null;
         }
         if (body.owner !== undefined) {
-          nextFields.owner = body.owner ? String(body.owner).trim().slice(0, 120) : null;
+          nextFields.owner = body.owner ? String(body.owner).trim().slice(0, 200) : null;
         }
         if (body.deadline !== undefined) {
           nextFields.deadline = parseOptionalIso(body.deadline, "Task deadline");
@@ -273,22 +619,33 @@ export function actionsRouter({
         if (body.status && ["open", "completed", "cancelled"].includes(body.status)) {
           nextFields.status = body.status;
         }
+        nextFields.sharedWithEmails = buildSharedEmails(
+          ...(current.sharedWithEmails || []),
+          nextFields.owner !== undefined ? nextFields.owner : current.owner,
+        );
         nextFields.history = [
           ...(current.history || []),
           { action: "update_task", proposalId, at: now, previousVersion: current.version || 1 },
         ];
       }
 
-      await tasksDb.updateOne({ id: targetId, ownerEmail }, { $set: nextFields });
+      await tasksDb.updateOne({ id: targetId }, { $set: nextFields });
       const updated = { ...current, ...nextFields };
-      return res.json({ alreadyApplied: false, kind: "task", item: cleanPublicRecord(updated) });
+      return res.json({
+        alreadyApplied: false,
+        kind: "task",
+        item: cleanPublicRecord(updated, ownerEmail, ownedProjectIds),
+      });
     }
 
     if (operation === "create_event") {
       const title = String(body.title || "").trim();
       if (!title) throw new ActionError(400, "Event title is required.");
       const { start, end } = parseEventWindow(body.start, body.end);
-      const conflicts = findOverlaps(allEvents, start, end);
+      const overlapPool = resolvedProjectId
+        ? allEvents.filter((e) => e.projectId === resolvedProjectId)
+        : allEvents.filter((e) => e.ownerEmail === ownerEmail);
+      const conflicts = findOverlaps(overlapPool, start, end);
       if (conflicts.length && body.allowOverlap !== true) {
         throw new ActionError(
           409,
@@ -302,6 +659,8 @@ export function actionsRouter({
       const record = {
         id: randomUUID(),
         ownerEmail,
+        projectId: resolvedProjectId,
+        sharedWithEmails: buildSharedEmails(...participants),
         title: title.slice(0, 240),
         description: body.description ? String(body.description).trim().slice(0, 2000) : null,
         start,
@@ -319,7 +678,11 @@ export function actionsRouter({
         updatedAt: now,
       };
       await eventsDb.insertOne(record);
-      return res.status(201).json({ alreadyApplied: false, kind: "event", item: cleanPublicRecord(record) });
+      return res.status(201).json({
+        alreadyApplied: false,
+        kind: "event",
+        item: cleanPublicRecord(record, ownerEmail, ownedProjectIds),
+      });
     }
 
     // update_event or cancel_event
@@ -327,12 +690,18 @@ export function actionsRouter({
     if (!targetId) throw new ActionError(400, `targetId is required for ${operation}.`);
     const currentEvent = allEvents.find((e) => e.id === targetId);
     if (!currentEvent) throw new ActionError(404, "Target calendar event was not found in your workspace.");
+    if (!isRowManager(currentEvent, ownerEmail, ownedProjectIds)) {
+      throw new ActionError(403, "Only the host can reschedule or cancel this event.");
+    }
 
     const nextEventFields = {
       version: (currentEvent.version || 1) + 1,
       updatedAt: now,
       appliedProposalIds: [...(currentEvent.appliedProposalIds || []), proposalId],
     };
+    if (body.projectId !== undefined) {
+      nextEventFields.projectId = resolvedProjectId;
+    }
 
     if (operation === "cancel_event") {
       nextEventFields.status = "cancelled";
@@ -345,7 +714,11 @@ export function actionsRouter({
       const mergedStart = body.start !== undefined ? body.start : currentEvent.start;
       const mergedEnd = body.end !== undefined ? body.end : currentEvent.end;
       const { start, end } = parseEventWindow(mergedStart, mergedEnd);
-      const conflicts = findOverlaps(allEvents, start, end, targetId);
+      const effectiveProject = nextEventFields.projectId !== undefined ? nextEventFields.projectId : currentEvent.projectId;
+      const overlapPool = effectiveProject
+        ? allEvents.filter((e) => e.projectId === effectiveProject)
+        : allEvents.filter((e) => e.ownerEmail === ownerEmail);
+      const conflicts = findOverlaps(overlapPool, start, end, targetId);
       if (conflicts.length && body.allowOverlap !== true) {
         throw new ActionError(
           409,
@@ -369,44 +742,82 @@ export function actionsRouter({
           ? body.participants.map((p) => String(p).trim()).filter(Boolean)
           : String(body.participants || "").split(",").map((p) => p.trim()).filter(Boolean);
       }
+      nextEventFields.sharedWithEmails = buildSharedEmails(
+        ...(currentEvent.sharedWithEmails || []),
+        ...(nextEventFields.participants || currentEvent.participants || []),
+      );
       nextEventFields.history = [
         ...(currentEvent.history || []),
         { action: "update_event", proposalId, at: now, previousVersion: currentEvent.version || 1 },
       ];
     }
 
-    await eventsDb.updateOne({ id: targetId, ownerEmail }, { $set: nextEventFields });
+    await eventsDb.updateOne({ id: targetId }, { $set: nextEventFields });
     const updatedEvent = { ...currentEvent, ...nextEventFields };
-    return res.json({ alreadyApplied: false, kind: "event", item: cleanPublicRecord(updatedEvent) });
+    return res.json({
+      alreadyApplied: false,
+      kind: "event",
+      item: cleanPublicRecord(updatedEvent, ownerEmail, ownedProjectIds),
+    });
   }));
 
   router.patch("/tasks/:id", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
+    const scope = await getUserAccessScope(ownerEmail);
+    const { accessibleProjectIds, ownedProjectIds } = scope;
     const tasksDb = await tasksCollection();
-    const current = await tasksDb.findOne({ id: req.params.id, ownerEmail });
+    const scoped = await queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500);
+    const current = scoped.find((t) => t.id === req.params.id);
     if (!current) throw new ActionError(404, "Task not found.");
+
+    const canManage = isRowManager(current, ownerEmail, ownedProjectIds);
+    if (!canManage) {
+      const requestedStatus = req.body?.status;
+      const hasOtherEdits =
+        req.body?.title !== undefined ||
+        req.body?.owner !== undefined ||
+        req.body?.deadline !== undefined ||
+        req.body?.projectId !== undefined;
+      if (hasOtherEdits || !["open", "completed"].includes(requestedStatus)) {
+        throw new ActionError(403, "Only the host can cancel or edit task details.");
+      }
+    }
+
     const updates = { updatedAt: new Date().toISOString(), version: (current.version || 1) + 1 };
     if (req.body.status && ["open", "completed", "cancelled"].includes(req.body.status)) {
       updates.status = req.body.status;
     }
-    if (req.body.title !== undefined && String(req.body.title).trim()) {
-      updates.title = String(req.body.title).trim().slice(0, 240);
+    if (canManage) {
+      if (req.body.title !== undefined && String(req.body.title).trim()) {
+        updates.title = String(req.body.title).trim().slice(0, 240);
+      }
+      if (req.body.owner !== undefined) {
+        updates.owner = req.body.owner ? String(req.body.owner).trim().slice(0, 200) : null;
+      }
+      if (req.body.deadline !== undefined) {
+        updates.deadline = parseOptionalIso(req.body.deadline, "Task deadline");
+      }
+      if (req.body.projectId !== undefined) {
+        const pid = req.body.projectId ? String(req.body.projectId).trim() : "";
+        updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
+      }
     }
-    if (req.body.owner !== undefined) {
-      updates.owner = req.body.owner ? String(req.body.owner).trim().slice(0, 120) : null;
-    }
-    if (req.body.deadline !== undefined) {
-      updates.deadline = parseOptionalIso(req.body.deadline, "Task deadline");
-    }
-    await tasksDb.updateOne({ id: current.id, ownerEmail }, { $set: updates });
-    res.json(cleanPublicRecord({ ...current, ...updates }));
+    await tasksDb.updateOne({ id: current.id }, { $set: updates });
+    res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 
   router.patch("/events/:id", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
+    const scope = await getUserAccessScope(ownerEmail);
+    const { accessibleProjectIds, ownedProjectIds } = scope;
     const eventsDb = await eventsCollection();
-    const current = await eventsDb.findOne({ id: req.params.id, ownerEmail });
+    const scoped = await queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 500);
+    const current = scoped.find((e) => e.id === req.params.id);
     if (!current) throw new ActionError(404, "Event not found.");
+    if (!isRowManager(current, ownerEmail, ownedProjectIds)) {
+      throw new ActionError(403, "Only the host can cancel or modify this scheduled event.");
+    }
+
     const updates = { updatedAt: new Date().toISOString(), version: (current.version || 1) + 1 };
     if (req.body.status && ["scheduled", "cancelled"].includes(req.body.status)) {
       updates.status = req.body.status;
@@ -414,13 +825,17 @@ export function actionsRouter({
     if (req.body.title !== undefined && String(req.body.title).trim()) {
       updates.title = String(req.body.title).trim().slice(0, 240);
     }
-    await eventsDb.updateOne({ id: current.id, ownerEmail }, { $set: updates });
-    res.json(cleanPublicRecord({ ...current, ...updates }));
+    if (req.body.projectId !== undefined) {
+      const pid = req.body.projectId ? String(req.body.projectId).trim() : "";
+      updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
+    }
+    await eventsDb.updateOne({ id: current.id }, { $set: updates });
+    res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 
   router.post("/analyze-transcript", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
-    const profile = req.body?.profile || "fast";
+    const profile = req.body?.profile || "deep";
     if (!["fast", "deep"].includes(profile)) throw new ActionError(400, "Invalid Gemini profile.");
     const rawText = String(req.body?.rawText || "").trim();
     if (!rawText) throw new ActionError(400, "Please provide a meeting transcript to analyze.");
@@ -429,8 +844,20 @@ export function actionsRouter({
     }
     const meetingStartedAt = parseOptionalIso(req.body?.meetingStartedAt, "Meeting start time");
     const title = String(req.body?.title || "Independent transcript run").trim().slice(0, 200);
+    const scope = await getUserAccessScope(ownerEmail);
+    const requestedProjectId = req.body?.projectId ? String(req.body.projectId).trim() : "";
+    const resolvedProjectId = requestedProjectId && scope.accessibleProjectIds.has(requestedProjectId)
+      ? requestedProjectId
+      : null;
+
     const runId = randomUUID();
-    const workspaceContext = await buildWorkspaceContext(ownerEmail, tasksCollection, eventsCollection);
+    const workspaceContext = await buildWorkspaceContext(ownerEmail, tasksCollection, eventsCollection, {
+      projectId: resolvedProjectId,
+      projectsCollection,
+      usersCollection,
+      mediaCollection,
+      mediaJobs,
+    });
 
     const pyResult = await runTranscriptJob({
       meetingId: runId,
@@ -443,6 +870,7 @@ export function actionsRouter({
     const record = {
       id: runId,
       ownerEmail,
+      projectId: resolvedProjectId,
       title,
       profile,
       meetingStartedAt,
@@ -464,7 +892,7 @@ export function actionsRouter({
 
     const runsDb = await runsCollection();
     await runsDb.insertOne(record);
-    res.status(201).json(cleanPublicRecord(record));
+    res.status(201).json(cleanPublicRecord(record, ownerEmail, scope.ownedProjectIds));
   }));
 
   return router;

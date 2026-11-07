@@ -24,12 +24,18 @@ export async function retryMedia(id, options = {}) {
   return normalize((await api.post(`/media/${encodeURIComponent(id)}/retry`, options)).data);
 }
 
+export async function updateMediaMeta(id, patch = {}) {
+  return normalize((await api.patch(`/media/${encodeURIComponent(id)}`, patch)).data);
+}
+
 export async function uploadMedia(
   file,
   {
     title,
     invokeLlm,
-    profile,
+    profile = "deep",
+    projectId,
+    meetId,
     meetingStartedAt,
     expectedSpeakers,
     participants,
@@ -40,6 +46,8 @@ export async function uploadMedia(
   },
 ) {
   const params = { title, invoke_llm: invokeLlm, profile };
+  if (projectId) params.project_id = projectId;
+  if (meetId) params.meet_id = meetId;
   if (meetingStartedAt) params.meeting_started_at = meetingStartedAt;
   if (expectedSpeakers) params.expected_speakers = expectedSpeakers;
   if (participants?.length) {

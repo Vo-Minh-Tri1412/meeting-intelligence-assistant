@@ -53,7 +53,7 @@ class AudioAnalysisService:
         meeting_id: str,
         *,
         invoke_llm: bool = False,
-        profile: ProfileName = "fast",
+        profile: ProfileName = "deep",
         meeting_started_at: datetime | None = None,
         workspace_context: dict | None = None,
         meeting_metadata: dict | None = None,
@@ -110,6 +110,11 @@ class AudioAnalysisService:
                     separators=(",", ":"),
                 )
             )
+            enriched_context = workspace_context
+            if meeting_metadata:
+                base_ctx = dict(workspace_context) if isinstance(workspace_context, dict) else {"tasks": [], "events": []}
+                base_ctx.setdefault("meeting_metadata", meeting_metadata)
+                enriched_context = base_ctx
             agent = None
             try:
                 agent = self._agent_factory(profile)
@@ -119,7 +124,7 @@ class AudioAnalysisService:
                         transcripts=transcripts,
                         dialogue=dialogue,
                         meeting_started_at=meeting_started_at,
-                        workspace_context=workspace_context,
+                        workspace_context=enriched_context,
                     )
                     result.thought_summary = structured.thought_summary
                     result.proposal_batch = structured.proposal_batch

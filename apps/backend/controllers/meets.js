@@ -1,9 +1,10 @@
 import { createMeetingJoin } from "./meetingJoin.js";
-import { v4 as uuidV4 } from "uuid"
-import {storeMeetId, getStoredMeetId, updateStoredMeetInfo, getMeetingsForUser} from "../data/meets.js"
+import { v4 as uuidV4 } from "uuid";
+import { storeMeetId, getStoredMeetId, updateStoredMeetInfo, getMeetingsForUser, getMeetingParticipants } from "../data/meets.js";
 import { getUser } from "../data/users.js";
+import { listAccessibleProjects, buildMemberDirectory } from "../data/projects.js";
 import { validString, validUUID } from "../utils/validatiton.js";
-import hash from "../utils/encryption.js"
+import hash from "../utils/encryption.js";
 
 export const createMeet = async(req, res)=>{
 
@@ -14,11 +15,27 @@ export const createMeet = async(req, res)=>{
 
     
     //validating input
-    let {password, name} = req.body;
+    let {password, name, projectId, inviteProjectMembers = true} = req.body;
     try {
         password = validString(password, "password", 6);
     } catch (error) {
         return res.status(400).json({msg:error});
+    }
+
+    const emailId = req.session.user.emailId;
+    let resolvedProjectId = null;
+    let initialParticipants = [];
+    if (projectId && typeof projectId === "string" && projectId.trim()) {
+        const accessible = await listAccessibleProjects(emailId).catch(() => []);
+        const matched = accessible.find((proj) => proj.id === projectId.trim());
+        if (matched) {
+            resolvedProjectId = matched.id;
+            if (inviteProjectMembers !== false) {
+                initialParticipants = (matched.members || [])
+                    .map((m) => m.email)
+                    .filter(Boolean);
+            }
+        }
     }
 
     //creating meetId
@@ -26,13 +43,19 @@ export const createMeet = async(req, res)=>{
 
     //adding it to the database; 
     try {
-        await storeMeetId(meetId,req.session.user.emailId, password, typeof name === "string" ? name.trim() : "");
+        await storeMeetId(
+            meetId,
+            emailId,
+            password,
+            typeof name === "string" ? name.trim() : "",
+            { projectId: resolvedProjectId, initialParticipants },
+        );
     } catch (error) {
        return res.status(400).json({msg: error});
     }
 
     req.session.user.meetId = meetId;
-   return res.status(200).json({meetId: meetId}); //send the meet id;
+   return res.status(200).json({meetId: meetId, projectId: resolvedProjectId}); //send the meet id;
 } 
 
 export const getWorkspace = async (req, res) => {
@@ -43,11 +66,20 @@ export const getWorkspace = async (req, res) => {
     try {
         const emailId = req.session.user.emailId;
         const user = await getUser(emailId);
-        const meetings = await getMeetingsForUser(emailId);
+        const projects = await listAccessibleProjects(emailId).catch(() => []);
+        const projectIds = projects.map((p) => p.id);
+        const meetings = await getMeetingsForUser(emailId, projectIds);
         const currentMeetingId = user.meetId || req.session.user.meetId || "";
+        const meetingEmails = meetings.flatMap((m) => getMeetingParticipants(m));
+        const memberDirectory = await buildMemberDirectory([emailId, ...meetingEmails], projects).catch(() => ({}));
 
         return res.status(200).json({
-            user: {emailId},
+            user: {
+                emailId,
+                displayName: user.displayName || "",
+            },
+            projects,
+            memberDirectory,
             currentMeeting: meetings.find((meeting) => meeting.meetId === currentMeetingId) || null,
             meetings,
         });

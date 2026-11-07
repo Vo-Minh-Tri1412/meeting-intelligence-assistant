@@ -20,3 +20,4 @@ export const media = getCollectionFn('media');
 export const tasks = getCollectionFn('tasks');
 export const events = getCollectionFn('events');
 export const transcriptRuns = getCollectionFn('transcript_runs');
+export const projects = getCollectionFn('projects');

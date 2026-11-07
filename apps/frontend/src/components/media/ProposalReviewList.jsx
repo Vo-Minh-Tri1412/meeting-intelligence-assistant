@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Brain, Calendar, CheckCircle2, ChevronDown, ChevronRight,
-  Clock, ExternalLink, HelpCircle, ListTodo, XCircle,
+  Clock, ExternalLink, FolderKanban, HelpCircle, ListTodo, XCircle,
 } from "lucide-react";
 import {
   actionsError, applyProposal, isoToLocalInput, localInputToIsoWithOffset,
@@ -20,6 +20,9 @@ function ProposalCard({
   proposal,
   existingTasks = [],
   existingEvents = [],
+  projects = [],
+  defaultProjectId = "",
+  canApprove = true,
   appliedIds,
   sourceMediaId,
   sourceRunId,
@@ -31,6 +34,7 @@ function ProposalCard({
   const needsTarget = proposal.operation.startsWith("update_") || proposal.operation.startsWith("cancel_");
   const isCancel = proposal.operation.startsWith("cancel_");
   const alreadySaved = appliedIds.has(proposal.proposal_id);
+  const readOnly = !canApprove;
 
   const [title, setTitle] = useState(proposal.title || "");
   const [owner, setOwner] = useState(proposal.owner || "");
@@ -41,6 +45,7 @@ function ProposalCard({
   const [location, setLocation] = useState(proposal.location || "");
   const [description, setDescription] = useState(proposal.description || "");
   const [targetId, setTargetId] = useState(proposal.target_id || "");
+  const [projectId, setProjectId] = useState(defaultProjectId || "");
 
   const [submitting, setSubmitting] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -61,6 +66,27 @@ function ProposalCard({
     setErrorMsg("");
     setOverlapConflicts([]);
   }, [proposal]);
+
+  useEffect(() => {
+    if (!alreadySaved && !savedRecord) {
+      setProjectId(defaultProjectId || "");
+    }
+  }, [defaultProjectId, alreadySaved, savedRecord]);
+
+  const memberSuggestions = useMemo(() => {
+    const activeProj = projectId ? projects.find((p) => p.id === projectId) : null;
+    const pool = activeProj ? activeProj.members || [] : projects.flatMap((p) => p.members || []);
+    const seen = new Set();
+    const list = [];
+    for (const m of pool) {
+      const formatted = m.email ? `${m.name} <${m.email}>` : m.name;
+      if (formatted && !seen.has(formatted)) {
+        seen.add(formatted);
+        list.push(formatted);
+      }
+    }
+    return list;
+  }, [projects, projectId]);
 
   if (dismissed) {
     return (
@@ -91,6 +117,7 @@ function ProposalCard({
           ? participantsText.split(",").map((item) => item.trim()).filter(Boolean)
           : undefined,
         location: isEvent ? (location.trim() || null) : undefined,
+        projectId: projectId || undefined,
         sourceMediaId: sourceMediaId || null,
         sourceRunId: sourceRunId || null,
         sourceRefs: proposal.source_refs || [],
@@ -134,7 +161,12 @@ function ProposalCard({
           )}
           {isApproved && (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-              <CheckCircle2 size={12} /> Saved to workspace
+              <CheckCircle2 size={12} /> {readOnly ? "Approved by host · Synced" : "Saved to workspace"}
+            </span>
+          )}
+          {!isApproved && readOnly && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              <Clock size={12} /> Awaiting host approval
             </span>
           )}
         </div>
@@ -152,7 +184,7 @@ function ProposalCard({
           <label className="block text-xs font-medium text-slate-700">
             Target {isEvent ? "scheduled event" : "workspace task"}
             <select
-              disabled={isApproved || submitting}
+              disabled={isApproved || submitting || readOnly}
               value={targetId}
               onChange={(e) => setTargetId(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -170,30 +202,59 @@ function ProposalCard({
         <label className="block text-xs font-medium text-slate-700">
           Title
           <input
-            disabled={isApproved || submitting || isCancel}
+            disabled={isApproved || submitting || isCancel || readOnly}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
           />
         </label>
 
+        {!isCancel && projects.length > 0 && (
+          <label className="block text-xs font-medium text-slate-700">
+            <span className="inline-flex items-center gap-1">
+              <FolderKanban size={12} className="text-indigo-600" /> Project scope
+            </span>
+            <select
+              disabled={isApproved || submitting || readOnly}
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Personal workspace (no shared project)</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({(p.members || []).length} members)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         {!isCancel && !isEvent && (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="block text-xs font-medium text-slate-700">
               Assignee / Owner
               <input
-                disabled={isApproved || submitting}
+                list={`owner-suggestions-${proposal.proposal_id}`}
+                disabled={isApproved || submitting || readOnly}
                 value={owner}
-                placeholder="e.g. Tri, Quan, Minh"
+                placeholder="e.g. Minh Tri <vmtriz234@gmail.com>"
                 onChange={(e) => setOwner(e.target.value)}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
               />
+              {memberSuggestions.length > 0 && (
+                <datalist id={`owner-suggestions-${proposal.proposal_id}`}>
+                  {memberSuggestions.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
+              )}
             </label>
             <label className="block text-xs font-medium text-slate-700">
               Deadline (optional)
               <input
                 type="datetime-local"
-                disabled={isApproved || submitting}
+                disabled={isApproved || submitting || readOnly}
                 value={deadlineLocal}
                 onChange={(e) => setDeadlineLocal(e.target.value)}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -209,7 +270,7 @@ function ProposalCard({
                 Start time *
                 <input
                   type="datetime-local"
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={startLocal}
                   onChange={(e) => setStartLocal(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -219,7 +280,7 @@ function ProposalCard({
                 End time *
                 <input
                   type="datetime-local"
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={endLocal}
                   onChange={(e) => setEndLocal(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -230,7 +291,7 @@ function ProposalCard({
               <label className="block text-xs font-medium text-slate-700">
                 Participants (comma-separated)
                 <input
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={participantsText}
                   placeholder="e.g. Tri, Quan"
                   onChange={(e) => setParticipantsText(e.target.value)}
@@ -240,7 +301,7 @@ function ProposalCard({
               <label className="block text-xs font-medium text-slate-700">
                 Location / Meeting link
                 <input
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={location}
                   placeholder="e.g. Connect Room / Google Meet"
                   onChange={(e) => setLocation(e.target.value)}
@@ -256,7 +317,7 @@ function ProposalCard({
             Notes / Acceptance criteria
             <textarea
               rows={2}
-              disabled={isApproved || submitting}
+              disabled={isApproved || submitting || readOnly}
               value={description}
               placeholder="Optional context grounded in the transcript"
               onChange={(e) => setDescription(e.target.value)}
@@ -322,7 +383,7 @@ function ProposalCard({
         </div>
       )}
 
-      {!isApproved && (
+      {!isApproved && !readOnly && (
         <div className="mt-3 flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
           <button
             type="button"
@@ -348,7 +409,7 @@ function ProposalCard({
 }
 
 export default function ProposalReviewList({
-  profile = "fast",
+  profile = "deep",
   thoughtSummary,
   proposalBatch,
   proposals = [],
@@ -356,6 +417,10 @@ export default function ProposalReviewList({
   assistantResponse,
   existingTasks = [],
   existingEvents = [],
+  projects = [],
+  defaultProjectId = "",
+  canApprove = true,
+  hostLabel = "Meeting Host",
   sourceMediaId = null,
   sourceRunId = null,
   onSeekSegment,
@@ -391,7 +456,7 @@ export default function ProposalReviewList({
           >
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-900">
               <Brain size={15} className="text-violet-700" />
-              Gemini Reasoning ({(profile || "fast").toUpperCase()})
+              Gemini 3.8 Flash Reasoning · HIGH Thinking
             </span>
             {showThoughts ? <ChevronDown size={15} className="text-violet-700" /> : <ChevronRight size={15} className="text-violet-700" />}
           </button>
@@ -439,11 +504,20 @@ export default function ProposalReviewList({
       )}
 
       <section className="space-y-3">
+        {!canApprove && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-950">
+            <strong>Participant view (Host-governed approval):</strong> Proposals are reviewed and approved by{" "}
+            <strong>{hostLabel}</strong>. Every task or calendar event approved by the host syncs automatically to your{" "}
+            <strong>Tasks &amp; deadlines</strong> and <strong>Schedule</strong> calendar.
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
             Action Proposals ({effectiveProposals.length})
           </h3>
-          <span className="text-[11px] text-slate-400">Human approval required</span>
+          <span className="text-[11px] text-slate-400">
+            {canApprove ? "Host approval required" : `Managed by ${hostLabel}`}
+          </span>
         </div>
 
         {effectiveProposals.length > 0 ? (
@@ -453,6 +527,9 @@ export default function ProposalReviewList({
               proposal={item}
               existingTasks={existingTasks}
               existingEvents={existingEvents}
+              projects={projects}
+              defaultProjectId={defaultProjectId}
+              canApprove={canApprove}
               appliedIds={appliedIds}
               sourceMediaId={sourceMediaId}
               sourceRunId={sourceRunId}

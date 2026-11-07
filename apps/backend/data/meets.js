@@ -12,16 +12,38 @@ export function getMeetingParticipants(meet) {
   return Array.from(new Set(raw.filter(Boolean)));
 }
 
-export const storeMeetId = async (meetId, emailId, password, name = "") => {
+export const storeMeetId = async (
+  meetId,
+  emailId,
+  password,
+  name = "",
+  { projectId = null, initialParticipants = [] } = {},
+) => {
   emailId = validEmail(emailId);
   meetId = validUUID(meetId);
   password = validString(password, "password", 6);
   password = await hash.generateHash(password);
 
+  const extraEmails = [];
+  for (const candidate of Array.isArray(initialParticipants) ? initialParticipants : []) {
+    try {
+      const clean = validEmail(String(candidate));
+      if (clean !== emailId && !extraEmails.includes(clean)) {
+        extraEmails.push(clean);
+      }
+    } catch {
+      /* ignore invalid optional member email */
+    }
+    if (1 + extraEmails.length >= MAX_MEETING_PARTICIPANTS) break;
+  }
+
+  const participants = [emailId, ...extraEmails];
+
   const meetsCollection = await meets();
   const result = await meetsCollection.insertOne({
     meetId,
     name,
+    projectId: projectId ? String(projectId).trim() : null,
     createdAt: new Date().toISOString(),
     password,
     owner: {
@@ -29,30 +51,32 @@ export const storeMeetId = async (meetId, emailId, password, name = "") => {
       permision: "allow",
     },
     user: {
-      emailId: "",
+      emailId: extraEmails[0] || "",
       permision: "",
     },
-    participants: [emailId],
+    participants,
   });
   if (!result.acknowledged || !result.insertedId) throw "Could not create meet";
   return meetId;
 };
 
-export const getMeetingsForUser = async (emailId) => {
+export const getMeetingsForUser = async (emailId, accessibleProjectIds = []) => {
   const meetsCollection = await meets();
+  const orClauses = [
+    { "owner.emailId": emailId },
+    { "user.emailId": emailId },
+    { participants: emailId },
+  ];
+  if (Array.isArray(accessibleProjectIds) && accessibleProjectIds.length) {
+    orClauses.push({ projectId: { $in: accessibleProjectIds } });
+  }
   return meetsCollection
     .find(
-      {
-        $or: [
-          { "owner.emailId": emailId },
-          { "user.emailId": emailId },
-          { participants: emailId },
-        ],
-      },
+      { $or: orClauses },
       { projection: { password: 0 } },
     )
     .sort({ _id: -1 })
-    .limit(20)
+    .limit(30)
     .toArray();
 };
 

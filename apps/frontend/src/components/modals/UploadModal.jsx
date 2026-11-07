@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertTriangle, UploadCloud } from "lucide-react";
+import { AlertTriangle, Brain, FolderKanban, UploadCloud } from "lucide-react";
 import ModalFrame from "../common/ModalFrame";
 import { formatFileSize } from "../../lib/format";
 import { mediaLimits, uploadMedia, mediaError } from "../../service/mediaApi";
 import { localInputToIsoWithOffset } from "../../service/actionsApi";
+import { listProjects } from "../../service/projectsApi";
 
 const EXTENSIONS = /\.(mp3|wav|m4a|mp4|webm|mov|ogg|flac)$/i;
 
-export default function UploadModal({ open, onClose }) {
+export default function UploadModal({ open, onClose, projects = [], defaultProjectId = "" }) {
   const navigate = useNavigate();
   const inputRef = useRef(null), abortRef = useRef(null);
   const [file, setFile] = useState(null);
   const [title, setTitle] = useState("");
   const [invokeLlm, setInvokeLlm] = useState(true);
-  const [profile, setProfile] = useState("fast");
+  const [selectedProjectId, setSelectedProjectId] = useState(defaultProjectId || "");
+  const [loadedProjects, setLoadedProjects] = useState(projects);
   const [meetingStartedLocal, setMeetingStartedLocal] = useState("");
   const [expectedSpeakers, setExpectedSpeakers] = useState("");
   const [maxBytes, setMaxBytes] = useState(2 * 1024 ** 3);
@@ -32,13 +34,21 @@ export default function UploadModal({ open, onClose }) {
     setProgress(0);
     setBusy(false);
     setInvokeLlm(true);
+    setSelectedProjectId(defaultProjectId || "");
     setMeetingStartedLocal("");
     setExpectedSpeakers("");
+    if (projects?.length) {
+      setLoadedProjects(projects);
+    } else {
+      listProjects()
+        .then((items) => { if (!cancelled) setLoadedProjects(items || []); })
+        .catch(() => {});
+    }
     mediaLimits()
       .then(({ maxBytes: limit }) => { if (!cancelled) setMaxBytes(limit); })
       .catch((requestError) => { if (!cancelled) setError(mediaError(requestError)); });
     return () => { cancelled = true; };
-  }, [open]);
+  }, [open, defaultProjectId, projects]);
 
   const pick = (selected) => {
     if (!selected) return;
@@ -62,10 +72,20 @@ export default function UploadModal({ open, onClose }) {
     setProgress(0);
     abortRef.current = new AbortController();
     try {
+      const activeProject = selectedProjectId
+        ? loadedProjects.find((p) => p.id === selectedProjectId)
+        : null;
+      const projectParticipants = activeProject
+        ? (activeProject.members || [])
+            .map((m) => (m.email ? `${m.name} <${m.email}>` : m.name))
+            .filter(Boolean)
+        : undefined;
       const media = await uploadMedia(file, {
         title,
         invokeLlm,
-        profile,
+        profile: "deep",
+        projectId: selectedProjectId || undefined,
+        participants: projectParticipants,
         meetingStartedAt: localInputToIsoWithOffset(meetingStartedLocal),
         expectedSpeakers: expectedSpeakers ? Number(expectedSpeakers) : null,
         signal: abortRef.current.signal,
@@ -120,6 +140,25 @@ export default function UploadModal({ open, onClose }) {
               />
             </label>
 
+            <label className="form-control text-xs">
+              <span className="label-text mb-1 inline-flex items-center gap-1 font-semibold">
+                <FolderKanban size={13} className="text-primary" /> Project context (maintains team &amp; Gmail state)
+              </span>
+              <select
+                value={selectedProjectId}
+                disabled={busy}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+                className="select select-bordered select-sm"
+              >
+                <option value="">Personal workspace (no shared project)</option>
+                {loadedProjects.map((proj) => (
+                  <option key={proj.id} value={proj.id}>
+                    {proj.name} ({(proj.members || []).length} members)
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="form-control text-xs">
                 <span className="label-text mb-1">Speakers in recording (optional)</span>
@@ -164,16 +203,9 @@ export default function UploadModal({ open, onClose }) {
               </label>
 
               {invokeLlm && (
-                <select
-                  aria-label="Gemini profile"
-                  value={profile}
-                  disabled={busy}
-                  onChange={(event) => setProfile(event.target.value)}
-                  className="select select-bordered select-xs"
-                >
-                  <option value="fast">Fast</option>
-                  <option value="deep">Deep</option>
-                </select>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+                  <Brain size={13} /> Gemini 3.8 Flash · HIGH Thinking
+                </span>
               )}
             </div>
           </>

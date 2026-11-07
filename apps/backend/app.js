@@ -1,6 +1,6 @@
 import express from "express";
 import { registerMeetingHandlers } from "./websocket/meetingHandlers.js";
-import { getStoredMeetId } from "./data/meets.js";
+import { getStoredMeetId, updateStoredMeetInfo } from "./data/meets.js";
 import configRoutes from "./routes/index.js";
 import cors from "cors";
 import { Server } from "socket.io";
@@ -13,7 +13,9 @@ import "dotenv/config.js";
 import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
 import { actionsRouter, buildWorkspaceContext } from "./actions/routes.js";
-import { media, tasks, events, transcriptRuns } from "./config/mongoCollections.js";
+import { projectsRouter } from "./projects/routes.js";
+import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
+import { users, meets, media, tasks, events, transcriptRuns, projects } from "./config/mongoCollections.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +47,8 @@ if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist, { index: false }));
 }
 
-// Serve SPA index.html when browser navigates directly to /media/:mediaId HTML route
-app.get("/media/:id", (req, res, next) => {
+// Serve SPA index.html when browser navigates directly to /media/:mediaId or /projects HTML route
+app.get(["/media/:id", "/projects"], (req, res, next) => {
   const indexHtml = path.join(frontendDist, "index.html");
   if ((req.headers.accept || "").includes("text/html") && fs.existsSync(indexHtml)) {
     return res.sendFile(indexHtml);
@@ -55,16 +57,34 @@ app.get("/media/:id", (req, res, next) => {
 });
 
 const mediaJobs = new MediaJobs({ root: projectRoot });
+app.use("/projects", projectsRouter({
+  projectsCollection: projects,
+  usersCollection: users,
+}));
 app.use("/media", mediaRouter({
   jobs: mediaJobs,
   collection: media,
+  projectsCollection: projects,
+  usersCollection: users,
+  meetsCollection: meets,
   maxBytes: Number(process.env.MEETING_AUDIO_MAX_UPLOAD_BYTES) || 2 * 1024 ** 3,
-  loadWorkspaceContext: (ownerEmail) => buildWorkspaceContext(ownerEmail, tasks, events),
+  loadWorkspaceContext: (ownerEmail, extra = {}) =>
+    buildWorkspaceContext(ownerEmail, tasks, events, {
+      ...extra,
+      projectsCollection: projects,
+      usersCollection: users,
+      mediaCollection: media,
+      mediaJobs,
+    }),
 }));
 app.use("/actions", actionsRouter({
   tasksCollection: tasks,
   eventsCollection: events,
   runsCollection: transcriptRuns,
+  projectsCollection: projects,
+  usersCollection: users,
+  mediaCollection: media,
+  mediaJobs,
   projectRoot,
 }));
 configRoutes(app, { frontendDist });
@@ -83,7 +103,24 @@ io.on("connect", (socket) => {
   });
 
   const onLeave = liveAudioRelay.register(socket);
-  registerMeetingHandlers(io, socket, getStoredMeetId, { onLeave });
+  registerMeetingHandlers(io, socket, getStoredMeetId, {
+    onLeave,
+    resolveDirectory: async (emails, meeting) => {
+      const projList = meeting?.projectId
+        ? (await listAccessibleProjects(emails[0] || "", { projectsCollection: projects, usersCollection: users }))
+            .filter((p) => p.id === meeting.projectId)
+        : [];
+      return buildMemberDirectory(emails, projList, users);
+    },
+    claimProjectParticipant: async (meeting, email) => {
+      if (!meeting?.projectId) return false;
+      const col = await projects();
+      const proj = await col.findOne({ id: meeting.projectId });
+      if (!proj || !canAccessProject(proj, email)) return false;
+      await updateStoredMeetInfo(meeting.meetId, email);
+      return true;
+    },
+  });
 });
 
 const port = Number(process.env.PORT || 8000);

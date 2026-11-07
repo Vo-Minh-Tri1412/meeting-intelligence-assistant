@@ -99,15 +99,25 @@ export class MediaJobs {
     }
     return state;
   }
-  view(document, includeResult = true) {
+  view(document, includeResult = true, options = {}) {
     const state = this.state(document.id);
     const result = this.read(document.id, "result.json");
+    const viewerEmail = options?.viewerEmail ? String(options.viewerEmail).trim().toLowerCase() : "";
+    const ownerLower = String(document.ownerEmail || "").trim().toLowerCase();
+    const isHost = options?.isHost !== undefined
+      ? Boolean(options.isHost)
+      : (!viewerEmail || !ownerLower || viewerEmail === ownerLower);
     return {
       id: document.id, title: document.title, uploadedAt: document.uploadedAt,
       sizeBytes: document.sizeBytes, kind: state.kind || document.kind,
       durationSec: state.durationSec || document.durationSec || 0,
       status: state.status, errorMessage: state.errorMessage,
       src: `/media/${document.id}/content`, profile: document.profile,
+      projectId: document.projectId || null,
+      meetId: document.meetId || null,
+      isHost,
+      canApproveProposals: isHost,
+      hostLabel: isHost ? "You (Host)" : (document.ownerEmail || "Meeting Host"),
       meetingStartedAt: document.meetingStartedAt || null,
       expectedSpeakers: result?.expected_speakers ?? document.expectedSpeakers ?? null,
       speakerAttributionMode: result?.speaker_attribution_mode || document.speakerAttributionMode || "unspecified",
