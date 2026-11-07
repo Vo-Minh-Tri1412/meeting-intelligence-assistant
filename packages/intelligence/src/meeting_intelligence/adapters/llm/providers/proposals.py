@@ -1,6 +1,7 @@
-"""Gemini structured proposal analyzer with thought summaries, schema validation, and capacity fallback."""
+"""Gemini structured proposal analyzer with HIGH thinking, schema validation, and non-lite retry."""
 
 import json
+import time
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -22,6 +23,8 @@ from meeting_intelligence.tools.handlers.validator import (
     render_batch_markdown,
 )
 
+DEFAULT_POST_MEETING_MODEL = "gemini-3.8-flash"
+
 
 @dataclass(frozen=True)
 class StructuredAnalysisOutput:
@@ -31,15 +34,25 @@ class StructuredAnalysisOutput:
 
 
 class GeminiProposalAnalyzer:
-    """Single-turn structured transcript analyzer using Gemini thinking + JSON schema."""
+    """Single-turn structured transcript analyzer using Gemini HIGH thinking + JSON schema."""
 
-    def __init__(self, settings: AgentSettings, profile: ProfileName = "fast") -> None:
+    def __init__(
+        self,
+        settings: AgentSettings,
+        profile: ProfileName = "deep",
+        *,
+        retry_delays: tuple[float, ...] = (1.5, 3.0),
+    ) -> None:
         selected = settings.profile(profile)
         if selected.api_key is None:
             raise AgentError("Missing Gemini API key. Set GEMINI_API_KEY in .env and retry.")
         self._profile = profile
-        self._model = selected.model
-        self._fallback_model = settings.fast_llm_model if profile == "deep" else None
+        # Post-meeting synthesis ("deep") must NEVER call a *-lite model or fall back to *-lite.
+        if profile == "deep" and "lite" in selected.model.lower():
+            self._model = DEFAULT_POST_MEETING_MODEL
+        else:
+            self._model = selected.model
+        self._retry_delays = retry_delays
         self._limit = settings.gemini_max_history_chars
         self._instruction = proposal_system_instruction(settings.meeting_timezone)
         output_budget = (
@@ -47,18 +60,23 @@ class GeminiProposalAnalyzer:
             if profile == "deep"
             else settings.gemini_max_output_tokens
         )
+        thinking_level = "HIGH" if profile == "deep" else selected.effort.upper()
         self._config = types.GenerateContentConfig(
             system_instruction=self._instruction,
             max_output_tokens=output_budget,
             response_mime_type="application/json",
             response_schema=LlmProposalEnvelope,
             thinking_config=types.ThinkingConfig(
-                thinking_level=selected.effort.upper(),
+                thinking_level=thinking_level,
                 include_thoughts=True,
             ),
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
-        timeout_ms = min(settings.gemini_timeout_ms, 25000) if profile == "deep" else settings.gemini_timeout_ms
+        timeout_ms = (
+            max(settings.gemini_timeout_ms, 90000)
+            if profile == "deep"
+            else settings.gemini_timeout_ms
+        )
         self._client = genai.Client(
             vertexai=False,
             api_key=selected.api_key.get_secret_value(),
@@ -145,22 +163,20 @@ class GeminiProposalAnalyzer:
                 "Please analyze a shorter recording or increase GEMINI_MAX_HISTORY_CHARS."
             )
         user = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
-        fallback_note = None
-        try:
-            response = self._call_model(self._model, user)
-        except errors.APIError as exc:
-            if exc.code in {503, 504} and self._fallback_model and self._fallback_model != self._model:
-                try:
-                    response = self._call_model(self._fallback_model, user)
-                    fallback_note = (
-                        f"[Capacity fallback: {self._model} returned HTTP {exc.code}; "
-                        f"completed with {self._fallback_model} HIGH thinking]"
-                    )
-                except (errors.APIError, httpx.HTTPError):
-                    raise AgentError(
-                        f"Gemini service returned HTTP {exc.code} (temporary high demand). Please retry shortly."
-                    ) from None
-            else:
+        response = None
+        last_api_error: errors.APIError | None = None
+        total_attempts = 1 + len(self._retry_delays)
+        for attempt in range(total_attempts):
+            try:
+                response = self._call_model(self._model, user)
+                break
+            except errors.APIError as exc:
+                last_api_error = exc
+                if exc.code in {503, 504} and attempt < len(self._retry_delays):
+                    delay = self._retry_delays[attempt]
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
                 messages = {
                     400: "Gemini rejected the request. Check GEMINI_API_KEY, model name, and thinking config.",
                     401: "Gemini API key authentication failed. Check GEMINI_API_KEY in .env.",
@@ -170,18 +186,19 @@ class GeminiProposalAnalyzer:
                 }
                 fallback = f"Gemini service returned HTTP {exc.code}. Please retry shortly."
                 raise AgentError(messages.get(exc.code, fallback)) from None
-        except httpx.HTTPError:
-            if self._fallback_model and self._fallback_model != self._model:
-                try:
-                    response = self._call_model(self._fallback_model, user)
-                    fallback_note = (
-                        f"[Capacity fallback: {self._model} timed out; "
-                        f"completed with {self._fallback_model} HIGH thinking]"
-                    )
-                except (errors.APIError, httpx.HTTPError):
-                    raise AgentError("Unable to reach Gemini API or the request timed out.") from None
-            else:
+            except httpx.HTTPError:
+                if attempt < len(self._retry_delays):
+                    delay = self._retry_delays[attempt]
+                    if delay > 0:
+                        time.sleep(delay)
+                    continue
                 raise AgentError("Unable to reach Gemini API or the request timed out.") from None
+
+        if response is None:
+            code = last_api_error.code if last_api_error is not None else 503
+            raise AgentError(
+                f"Gemini service returned HTTP {code} (temporary high demand). Please retry shortly."
+            )
 
         candidates = response.candidates or []
         if not candidates or candidates[0].finish_reason != types.FinishReason.STOP:
@@ -191,14 +208,11 @@ class GeminiProposalAnalyzer:
             )
         content = candidates[0].content
         parts = (content.parts or []) if content else []
-        thoughts = []
-        if fallback_note:
-            thoughts.append(fallback_note)
-        thoughts.extend(
+        thoughts = [
             (part.text or "").strip()
             for part in parts
             if part.thought and (part.text or "").strip()
-        )
+        ]
         json_text = "".join(
             part.text or "" for part in parts if not part.thought
         ).strip()

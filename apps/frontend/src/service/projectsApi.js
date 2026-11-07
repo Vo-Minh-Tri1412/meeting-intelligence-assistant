@@ -1,0 +1,24 @@
+import axios from "axios";
+import { resolveBackendOrigin } from "./backendOrigin";
+
+const origin = resolveBackendOrigin();
+const api = axios.create({ baseURL: origin, withCredentials: true, timeout: 15000 });
+
+export const projectsError = (error) =>
+  error.response?.data?.msg || "Unable to reach the project service. Please try again.";
+
+export async function listProjects() {
+  return (await api.get("/projects")).data.projects || [];
+}
+
+export async function createProject(payload) {
+  return (await api.post("/projects", payload)).data.project;
+}
+
+export async function updateProject(id, payload) {
+  return (await api.patch(`/projects/${encodeURIComponent(id)}`, payload)).data.project;
+}
+
+export async function deleteProject(id) {
+  return (await api.delete(`/projects/${encodeURIComponent(id)}`)).data;
+}

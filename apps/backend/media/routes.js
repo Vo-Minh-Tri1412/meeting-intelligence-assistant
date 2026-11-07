@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MediaError } from "./jobs.js";
+import { listAccessibleProjects } from "../data/projects.js";
 
 const EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".wav", ".mp3", ".m4a", ".ogg", ".flac"]);
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing", "uploading_tracks"]);
@@ -51,6 +52,8 @@ function parseParticipants(raw) {
 export function mediaRouter({
   jobs,
   collection,
+  projectsCollection = null,
+  usersCollection = null,
   maxBytes = 2 * 1024 ** 3,
   loadWorkspaceContext = async () => ({ tasks: [], events: [] }),
 }) {
@@ -67,12 +70,27 @@ export function mediaRouter({
       });
     }
   };
+
+  const getAccessibleProjectIds = async (email) => {
+    if (!projectsCollection) return new Set();
+    const list = await listAccessibleProjects(email, { projectsCollection, usersCollection }).catch(() => []);
+    return new Set(list.map((p) => p.id));
+  };
+
   const owned = async (req) => {
     jobs.directory(req.params.id);
+    const email = req.session.user.emailId;
     const db = await collection();
-    const document = await db.findOne({ id: req.params.id, ownerEmail: req.session.user.emailId });
+    const accessibleIds = await getAccessibleProjectIds(email);
+    let document = await db.findOne({ id: req.params.id, ownerEmail: email });
+    if (!document && accessibleIds.size > 0) {
+      const candidate = await db.findOne({ id: req.params.id });
+      if (candidate?.projectId && accessibleIds.has(candidate.projectId)) {
+        document = candidate;
+      }
+    }
     if (!document) throw new MediaError(404, "Media not found.");
-    return { db, document };
+    return { db, document, accessibleIds };
   };
 
   router.get("/limits", route(async (_, res) => res.json({ maxBytes })));
@@ -86,13 +104,17 @@ export function mediaRouter({
     if (!EXTENSIONS.has(extension)) throw new MediaError(415, "Unsupported media format.");
     const length = Number(req.headers["content-length"]);
     if (length > maxBytes) throw new MediaError(413, "File exceeds the configured upload size limit.");
-    const profile = req.query.profile || "fast";
+    const profile = req.query.profile || "deep";
     if (!["fast", "deep"].includes(profile)) throw new MediaError(400, "Invalid Gemini profile.");
     const meetingStartedAt = parseMeetingStartedAt(req.query.meeting_started_at);
     const expectedSpeakers = parseExpectedSpeakers(req.query.expected_speakers);
     const participants = parseParticipants(req.query.participants);
     const agendaNote = req.query.agenda_note ? String(req.query.agenda_note).trim().slice(0, 1000) : null;
     const deferEnqueue = req.query.defer_enqueue === "true";
+
+    const accessibleIds = await getAccessibleProjectIds(req.session.user.emailId);
+    const rawProjectId = req.query.project_id ? String(req.query.project_id).trim() : "";
+    const projectId = rawProjectId && accessibleIds.has(rawProjectId) ? rawProjectId : null;
 
     const db = await collection();
     const id = randomUUID();
@@ -108,12 +130,15 @@ export function mediaRouter({
       await pipeline(req, budget, fs.createWriteStream(path.join(directory, sourceFile), { flags: "wx" }));
       if (!sizeBytes) throw new MediaError(400, "Uploaded file is empty.");
       const invokeLlm = req.query.invoke_llm === "true";
-      const workspaceContext = invokeLlm ? await loadWorkspaceContext(req.session.user.emailId) : undefined;
+      const workspaceContext = invokeLlm
+        ? await loadWorkspaceContext(req.session.user.emailId, { projectId, participants })
+        : undefined;
       const title = String(req.query.title || name).slice(0, 200);
       const document = {
         id,
         sourceFile,
         ownerEmail: req.session.user.emailId,
+        projectId,
         title,
         kind: [".mp4", ".webm", ".mov"].includes(extension) ? "video" : "audio",
         sizeBytes,
@@ -129,6 +154,7 @@ export function mediaRouter({
       jobs.write(id, "request.json", {
         sourceFile,
         title,
+        projectId,
         invokeLlm,
         profile,
         meetingStartedAt,
@@ -158,15 +184,15 @@ export function mediaRouter({
       throw new MediaError(409, "Speaker tracks can only be attached before finalizing the upload.");
     }
     const existingTracks = document.speakerTracks || [];
-    if (existingTracks.length >= 16) {
-      throw new MediaError(400, "Maximum of 16 isolated speaker tracks per recording.");
+    if (existingTracks.length >= 24) {
+      throw new MediaError(400, "Maximum of 24 isolated speaker tracks per recording.");
     }
     let name;
     try { name = decodeURIComponent(req.headers["x-file-name"] || "track.webm"); }
     catch { throw new MediaError(400, "Invalid speaker track file name."); }
     const extension = path.extname(name).toLowerCase() || ".webm";
     if (!EXTENSIONS.has(extension)) throw new MediaError(415, "Unsupported speaker track format.");
-    const speakerId = String(req.query.speaker_id || `Speaker ${existingTracks.length + 1}`).trim().slice(0, 120);
+    const speakerId = String(req.query.speaker_id || `Speaker ${existingTracks.length + 1}`).trim().slice(0, 160);
     const offsetMs = Math.max(0, Math.trunc(Number(req.query.offset_ms || 0) || 0));
 
     const trackIndex = existingTracks.length;
@@ -206,8 +232,13 @@ export function mediaRouter({
   }));
 
   router.get("/", route(async (req, res) => {
+    const email = req.session.user.emailId;
     const db = await collection();
-    const documents = await db.find({ ownerEmail: req.session.user.emailId }).sort({ uploadedAt: -1 }).limit(50).toArray();
+    const accessibleIds = await getAccessibleProjectIds(email);
+    const query = accessibleIds.size > 0
+      ? { $or: [{ ownerEmail: email }, { projectId: { $in: [...accessibleIds] } }] }
+      : { ownerEmail: email };
+    const documents = await db.find(query).sort({ uploadedAt: -1 }).limit(60).toArray();
     res.json(documents.map((document) => jobs.view(document, false)));
   }));
 
@@ -224,11 +255,27 @@ export function mediaRouter({
     res.set("Cache-Control", "no-store").json(jobs.view(document));
   }));
 
+  router.patch("/:id", route(async (req, res) => {
+    const { db, document, accessibleIds } = await owned(req);
+    const updates = {};
+    if (req.body?.title !== undefined && String(req.body.title).trim()) {
+      updates.title = String(req.body.title).trim().slice(0, 200);
+    }
+    if (req.body?.projectId !== undefined) {
+      const pid = req.body.projectId ? String(req.body.projectId).trim() : "";
+      updates.projectId = pid && accessibleIds.has(pid) ? pid : null;
+    }
+    if (Object.keys(updates).length) {
+      await db.updateOne({ id: document.id }, { $set: updates });
+    }
+    res.json(jobs.view({ ...document, ...updates }));
+  }));
+
   router.post("/:id/retry", route(async (req, res) => {
-    const { db, document } = await owned(req);
+    const { db, document, accessibleIds } = await owned(req);
     if (BUSY.has(jobs.state(document.id).status)) throw new MediaError(409, "Media is currently being processed.");
     jobs.assertAvailable(document.id);
-    const profile = req.body.profile || document.profile;
+    const profile = req.body.profile || document.profile || "deep";
     if (!["fast", "deep"].includes(profile)) throw new MediaError(400, "Invalid Gemini profile.");
     const analysisOnly = req.body.analysisOnly === true;
     if (analysisOnly && !jobs.read(document.id, "result.json")) throw new MediaError(409, "A transcript is required before running AI analysis.");
@@ -245,28 +292,58 @@ export function mediaRouter({
     const agendaNote = req.body.agendaNote !== undefined
       ? (req.body.agendaNote ? String(req.body.agendaNote).trim().slice(0, 1000) : null)
       : (document.agendaNote || null);
+    const projectId = req.body.projectId !== undefined
+      ? (req.body.projectId && accessibleIds.has(String(req.body.projectId).trim())
+        ? String(req.body.projectId).trim()
+        : null)
+      : (document.projectId || null);
 
     const invokeLlm = analysisOnly || document.invokeLlm;
-    const workspaceContext = invokeLlm ? await loadWorkspaceContext(req.session.user.emailId) : undefined;
+    const workspaceContext = invokeLlm
+      ? await loadWorkspaceContext(req.session.user.emailId, { projectId, participants })
+      : undefined;
+    const existingRequest = jobs.read(document.id, "request.json") || {};
+
+    await db.updateOne(
+      { id: document.id },
+      {
+        $set: {
+          profile,
+          invokeLlm,
+          projectId,
+          meetingStartedAt,
+          expectedSpeakers,
+          participants,
+          agendaNote,
+        },
+      },
+    );
     jobs.write(document.id, "request.json", {
+      ...existingRequest,
       sourceFile: document.sourceFile,
       title: document.title,
+      projectId,
       invokeLlm,
       profile,
       meetingStartedAt,
       expectedSpeakers,
       participants,
       agendaNote,
-      speakerTracks: document.speakerTracks || [],
+      speakerTracks: document.speakerTracks || existingRequest.speakerTracks || [],
       workspaceContext,
     });
-    await db.updateOne(
-      { id: document.id },
-      { $set: { profile, invokeLlm, meetingStartedAt, expectedSpeakers, participants, agendaNote } },
-    );
     jobs.enqueue(document.id, analysisOnly);
     res.status(202).json(
-      jobs.view({ ...document, profile, invokeLlm, meetingStartedAt, expectedSpeakers, participants, agendaNote }),
+      jobs.view({
+        ...document,
+        profile,
+        invokeLlm,
+        projectId,
+        meetingStartedAt,
+        expectedSpeakers,
+        participants,
+        agendaNote,
+      }),
     );
   }));
 

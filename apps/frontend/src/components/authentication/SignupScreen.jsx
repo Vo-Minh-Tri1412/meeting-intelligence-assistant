@@ -26,6 +26,7 @@ const SignUpForm = () => {
 
   const sendSignUpCredentials = async (formData) => {
     const data = {
+      displayName: (formData.displayName || "").trim(),
       emaildId: formData.emailId,
       password: formData.password,
     };
@@ -46,14 +47,38 @@ const SignUpForm = () => {
     }
   };
   return (
-    <div className="flex justify-center h-screen items-center">
-      <div className="card md:w-1/3 w-full md:h-[700px]  h-full bg-neutral md:rounded-2xl rounded-none text-neutral-content shadow-lg md:py-16 py-[200px] px-5">
+    <div className="flex justify-center min-h-screen items-center py-8">
+      <div className="card md:w-1/3 w-full bg-neutral md:rounded-2xl rounded-none text-neutral-content shadow-lg py-10 px-5">
         <div className="card-body items-center text-center">
-          <h2 className="card-title mb-5 text-3xl">SignUp!</h2>
+          <h2 className="card-title mb-3 text-3xl">Sign Up</h2>
           <form
             className="form-control w-full max-w-xs"
             onSubmit={handleSubmit(sendSignUpCredentials)}
           >
+            <div className="mb-2">
+              <label htmlFor="displayName" className="label">
+                Display Name (shown in meetings & AI tasks)
+              </label>
+              <input
+                type="text"
+                id="displayName"
+                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
+                placeholder="e.g. Minh Trí / Hải Hiên"
+                {...register("displayName", {
+                  required: "Display name is required",
+                  validate: {
+                    justSpaces: (val) =>
+                      val.trim().length > 0 || "Display name cannot be empty spaces",
+                  },
+                })}
+              />
+              {errors && errors.displayName && (
+                <p className="label text-orange-600">
+                  {errors.displayName.message}
+                </p>
+              )}
+            </div>
+
             <div className="mb-2">
               <label htmlFor="emailId" className="label">
                 Email Id:{" "}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle, Brain, Calendar, CheckCircle2, ChevronDown, ChevronRight,
-  Clock, ExternalLink, HelpCircle, ListTodo, XCircle,
+  Clock, ExternalLink, FolderKanban, HelpCircle, ListTodo, XCircle,
 } from "lucide-react";
 import {
   actionsError, applyProposal, isoToLocalInput, localInputToIsoWithOffset,
@@ -20,6 +20,8 @@ function ProposalCard({
   proposal,
   existingTasks = [],
   existingEvents = [],
+  projects = [],
+  defaultProjectId = "",
   appliedIds,
   sourceMediaId,
   sourceRunId,
@@ -41,6 +43,7 @@ function ProposalCard({
   const [location, setLocation] = useState(proposal.location || "");
   const [description, setDescription] = useState(proposal.description || "");
   const [targetId, setTargetId] = useState(proposal.target_id || "");
+  const [projectId, setProjectId] = useState(defaultProjectId || "");
 
   const [submitting, setSubmitting] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -61,6 +64,27 @@ function ProposalCard({
     setErrorMsg("");
     setOverlapConflicts([]);
   }, [proposal]);
+
+  useEffect(() => {
+    if (!alreadySaved && !savedRecord) {
+      setProjectId(defaultProjectId || "");
+    }
+  }, [defaultProjectId, alreadySaved, savedRecord]);
+
+  const memberSuggestions = useMemo(() => {
+    const activeProj = projectId ? projects.find((p) => p.id === projectId) : null;
+    const pool = activeProj ? activeProj.members || [] : projects.flatMap((p) => p.members || []);
+    const seen = new Set();
+    const list = [];
+    for (const m of pool) {
+      const formatted = m.email ? `${m.name} <${m.email}>` : m.name;
+      if (formatted && !seen.has(formatted)) {
+        seen.add(formatted);
+        list.push(formatted);
+      }
+    }
+    return list;
+  }, [projects, projectId]);
 
   if (dismissed) {
     return (
@@ -91,6 +115,7 @@ function ProposalCard({
           ? participantsText.split(",").map((item) => item.trim()).filter(Boolean)
           : undefined,
         location: isEvent ? (location.trim() || null) : undefined,
+        projectId: projectId || undefined,
         sourceMediaId: sourceMediaId || null,
         sourceRunId: sourceRunId || null,
         sourceRefs: proposal.source_refs || [],
@@ -177,17 +202,46 @@ function ProposalCard({
           />
         </label>
 
+        {!isCancel && projects.length > 0 && (
+          <label className="block text-xs font-medium text-slate-700">
+            <span className="inline-flex items-center gap-1">
+              <FolderKanban size={12} className="text-indigo-600" /> Project scope
+            </span>
+            <select
+              disabled={isApproved || submitting}
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+            >
+              <option value="">Personal workspace (no shared project)</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({(p.members || []).length} members)
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         {!isCancel && !isEvent && (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="block text-xs font-medium text-slate-700">
               Assignee / Owner
               <input
+                list={`owner-suggestions-${proposal.proposal_id}`}
                 disabled={isApproved || submitting}
                 value={owner}
-                placeholder="e.g. Tri, Quan, Minh"
+                placeholder="e.g. Minh Tri <vmtriz234@gmail.com>"
                 onChange={(e) => setOwner(e.target.value)}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
               />
+              {memberSuggestions.length > 0 && (
+                <datalist id={`owner-suggestions-${proposal.proposal_id}`}>
+                  {memberSuggestions.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
+              )}
             </label>
             <label className="block text-xs font-medium text-slate-700">
               Deadline (optional)
@@ -348,7 +402,7 @@ function ProposalCard({
 }
 
 export default function ProposalReviewList({
-  profile = "fast",
+  profile = "deep",
   thoughtSummary,
   proposalBatch,
   proposals = [],
@@ -356,6 +410,8 @@ export default function ProposalReviewList({
   assistantResponse,
   existingTasks = [],
   existingEvents = [],
+  projects = [],
+  defaultProjectId = "",
   sourceMediaId = null,
   sourceRunId = null,
   onSeekSegment,
@@ -391,7 +447,7 @@ export default function ProposalReviewList({
           >
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-900">
               <Brain size={15} className="text-violet-700" />
-              Gemini Reasoning ({(profile || "fast").toUpperCase()})
+              Gemini 3.8 Flash Reasoning · HIGH Thinking
             </span>
             {showThoughts ? <ChevronDown size={15} className="text-violet-700" /> : <ChevronRight size={15} className="text-violet-700" />}
           </button>
@@ -453,6 +509,8 @@ export default function ProposalReviewList({
               proposal={item}
               existingTasks={existingTasks}
               existingEvents={existingEvents}
+              projects={projects}
+              defaultProjectId={defaultProjectId}
               appliedIds={appliedIds}
               sourceMediaId={sourceMediaId}
               sourceRunId={sourceRunId}

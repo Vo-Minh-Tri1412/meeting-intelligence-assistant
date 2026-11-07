@@ -18,6 +18,7 @@ export default function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/workspace" replace />} />
+      <Route path="/projects" element={<Navigate to="/workspace?view=projects" replace />} />
       <Route path="/calendar" element={<Navigate to="/workspace?view=schedule" replace />} />
       <Route path="/tasks" element={<Navigate to="/workspace?view=tasks" replace />} />
       <Route path="/lab" element={<Navigate to="/workspace?view=lab" replace />} />
@@ -25,7 +26,7 @@ export default function AppRoutes() {
       <Route path="/uploads" element={<Navigate to="/workspace?view=uploads" replace />} />
 
       <Route path="/media/:mediaId" element={<MediaPlayerPage />} />
-      <Route path="/meet/:meetingId" element={<MeetingRoom />} />
+      <Route path="/meet/:meetingId" element={<div className="h-full overflow-hidden"><MeetingRoom /></div>} />
 
       <Route path="/login" element={<div className="App h-full overflow-auto"><LoginScreen /></div>} />
       <Route path="/signup" element={<div className="App h-full overflow-auto"><SignupScreen /></div>} />

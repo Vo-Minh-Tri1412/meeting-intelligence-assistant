@@ -98,6 +98,7 @@ export default function MediaPlayerPage() {
                 onSeek={player.seek}
                 onRetry={() => restart({})}
                 onAnalyze={(options) => restart({ analysisOnly: true, ...options })}
+                onMediaUpdated={setMedia}
               />
             }
           />

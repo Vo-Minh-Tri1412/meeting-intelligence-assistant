@@ -31,11 +31,13 @@ def structured_http_response(envelope_dict: dict, thought: str | None = None, fi
     }
 
 
-def make_analyzer(monkeypatch, replies, profile="fast", **settings_overrides):
+def make_analyzer(monkeypatch, replies, profile="fast", retry_delays=(0.0, 0.0), **settings_overrides):
     requests = []
+    urls = []
     real_client = genai.Client
 
     def handle(request):
+        urls.append(str(request.url))
         requests.append(json.loads(request.content))
         return replies.pop(0)
 
@@ -45,7 +47,9 @@ def make_analyzer(monkeypatch, replies, profile="fast", **settings_overrides):
 
     monkeypatch.setattr(genai, "Client", client_factory)
     settings = AgentSettings(_env_file=None, gemini_api_key=FIXTURE_KEY, **settings_overrides)
-    return GeminiProposalAnalyzer(settings, profile), requests
+    analyzer = GeminiProposalAnalyzer(settings, profile, retry_delays=retry_delays)
+    analyzer._test_urls = urls
+    return analyzer, requests
 
 
 def test_structured_analyzer_extracts_thought_summary_and_validates_six_operations(monkeypatch):
@@ -222,3 +226,61 @@ def test_transcript_parser_handles_timestamps_speakers_and_malformed_llm_json(mo
             transcripts=segments,
             dialogue=[s.model_dump() for s in segments],
         )
+
+
+def test_deep_profile_retries_non_lite_flash_with_high_thinking_and_never_falls_back_to_lite(monkeypatch):
+    envelope = {
+        "result": "proposals",
+        "summary": "Assigned demo video to Hai Hien and slides to Quan and Long.",
+        "proposals": [
+            {
+                "proposal_id": "prop-1",
+                "operation": "create_task",
+                "title": "Record system demo video",
+                "owner": "Hải Hiên <cmm@gmail.com>",
+                "deadline": "2026-11-07T23:59:59+07:00",
+                "source_refs": [{"segment_id": "segment-000000", "revision": 1}],
+                "missing_fields": [],
+                "status": "ready",
+            }
+        ],
+        "questions": [],
+    }
+    analyzer, requests = make_analyzer(
+        monkeypatch,
+        [
+            httpx.Response(503, json={"error": {"code": 503, "message": "Service overloaded"}}),
+            httpx.Response(200, json=structured_http_response(envelope, thought="Resolved Cơm Rang via project roster.")),
+        ],
+        profile="deep",
+        retry_delays=(0.0, 0.0),
+        deep_llm_model="gemini-3.1-flash-lite",  # Even if misconfigured to lite, deep upgrades to gemini-3.8-flash!
+    )
+    segments = parse_transcript_input("m-proj", raw_text="[00:10] vmtriz234@gmail.com: Video demo Com Rang lam di ha.")
+    try:
+        out = analyzer.analyze_meeting(
+            meeting_id="m-proj",
+            transcripts=segments,
+            dialogue=[s.model_dump() for s in segments],
+            meeting_started_at=datetime.fromisoformat("2026-11-07T14:57:32+07:00"),
+            workspace_context={
+                "project": {
+                    "id": "proj-1",
+                    "name": "Meeting Intelligence Assistant",
+                    "member_count": 4,
+                    "members": [
+                        {"name": "Hải Hiên", "email": "cmm@gmail.com", "aliases": "Cơm Rang", "role": "Demo"},
+                        {"name": "Hoàng Long", "email": "long@gmail.com", "aliases": "Ông Long", "role": "Slides"},
+                    ],
+                },
+                "tasks": [],
+                "events": [],
+            },
+        )
+        assert len(requests) == 2
+        assert all("gemini-3.8-flash" in url and "lite" not in url for url in analyzer._test_urls)
+        assert requests[1]["generationConfig"]["thinkingConfig"]["thinking_level"] == "HIGH"
+        assert "Cơm Rang" in requests[1]["contents"][0]["parts"][0]["text"]
+        assert out.proposal_batch.proposals[0].owner == "Hải Hiên <cmm@gmail.com>"
+    finally:
+        analyzer.close()
