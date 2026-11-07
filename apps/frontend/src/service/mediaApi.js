@@ -35,6 +35,7 @@ export async function uploadMedia(
     invokeLlm,
     profile = "deep",
     projectId,
+    meetId,
     meetingStartedAt,
     expectedSpeakers,
     participants,
@@ -46,6 +47,7 @@ export async function uploadMedia(
 ) {
   const params = { title, invoke_llm: invokeLlm, profile };
   if (projectId) params.project_id = projectId;
+  if (meetId) params.meet_id = meetId;
   if (meetingStartedAt) params.meeting_started_at = meetingStartedAt;
   if (expectedSpeakers) params.expected_speakers = expectedSpeakers;
   if (participants?.length) {

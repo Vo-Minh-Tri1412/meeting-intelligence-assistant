@@ -29,6 +29,8 @@ export default function MediaAnalysisPanel({
   const transcript = media.transcript || [];
   const proposals = media.proposals || media.proposalBatch?.proposals || [];
   const hasAnalysisOutput = Boolean(media.assistantResponse || media.proposalBatch || media.thoughtSummary);
+  const canApprove = media.canApproveProposals !== false;
+  const hostLabel = media.hostLabel || "Meeting Host";
 
   useEffect(() => {
     setTab(initialTab);
@@ -54,6 +56,12 @@ export default function MediaAnalysisPanel({
 
   useEffect(() => {
     refreshWorkspaceItems();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshWorkspaceItems();
+      }
+    }, 8000);
+    return () => window.clearInterval(timer);
   }, [refreshWorkspaceItems]);
 
   const handleProjectChange = async (nextProjectId) => {
@@ -119,11 +127,12 @@ export default function MediaAnalysisPanel({
                 </span>
                 <select
                   aria-label="Recording project context"
+                  disabled={!canApprove}
                   value={selectedProjectId}
                   onChange={(e) => handleProjectChange(e.target.value)}
                   className="select select-bordered select-xs max-w-[260px]"
                 >
-                  <option value="">Personal workspace (no project)</option>
+                  <option value="">Personal / Meeting participants</option>
                   {workspaceItems.projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name} ({(p.members || []).length} members)
@@ -159,13 +168,15 @@ export default function MediaAnalysisPanel({
                 existingEvents={workspaceItems.events}
                 projects={workspaceItems.projects}
                 defaultProjectId={selectedProjectId}
+                canApprove={canApprove}
+                hostLabel={hostLabel}
                 sourceMediaId={media.id}
                 onSeekSegment={handleSeekSegment}
                 onStateChanged={refreshWorkspaceItems}
               />
             )}
 
-            {["ready", "failed"].includes(media.status) && transcript.length > 0 && (
+            {canApprove && ["ready", "failed"].includes(media.status) && transcript.length > 0 && (
               hasAnalysisOutput ? (
                 <details className="rounded-xl border border-base-300 bg-base-200/30 text-xs">
                   <summary className="cursor-pointer px-3 py-2 font-medium text-base-content/70">
@@ -225,7 +236,7 @@ export default function MediaAnalysisPanel({
       {media.errorMessage && media.status === "failed" && (
         <p role="alert" className="p-3 text-sm text-error">{media.errorMessage}</p>
       )}
-      <MediaStatusBar status={media.status} onRetry={onRetry} />
+      <MediaStatusBar status={media.status} onRetry={canApprove ? onRetry : undefined} />
     </aside>
   );
 }

@@ -14,7 +14,7 @@ import { mediaRouter } from "./media/routes.js";
 import { actionsRouter, buildWorkspaceContext } from "./actions/routes.js";
 import { projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
-import { users, media, tasks, events, transcriptRuns, projects } from "./config/mongoCollections.js";
+import { users, meets, media, tasks, events, transcriptRuns, projects } from "./config/mongoCollections.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,7 @@ app.use("/media", mediaRouter({
   collection: media,
   projectsCollection: projects,
   usersCollection: users,
+  meetsCollection: meets,
   maxBytes: Number(process.env.MEETING_AUDIO_MAX_UPLOAD_BYTES) || 2 * 1024 ** 3,
   loadWorkspaceContext: (ownerEmail, extra = {}) =>
     buildWorkspaceContext(ownerEmail, tasks, events, {

@@ -47,7 +47,7 @@ export default function MediaStatusBar({ status, progress, onReanalyze, onRetry 
             <RefreshCw size={12} aria-hidden /> Re-analyze
           </button>
         )}
-        {status === "failed" && (
+        {status === "failed" && onRetry && (
           <button type="button" onClick={onRetry} className="btn btn-xs rounded-full border-0 bg-error text-white hover:brightness-110">
             <RefreshCw size={12} aria-hidden /> Retry
           </button>

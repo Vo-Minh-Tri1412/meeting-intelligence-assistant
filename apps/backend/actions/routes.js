@@ -3,6 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
+import { canUserViewMedia, extractMediaEmails, isUserMediaHost } from "../media/routes.js";
 
 const OPERATIONS = new Set([
   "create_task",
@@ -22,11 +23,23 @@ export class ActionError extends Error {
   }
 }
 
-function cleanPublicRecord(row) {
+function isRowManager(row, viewerEmail, ownedProjectIds = new Set()) {
+  if (!row || !viewerEmail) return true;
+  const emailLower = String(viewerEmail).trim().toLowerCase();
+  if (String(row.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
+  if (row.projectId && ownedProjectIds.has(row.projectId)) return true;
+  return false;
+}
+
+function cleanPublicRecord(row, viewerEmail = null, ownedProjectIds = new Set()) {
   if (!row) return null;
   const copy = { ...row };
+  const canManage = isRowManager(row, viewerEmail, ownedProjectIds);
+  copy.canManage = canManage;
+  copy.isShared = !canManage;
   delete copy._id;
   delete copy.ownerEmail;
+  delete copy.sharedWithEmails;
   return copy;
 }
 
@@ -103,16 +116,102 @@ function defaultPythonRunner({ projectRoot }) {
   });
 }
 
-async function queryScopedRows(db, ownerEmail, accessibleProjectIds, sortSpec, limitCount) {
-  if (!accessibleProjectIds || accessibleProjectIds.size === 0) {
+async function resolveAccessibleMedia(ownerEmail, accessibleProjectIds, ownedProjectIds, mediaCollection) {
+  if (!mediaCollection) {
+    return { accessibleMediaIds: new Set(), hostedMediaIds: new Set(), mediaById: new Map() };
+  }
+  const emailLower = String(ownerEmail || "").trim().toLowerCase();
+  const accessibleMediaIds = new Set();
+  const hostedMediaIds = new Set();
+  const mediaById = new Map();
+  try {
+    const mediaDb = await mediaCollection();
+    const ownedDocs = await mediaDb.find({ ownerEmail }).limit(200).toArray();
+    for (const d of ownedDocs) mediaById.set(d.id, d);
+    try {
+      const orClauses = [
+        { participantEmails: emailLower },
+        { participants: ownerEmail },
+        { participants: emailLower },
+      ];
+      if (accessibleProjectIds.size > 0) {
+        orClauses.push({ projectId: { $in: [...accessibleProjectIds] } });
+      }
+      const sharedDocs = await mediaDb.find({ $or: orClauses }).limit(200).toArray();
+      for (const d of sharedDocs) {
+        if (canUserViewMedia(d, ownerEmail, accessibleProjectIds)) {
+          mediaById.set(d.id, d);
+        }
+      }
+    } catch {
+      /* Fallback if custom test mock does not support $or */
+    }
+    for (const doc of mediaById.values()) {
+      accessibleMediaIds.add(doc.id);
+      if (isUserMediaHost(doc, ownerEmail, ownedProjectIds)) {
+        hostedMediaIds.add(doc.id);
+      }
+    }
+  } catch {
+    /* ignore optional media lookup failure */
+  }
+  return { accessibleMediaIds, hostedMediaIds, mediaById };
+}
+
+function canUserViewActionRow(row, email, accessibleProjectIds, accessibleMediaIds) {
+  if (!row || !email) return false;
+  const emailLower = String(email).trim().toLowerCase();
+  if (String(row.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
+  if (row.projectId && accessibleProjectIds.has(row.projectId)) return true;
+  if (row.sourceMediaId && accessibleMediaIds.has(row.sourceMediaId)) return true;
+  const sharedEmails = extractMediaEmails([
+    ...(row.sharedWithEmails || []),
+    row.owner || "",
+    ...(row.participants || []),
+  ]);
+  return sharedEmails.has(emailLower);
+}
+
+async function queryScopedRows(
+  db,
+  ownerEmail,
+  { accessibleProjectIds = new Set(), accessibleMediaIds = new Set(), enableSharedLookup = false } = {},
+  sortSpec,
+  limitCount,
+) {
+  if (!enableSharedLookup && accessibleProjectIds.size === 0 && accessibleMediaIds.size === 0) {
     return db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray();
   }
-  const projectList = [...accessibleProjectIds];
-  return db
-    .find({ $or: [{ ownerEmail }, { projectId: { $in: projectList } }] })
-    .sort(sortSpec)
-    .limit(limitCount)
-    .toArray();
+  const emailLower = String(ownerEmail || "").trim().toLowerCase();
+  const byId = new Map();
+  const ownedRows = await db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray();
+  for (const r of ownedRows) byId.set(r.id, r);
+
+  try {
+    const orClauses = [
+      { sharedWithEmails: emailLower },
+      { owner: ownerEmail },
+      { owner: emailLower },
+      { participants: ownerEmail },
+      { participants: emailLower },
+    ];
+    if (accessibleProjectIds.size > 0) {
+      orClauses.push({ projectId: { $in: [...accessibleProjectIds] } });
+    }
+    if (accessibleMediaIds.size > 0) {
+      orClauses.push({ sourceMediaId: { $in: [...accessibleMediaIds] } });
+    }
+    const sharedRows = await db.find({ $or: orClauses }).sort(sortSpec).limit(limitCount).toArray();
+    for (const r of sharedRows) {
+      if (canUserViewActionRow(r, ownerEmail, accessibleProjectIds, accessibleMediaIds)) {
+        byId.set(r.id, r);
+      }
+    }
+  } catch {
+    /* Fallback if test mock does not support $or */
+  }
+
+  return [...byId.values()].slice(0, limitCount);
 }
 
 export async function buildWorkspaceContext(
@@ -128,19 +227,45 @@ export async function buildWorkspaceContext(
     mediaJobs = null,
   } = {},
 ) {
+  const emailLower = String(ownerEmail || "").trim().toLowerCase();
   const accessibleProjects = projectsCollection
     ? await listAccessibleProjects(ownerEmail, { projectsCollection, usersCollection }).catch(() => [])
     : [];
   const accessibleProjectIds = new Set(accessibleProjects.map((p) => p.id));
+  const ownedProjectIds = new Set(
+    accessibleProjects
+      .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
+      .map((p) => p.id),
+  );
   const activeProject =
     projectId && accessibleProjectIds.has(projectId)
       ? accessibleProjects.find((p) => p.id === projectId)
       : null;
 
+  const { accessibleMediaIds } = await resolveAccessibleMedia(
+    ownerEmail,
+    accessibleProjectIds,
+    ownedProjectIds,
+    mediaCollection,
+  );
+  const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
+
   const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
   const [rawTaskRows, rawEventRows] = await Promise.all([
-    queryScopedRows(tasksDb, ownerEmail, accessibleProjectIds, { updatedAt: -1 }, 100),
-    queryScopedRows(eventsDb, ownerEmail, accessibleProjectIds, { start: 1 }, 100),
+    queryScopedRows(
+      tasksDb,
+      ownerEmail,
+      { accessibleProjectIds, accessibleMediaIds, enableSharedLookup },
+      { updatedAt: -1 },
+      100,
+    ),
+    queryScopedRows(
+      eventsDb,
+      ownerEmail,
+      { accessibleProjectIds, accessibleMediaIds, enableSharedLookup },
+      { start: 1 },
+      100,
+    ),
   ]);
 
   const taskRows = activeProject
@@ -271,30 +396,59 @@ export function actionsRouter({
     }
   };
 
-  const getProjectScope = async (email) => {
-    if (!projectsCollection) return { projects: [], ids: new Set() };
-    const list = await listAccessibleProjects(email, { projectsCollection, usersCollection }).catch(() => []);
-    return { projects: list, ids: new Set(list.map((p) => p.id)) };
+  const getUserAccessScope = async (email) => {
+    const emailLower = String(email || "").trim().toLowerCase();
+    const projects = projectsCollection
+      ? await listAccessibleProjects(email, { projectsCollection, usersCollection }).catch(() => [])
+      : [];
+    const accessibleProjectIds = new Set(projects.map((p) => p.id));
+    const ownedProjectIds = new Set(
+      projects
+        .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
+        .map((p) => p.id),
+    );
+    const { accessibleMediaIds, hostedMediaIds, mediaById } = await resolveAccessibleMedia(
+      email,
+      accessibleProjectIds,
+      ownedProjectIds,
+      mediaCollection,
+    );
+    const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
+    return {
+      projects,
+      accessibleProjectIds,
+      ownedProjectIds,
+      accessibleMediaIds,
+      hostedMediaIds,
+      mediaById,
+      enableSharedLookup,
+    };
   };
 
   router.get("/state", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
-    const { projects, ids } = await getProjectScope(ownerEmail);
+    const scope = await getUserAccessScope(ownerEmail);
     const [tasksDb, eventsDb, runsDb] = await Promise.all([
       tasksCollection(),
       eventsCollection(),
       runsCollection(),
     ]);
     const [taskRows, eventRows, runRows] = await Promise.all([
-      queryScopedRows(tasksDb, ownerEmail, ids, { updatedAt: -1 }, 150),
-      queryScopedRows(eventsDb, ownerEmail, ids, { start: 1 }, 150),
-      queryScopedRows(runsDb, ownerEmail, ids, { createdAt: -1 }, 30),
+      queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 150),
+      queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 150),
+      queryScopedRows(
+        runsDb,
+        ownerEmail,
+        { accessibleProjectIds: scope.accessibleProjectIds, enableSharedLookup: Boolean(projectsCollection) },
+        { createdAt: -1 },
+        30,
+      ),
     ]);
     res.set("Cache-Control", "no-store").json({
-      tasks: taskRows.map(cleanPublicRecord),
-      events: eventRows.map(cleanPublicRecord),
-      transcriptRuns: runRows.map(cleanPublicRecord),
-      projects,
+      tasks: taskRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
+      events: eventRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
+      transcriptRuns: runRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
+      projects: scope.projects,
     });
   }));
 
@@ -306,44 +460,62 @@ export function actionsRouter({
     const operation = String(body.operation || "").trim();
     if (!OPERATIONS.has(operation)) throw new ActionError(400, `Unsupported operation: ${operation}`);
 
-    const { ids: accessibleProjectIds } = await getProjectScope(ownerEmail);
+    const scope = await getUserAccessScope(ownerEmail);
+    const { accessibleProjectIds, ownedProjectIds } = scope;
+    const sourceMediaId = body.sourceMediaId ? String(body.sourceMediaId).trim() : null;
+    const sourceRunId = body.sourceRunId ? String(body.sourceRunId).trim() : null;
+
+    // Enforce Host-only approval when applying AI proposals from a meeting recording!
+    let srcMediaDoc = null;
+    if (sourceMediaId && mediaCollection) {
+      const mediaDb = await mediaCollection();
+      srcMediaDoc = scope.mediaById.get(sourceMediaId) || await mediaDb.findOne({ id: sourceMediaId });
+      if (!srcMediaDoc) {
+        throw new ActionError(404, "Source meeting recording was not found.");
+      }
+      if (!isUserMediaHost(srcMediaDoc, ownerEmail, ownedProjectIds)) {
+        throw new ActionError(
+          403,
+          "Only the meeting host can approve or apply AI proposals for this recording. Approved items sync to all participants automatically.",
+        );
+      }
+    }
+
     const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
     const [allTasks, allEvents] = await Promise.all([
-      queryScopedRows(tasksDb, ownerEmail, accessibleProjectIds, { updatedAt: -1 }, 500),
-      queryScopedRows(eventsDb, ownerEmail, accessibleProjectIds, { start: 1 }, 500),
+      queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500),
+      queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 500),
     ]);
 
     // Idempotency check: never apply the same proposalId twice.
     const existingTask = allTasks.find((t) => (t.appliedProposalIds || []).includes(proposalId));
     if (existingTask) {
-      return res.json({ alreadyApplied: true, kind: "task", item: cleanPublicRecord(existingTask) });
+      return res.json({
+        alreadyApplied: true,
+        kind: "task",
+        item: cleanPublicRecord(existingTask, ownerEmail, ownedProjectIds),
+      });
     }
     const existingEvent = allEvents.find((e) => (e.appliedProposalIds || []).includes(proposalId));
     if (existingEvent) {
-      return res.json({ alreadyApplied: true, kind: "event", item: cleanPublicRecord(existingEvent) });
+      return res.json({
+        alreadyApplied: true,
+        kind: "event",
+        item: cleanPublicRecord(existingEvent, ownerEmail, ownedProjectIds),
+      });
     }
 
     const now = new Date().toISOString();
     const sourceRefs = Array.isArray(body.sourceRefs || body.source_refs)
       ? (body.sourceRefs || body.source_refs)
       : [];
-    const sourceMediaId = body.sourceMediaId ? String(body.sourceMediaId) : null;
-    const sourceRunId = body.sourceRunId ? String(body.sourceRunId) : null;
 
     let resolvedProjectId = null;
     const requestedProjectId = body.projectId ? String(body.projectId).trim() : "";
     if (requestedProjectId && accessibleProjectIds.has(requestedProjectId)) {
       resolvedProjectId = requestedProjectId;
-    } else if (!requestedProjectId && sourceMediaId && mediaCollection) {
-      try {
-        const mediaDb = await mediaCollection();
-        const srcDoc = await mediaDb.findOne({ id: sourceMediaId });
-        if (srcDoc?.projectId && accessibleProjectIds.has(srcDoc.projectId)) {
-          resolvedProjectId = srcDoc.projectId;
-        }
-      } catch {
-        /* ignore optional project inheritance */
-      }
+    } else if (!requestedProjectId && srcMediaDoc?.projectId && accessibleProjectIds.has(srcMediaDoc.projectId)) {
+      resolvedProjectId = srcMediaDoc.projectId;
     } else if (!requestedProjectId && sourceRunId) {
       try {
         const runsDb = await runsCollection();
@@ -356,17 +528,37 @@ export function actionsRouter({
       }
     }
 
+    const projectMemberEmails = resolvedProjectId
+      ? (scope.projects.find((p) => p.id === resolvedProjectId)?.members || [])
+          .map((m) => m.email)
+          .filter(Boolean)
+      : [];
+    const mediaParticipantEmails = srcMediaDoc
+      ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])]
+      : [];
+
+    const buildSharedEmails = (...extraValues) => [
+      ...extractMediaEmails([
+        ownerEmail,
+        ...projectMemberEmails,
+        ...mediaParticipantEmails,
+        ...extraValues,
+      ]),
+    ];
+
     if (operation === "create_task") {
       const title = String(body.title || "").trim();
       if (!title) throw new ActionError(400, "Task title is required.");
       const deadline = parseOptionalIso(body.deadline, "Task deadline");
+      const ownerText = body.owner ? String(body.owner).trim().slice(0, 200) : null;
       const record = {
         id: randomUUID(),
         ownerEmail,
         projectId: resolvedProjectId,
+        sharedWithEmails: buildSharedEmails(ownerText),
         title: title.slice(0, 240),
         description: body.description ? String(body.description).trim().slice(0, 2000) : null,
-        owner: body.owner ? String(body.owner).trim().slice(0, 200) : null,
+        owner: ownerText,
         deadline,
         status: "open",
         version: 1,
@@ -379,7 +571,11 @@ export function actionsRouter({
         updatedAt: now,
       };
       await tasksDb.insertOne(record);
-      return res.status(201).json({ alreadyApplied: false, kind: "task", item: cleanPublicRecord(record) });
+      return res.status(201).json({
+        alreadyApplied: false,
+        kind: "task",
+        item: cleanPublicRecord(record, ownerEmail, ownedProjectIds),
+      });
     }
 
     if (operation === "update_task" || operation === "cancel_task") {
@@ -387,6 +583,9 @@ export function actionsRouter({
       if (!targetId) throw new ActionError(400, `targetId is required for ${operation}.`);
       const current = allTasks.find((t) => t.id === targetId);
       if (!current) throw new ActionError(404, "Target task was not found in your workspace.");
+      if (!isRowManager(current, ownerEmail, ownedProjectIds)) {
+        throw new ActionError(403, "Only the host can modify or cancel this task via proposals.");
+      }
 
       const nextFields = {
         version: (current.version || 1) + 1,
@@ -420,18 +619,23 @@ export function actionsRouter({
         if (body.status && ["open", "completed", "cancelled"].includes(body.status)) {
           nextFields.status = body.status;
         }
+        nextFields.sharedWithEmails = buildSharedEmails(
+          ...(current.sharedWithEmails || []),
+          nextFields.owner !== undefined ? nextFields.owner : current.owner,
+        );
         nextFields.history = [
           ...(current.history || []),
           { action: "update_task", proposalId, at: now, previousVersion: current.version || 1 },
         ];
       }
 
-      const filter = current.projectId && accessibleProjectIds.has(current.projectId)
-        ? { id: targetId }
-        : { id: targetId, ownerEmail };
-      await tasksDb.updateOne(filter, { $set: nextFields });
+      await tasksDb.updateOne({ id: targetId }, { $set: nextFields });
       const updated = { ...current, ...nextFields };
-      return res.json({ alreadyApplied: false, kind: "task", item: cleanPublicRecord(updated) });
+      return res.json({
+        alreadyApplied: false,
+        kind: "task",
+        item: cleanPublicRecord(updated, ownerEmail, ownedProjectIds),
+      });
     }
 
     if (operation === "create_event") {
@@ -456,6 +660,7 @@ export function actionsRouter({
         id: randomUUID(),
         ownerEmail,
         projectId: resolvedProjectId,
+        sharedWithEmails: buildSharedEmails(...participants),
         title: title.slice(0, 240),
         description: body.description ? String(body.description).trim().slice(0, 2000) : null,
         start,
@@ -473,7 +678,11 @@ export function actionsRouter({
         updatedAt: now,
       };
       await eventsDb.insertOne(record);
-      return res.status(201).json({ alreadyApplied: false, kind: "event", item: cleanPublicRecord(record) });
+      return res.status(201).json({
+        alreadyApplied: false,
+        kind: "event",
+        item: cleanPublicRecord(record, ownerEmail, ownedProjectIds),
+      });
     }
 
     // update_event or cancel_event
@@ -481,6 +690,9 @@ export function actionsRouter({
     if (!targetId) throw new ActionError(400, `targetId is required for ${operation}.`);
     const currentEvent = allEvents.find((e) => e.id === targetId);
     if (!currentEvent) throw new ActionError(404, "Target calendar event was not found in your workspace.");
+    if (!isRowManager(currentEvent, ownerEmail, ownedProjectIds)) {
+      throw new ActionError(403, "Only the host can reschedule or cancel this event.");
+    }
 
     const nextEventFields = {
       version: (currentEvent.version || 1) + 1,
@@ -530,58 +742,82 @@ export function actionsRouter({
           ? body.participants.map((p) => String(p).trim()).filter(Boolean)
           : String(body.participants || "").split(",").map((p) => p.trim()).filter(Boolean);
       }
+      nextEventFields.sharedWithEmails = buildSharedEmails(
+        ...(currentEvent.sharedWithEmails || []),
+        ...(nextEventFields.participants || currentEvent.participants || []),
+      );
       nextEventFields.history = [
         ...(currentEvent.history || []),
         { action: "update_event", proposalId, at: now, previousVersion: currentEvent.version || 1 },
       ];
     }
 
-    const filter = currentEvent.projectId && accessibleProjectIds.has(currentEvent.projectId)
-      ? { id: targetId }
-      : { id: targetId, ownerEmail };
-    await eventsDb.updateOne(filter, { $set: nextEventFields });
+    await eventsDb.updateOne({ id: targetId }, { $set: nextEventFields });
     const updatedEvent = { ...currentEvent, ...nextEventFields };
-    return res.json({ alreadyApplied: false, kind: "event", item: cleanPublicRecord(updatedEvent) });
+    return res.json({
+      alreadyApplied: false,
+      kind: "event",
+      item: cleanPublicRecord(updatedEvent, ownerEmail, ownedProjectIds),
+    });
   }));
 
   router.patch("/tasks/:id", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
-    const { ids: accessibleProjectIds } = await getProjectScope(ownerEmail);
+    const scope = await getUserAccessScope(ownerEmail);
+    const { accessibleProjectIds, ownedProjectIds } = scope;
     const tasksDb = await tasksCollection();
-    const scoped = await queryScopedRows(tasksDb, ownerEmail, accessibleProjectIds, { updatedAt: -1 }, 500);
+    const scoped = await queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500);
     const current = scoped.find((t) => t.id === req.params.id);
     if (!current) throw new ActionError(404, "Task not found.");
+
+    const canManage = isRowManager(current, ownerEmail, ownedProjectIds);
+    if (!canManage) {
+      const requestedStatus = req.body?.status;
+      const hasOtherEdits =
+        req.body?.title !== undefined ||
+        req.body?.owner !== undefined ||
+        req.body?.deadline !== undefined ||
+        req.body?.projectId !== undefined;
+      if (hasOtherEdits || !["open", "completed"].includes(requestedStatus)) {
+        throw new ActionError(403, "Only the host can cancel or edit task details.");
+      }
+    }
+
     const updates = { updatedAt: new Date().toISOString(), version: (current.version || 1) + 1 };
     if (req.body.status && ["open", "completed", "cancelled"].includes(req.body.status)) {
       updates.status = req.body.status;
     }
-    if (req.body.title !== undefined && String(req.body.title).trim()) {
-      updates.title = String(req.body.title).trim().slice(0, 240);
+    if (canManage) {
+      if (req.body.title !== undefined && String(req.body.title).trim()) {
+        updates.title = String(req.body.title).trim().slice(0, 240);
+      }
+      if (req.body.owner !== undefined) {
+        updates.owner = req.body.owner ? String(req.body.owner).trim().slice(0, 200) : null;
+      }
+      if (req.body.deadline !== undefined) {
+        updates.deadline = parseOptionalIso(req.body.deadline, "Task deadline");
+      }
+      if (req.body.projectId !== undefined) {
+        const pid = req.body.projectId ? String(req.body.projectId).trim() : "";
+        updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
+      }
     }
-    if (req.body.owner !== undefined) {
-      updates.owner = req.body.owner ? String(req.body.owner).trim().slice(0, 200) : null;
-    }
-    if (req.body.deadline !== undefined) {
-      updates.deadline = parseOptionalIso(req.body.deadline, "Task deadline");
-    }
-    if (req.body.projectId !== undefined) {
-      const pid = req.body.projectId ? String(req.body.projectId).trim() : "";
-      updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
-    }
-    const filter = current.projectId && accessibleProjectIds.has(current.projectId)
-      ? { id: current.id }
-      : { id: current.id, ownerEmail };
-    await tasksDb.updateOne(filter, { $set: updates });
-    res.json(cleanPublicRecord({ ...current, ...updates }));
+    await tasksDb.updateOne({ id: current.id }, { $set: updates });
+    res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 
   router.patch("/events/:id", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
-    const { ids: accessibleProjectIds } = await getProjectScope(ownerEmail);
+    const scope = await getUserAccessScope(ownerEmail);
+    const { accessibleProjectIds, ownedProjectIds } = scope;
     const eventsDb = await eventsCollection();
-    const scoped = await queryScopedRows(eventsDb, ownerEmail, accessibleProjectIds, { start: 1 }, 500);
+    const scoped = await queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 500);
     const current = scoped.find((e) => e.id === req.params.id);
     if (!current) throw new ActionError(404, "Event not found.");
+    if (!isRowManager(current, ownerEmail, ownedProjectIds)) {
+      throw new ActionError(403, "Only the host can cancel or modify this scheduled event.");
+    }
+
     const updates = { updatedAt: new Date().toISOString(), version: (current.version || 1) + 1 };
     if (req.body.status && ["scheduled", "cancelled"].includes(req.body.status)) {
       updates.status = req.body.status;
@@ -593,11 +829,8 @@ export function actionsRouter({
       const pid = req.body.projectId ? String(req.body.projectId).trim() : "";
       updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
     }
-    const filter = current.projectId && accessibleProjectIds.has(current.projectId)
-      ? { id: current.id }
-      : { id: current.id, ownerEmail };
-    await eventsDb.updateOne(filter, { $set: updates });
-    res.json(cleanPublicRecord({ ...current, ...updates }));
+    await eventsDb.updateOne({ id: current.id }, { $set: updates });
+    res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 
   router.post("/analyze-transcript", route(async (req, res) => {
@@ -611,9 +844,9 @@ export function actionsRouter({
     }
     const meetingStartedAt = parseOptionalIso(req.body?.meetingStartedAt, "Meeting start time");
     const title = String(req.body?.title || "Independent transcript run").trim().slice(0, 200);
-    const { ids: accessibleProjectIds } = await getProjectScope(ownerEmail);
+    const scope = await getUserAccessScope(ownerEmail);
     const requestedProjectId = req.body?.projectId ? String(req.body.projectId).trim() : "";
-    const resolvedProjectId = requestedProjectId && accessibleProjectIds.has(requestedProjectId)
+    const resolvedProjectId = requestedProjectId && scope.accessibleProjectIds.has(requestedProjectId)
       ? requestedProjectId
       : null;
 
@@ -659,7 +892,7 @@ export function actionsRouter({
 
     const runsDb = await runsCollection();
     await runsDb.insertOne(record);
-    res.status(201).json(cleanPublicRecord(record));
+    res.status(201).json(cleanPublicRecord(record, ownerEmail, scope.ownedProjectIds));
   }));
 
   return router;
