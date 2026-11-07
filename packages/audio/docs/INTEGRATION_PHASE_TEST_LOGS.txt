@@ -1,0 +1,713 @@
+INTEGRATION PHASE — CAPTURED TERMINAL EVIDENCE
+Audit date: 2026-11-05 (Asia/Saigon)
+Working directory: C:\file\meeting-intelligence-assistant
+
+These are fresh audit executions captured directly from tool results; no historical log file existed for the original red run. BEFORE reloads the pre-fix bridge from Git index IN MEMORY and runs the existing regression test. It does not restore/edit source files. A diagnostic quoting SyntaxError is retained transparently below; it is not a product test failure. Tool output is not shortened here; pytest itself abbreviated the failure diff. Full original phase command results (1 fail, 4 pass, 8 pass, 321 pass in 3.66s) exist in the chat history, not as archived raw files. Fresh audit runs below supersede no historical measurements.
+
+========== BEFORE ==========
+COMMAND (PowerShell):
+uv run --locked python -c "import subprocess, pytest; import meeting_audio.application.vad_handoff_bridge as m; ns={'__name__':m.__name__}; exec(compile(subprocess.check_output(['git','show',':packages/audio/src/meeting_audio/application/vad_handoff_bridge.py'],text=True),'git-index-before-fix','exec'),ns); m.RingBufferVADCoordinator.pump_available=ns['RingBufferVADCoordinator'].pump_available; raise SystemExit(pytest.main(['packages/audio/tests/unit/test_vad_handoff_bridge.py::test_overflow_preserves_old_epoch_spans_before_new_epoch_output','-vv','--tb=short']))"
+EXIT CODE: 1
+OUTPUT BEGIN
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 1 item
+
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_overflow_preserves_old_epoch_spans_before_new_epoch_output FAILED [100%]
+
+================================== FAILURES ===================================
+_______ test_overflow_preserves_old_epoch_spans_before_new_epoch_output _______
+packages\audio\tests\unit\test_vad_handoff_bridge.py:106: in test_overflow_preserves_old_epoch_spans_before_new_epoch_output
+    assert coordinator.pump_available() == [
+E   AssertionError: assert [_FakeSpeechS...180, epoch=1)] == [_FakeSpeechS...180, epoch=1)]
+E     
+E     At index 0 diff: _FakeSpeechSpan(start_sample=80, end_sample=180, epoch=1) != _FakeSpeechSpan(start_sample=0, end_sample=60, epoch=0)
+E     Right contains one more item: _FakeSpeechSpan(start_sample=80, end_sample=180, epoch=1)
+E     
+E     Full diff:
+E       [
+E     -     _FakeSpeechSpan(...
+E     
+E     ...Full output truncated (10 lines hidden), use '-vv' to show
+=========================== short test summary info ===========================
+FAILED packages/audio/tests/unit/test_vad_handoff_bridge.py::test_overflow_preserves_old_epoch_spans_before_new_epoch_output
+============================== 1 failed in 0.40s ==============================
+
+OUTPUT END
+
+========== FINAL_DOCUMENT_AND_SOURCE_VERIFICATION ==========
+COMMAND (PowerShell):
+$auditCode = @'
+from pathlib import Path
+import subprocess
+root=Path('packages/audio/docs')
+for name in ['INTEGRATION_PHASE_EVIDENCE_REPORT.md','INTEGRATION_PHASE_TEST_LOGS.txt','INTEGRATION_PHASE_GIT_DIFF.txt','INTEGRATION_PHASE_TEST_MATRIX.md']:
+ p=root/name
+ print(name, 'exists=',p.is_file(),'bytes=',p.stat().st_size)
+m=(root/'INTEGRATION_PHASE_TEST_MATRIX.md').read_text(encoding='utf-8')
+print('Full-suite catalog rows:',sum('FULL_VERBOSE case ' in line for line in m.splitlines()))
+expected=['79ae26a59d7ab84d54e624ec1e22b17d949cf77f','6cce1a1371ef7dae9b5776403de69278b2904774','a41e6df07688f09c9d23e6008ace6ce6f28488de']
+actual=subprocess.check_output(['git','hash-object','packages/audio/src/meeting_audio/application/vad_handoff_bridge.py','packages/audio/tests/unit/test_vad_handoff_bridge.py','packages/audio/tests/integration/test_existing_vad_asr_bridge.py'],text=True).splitlines()
+print('Source/test hashes unchanged throughout audit:',actual==expected)
+assert actual==expected
+assert sum('FULL_VERBOSE case ' in line for line in m.splitlines())==321
+print('Whitespace unstaged:',subprocess.call(['git','diff','--check']))
+print('Whitespace staged:',subprocess.call(['git','diff','--cached','--check']))
+print('HEAD/MERGE_HEAD:')
+print(subprocess.check_output(['git','rev-parse','--short','HEAD'],text=True).strip())
+print(subprocess.check_output(['git','rev-parse','--short','MERGE_HEAD'],text=True).strip())
+print('Final status:')
+print(subprocess.check_output(['git','status','--short'],text=True))
+'@
+uv run --locked python -c $auditCode
+EXIT CODE: 0
+OUTPUT BEGIN
+INTEGRATION_PHASE_EVIDENCE_REPORT.md exists= True bytes= 21080
+INTEGRATION_PHASE_TEST_LOGS.txt exists= True bytes= 59703
+INTEGRATION_PHASE_GIT_DIFF.txt exists= True bytes= 30025
+INTEGRATION_PHASE_TEST_MATRIX.md exists= True bytes= 216045
+Full-suite catalog rows: 321
+Source/test hashes unchanged throughout audit: True
+Whitespace unstaged: 0
+Whitespace staged: 0
+HEAD/MERGE_HEAD:
+6b93a1a
+e1b7fb1
+Final status:
+M  .gitignore
+A  docs/W2-Concept/main.pdf
+A  packages/audio/docs/ASR_HANDOFF.md
+A  packages/audio/docs/MERGE_VAD_ASR_DIARIZATION_STATUS.txt
+M  packages/audio/pyproject.toml
+M  packages/audio/src/meeting_audio/__init__.py
+A  packages/audio/src/meeting_audio/adapters/__init__.py
+A  packages/audio/src/meeting_audio/adapters/asr/__init__.py
+A  packages/audio/src/meeting_audio/adapters/asr/faster_whisper.py
+A  packages/audio/src/meeting_audio/adapters/asr/whisper_cpp.py
+A  packages/audio/src/meeting_audio/adapters/audio_input/__init__.py
+A  packages/audio/src/meeting_audio/adapters/audio_input/pcm_stream_source.py
+A  packages/audio/src/meeting_audio/adapters/diarization/__init__.py
+A  packages/audio/src/meeting_audio/adapters/diarization/embedding_extractors.py
+A  packages/audio/src/meeting_audio/adapters/diarization/pyannote_adapter.py
+A  packages/audio/src/meeting_audio/adapters/diarization/silero_vad_adapter.py
+A  packages/audio/src/meeting_audio/adapters/factory.py
+A  packages/audio/src/meeting_audio/application/__init__.py
+A  packages/audio/src/meeting_audio/application/benchmark.py
+A  packages/audio/src/meeting_audio/application/reconciliation_fsm.py
+A  packages/audio/src/meeting_audio/application/ring_buffer.py
+A  packages/audio/src/meeting_audio/application/segment_handoff.py
+A  packages/audio/src/meeting_audio/application/sliding_window.py
+A  packages/audio/src/meeting_audio/application/speaker_registry.py
+A  packages/audio/src/meeting_audio/application/streaming_pipeline.py
+A  packages/audio/src/meeting_audio/application/transcript_serializer.py
+AM packages/audio/src/meeting_audio/application/vad_handoff_bridge.py
+A  packages/audio/src/meeting_audio/application/word_speaker_aligner.py
+D  packages/audio/src/meeting_audio/domain/.gitkeep
+A  packages/audio/src/meeting_audio/domain/__init__.py
+A  packages/audio/src/meeting_audio/domain/audio_slice.py
+A  packages/audio/src/meeting_audio/domain/pipeline_config.py
+A  packages/audio/src/meeting_audio/domain/segment_state.py
+A  packages/audio/src/meeting_audio/domain/speaker_result.py
+A  packages/audio/src/meeting_audio/domain/speaker_turn.py
+A  packages/audio/src/meeting_audio/domain/speech_segment.py
+A  packages/audio/src/meeting_audio/domain/waveform_buffer.py
+A  packages/audio/src/meeting_audio/domain/word_result.py
+D  packages/audio/src/meeting_audio/ports/.gitkeep
+A  packages/audio/src/meeting_audio/ports/__init__.py
+A  packages/audio/src/meeting_audio/ports/audio_source.py
+A  packages/audio/src/meeting_audio/ports/speaker_diarizer.py
+A  packages/audio/src/meeting_audio/ports/speaker_embedding.py
+A  packages/audio/src/meeting_audio/ports/speech_recognizer.py
+A  packages/audio/tests/adapters/test_asr_diarization_adapters.py
+A  packages/audio/tests/adapters/test_audio_input_adapters.py
+A  packages/audio/tests/unit/test_audio_slice.py
+A  packages/audio/tests/unit/test_benchmark.py
+A  packages/audio/tests/unit/test_canonical_fsm_benchmark.py
+A  packages/audio/tests/unit/test_canonical_streaming_torture.py
+A  packages/audio/tests/unit/test_diarization_benchmark_e2e.py
+A  packages/audio/tests/unit/test_domain_models.py
+A  packages/audio/tests/unit/test_embedding_extractors.py
+A  packages/audio/tests/unit/test_pipeline_config.py
+A  packages/audio/tests/unit/test_ports_mock.py
+A  packages/audio/tests/unit/test_reconciliation_fsm.py
+A  packages/audio/tests/unit/test_ring_buffer.py
+A  packages/audio/tests/unit/test_segment_state.py
+A  packages/audio/tests/unit/test_sliding_window.py
+A  packages/audio/tests/unit/test_speaker_domain_ports.py
+A  packages/audio/tests/unit/test_speaker_registry.py
+A  packages/audio/tests/unit/test_speaker_result.py
+A  packages/audio/tests/unit/test_speech_segment.py
+A  packages/audio/tests/unit/test_streaming_pipeline.py
+A  packages/audio/tests/unit/test_transcript_serializer.py
+AM packages/audio/tests/unit/test_vad_handoff_bridge.py
+A  packages/audio/tests/unit/test_waveform_buffer.py
+A  packages/audio/tests/unit/test_word_result.py
+A  packages/audio/tests/unit/test_word_speaker_aligner.py
+M  pyproject.toml
+M  uv.lock
+?? .idea/
+?? docs/W2-Concept/review-draft/
+?? docs/audits/
+?? docs/presentations/
+?? graphify-out/
+?? packages/audio/docs/INTEGRATION_PHASE_CHECKPOINT.txt
+?? packages/audio/docs/INTEGRATION_PHASE_EVIDENCE_REPORT.md
+?? packages/audio/docs/INTEGRATION_PHASE_GIT_DIFF.txt
+?? packages/audio/docs/INTEGRATION_PHASE_TEST_LOGS.txt
+?? packages/audio/docs/INTEGRATION_PHASE_TEST_MATRIX.md
+?? packages/audio/tests/integration/
+?? tmp/
+
+
+OUTPUT END
+
+
+========== AFTER ==========
+COMMAND (PowerShell):
+uv run --locked pytest packages/audio/tests/unit/test_vad_handoff_bridge.py -vv
+EXIT CODE: 0
+OUTPUT BEGIN
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 4 items
+
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_speech_segment_to_audio_slice_maps_crop_bounds_to_milliseconds PASSED [ 25%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_speech_segment_to_audio_slice_rejects_non_16khz_segment PASSED [ 50%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_coordinator_feeds_contiguous_chunks_and_resyncs_on_ring_buffer_overflow PASSED [ 75%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_overflow_preserves_old_epoch_spans_before_new_epoch_output PASSED [100%]
+
+============================== 4 passed in 0.66s ==============================
+
+OUTPUT END
+
+========== INTEGRATION ==========
+COMMAND (PowerShell):
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked pytest packages/audio/tests/integration/test_existing_vad_asr_bridge.py -vv
+EXIT CODE: 0
+OUTPUT BEGIN
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 8 items
+
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[137-8000] PASSED [ 12%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[137-16000] PASSED [ 25%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[1600-8000] PASSED [ 37%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[1600-16000] PASSED [ 50%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[10000-8000] PASSED [ 62%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[10000-16000] PASSED [ 75%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech[8000] PASSED [ 87%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech[16000] PASSED [100%]
+
+============================== 8 passed in 6.40s ==============================
+
+OUTPUT END
+
+========== FULL ==========
+COMMAND (PowerShell):
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked pytest -v
+EXIT CODE: 0
+OUTPUT BEGIN
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+testpaths: tests, packages/contracts/tests, packages/audio/tests, packages/intelligence/tests, packages/workspace/tests
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 321 items
+
+tests\contracts\test_schema_sync.py .                                    [  0%]
+tests\integration\test_environment.py ...                                [  1%]
+packages\contracts\tests\test_transcript.py ..........                   [  4%]
+packages\audio\tests\adapters\test_asr_diarization_adapters.py .....     [  5%]
+packages\audio\tests\adapters\test_audio_input_adapters.py ...           [  6%]
+packages\audio\tests\integration\test_existing_vad_asr_bridge.py ....... [  9%]
+.                                                                        [  9%]
+packages\audio\tests\unit\test_audio_slice.py .........                  [ 12%]
+packages\audio\tests\unit\test_benchmark.py ....                         [ 13%]
+packages\audio\tests\unit\test_canonical_fsm_benchmark.py .............. [ 17%]
+.........................                                                [ 25%]
+packages\audio\tests\unit\test_canonical_streaming_torture.py .......... [ 28%]
+....................                                                     [ 34%]
+packages\audio\tests\unit\test_diarization_benchmark_e2e.py ...          [ 35%]
+packages\audio\tests\unit\test_domain_models.py ....                     [ 37%]
+packages\audio\tests\unit\test_embedding_extractors.py ....              [ 38%]
+packages\audio\tests\unit\test_pipeline_config.py ................       [ 43%]
+packages\audio\tests\unit\test_ports_mock.py .................           [ 48%]
+packages\audio\tests\unit\test_reconciliation_fsm.py ................... [ 54%]
+...............                                                          [ 59%]
+packages\audio\tests\unit\test_ring_buffer.py .......................... [ 67%]
+                                                                         [ 67%]
+packages\audio\tests\unit\test_segment_state.py ......                   [ 69%]
+packages\audio\tests\unit\test_sliding_window.py ............            [ 72%]
+packages\audio\tests\unit\test_speaker_domain_ports.py ............      [ 76%]
+packages\audio\tests\unit\test_speaker_registry.py .....                 [ 78%]
+packages\audio\tests\unit\test_speaker_result.py ..........              [ 81%]
+packages\audio\tests\unit\test_speech_segment.py ............            [ 85%]
+packages\audio\tests\unit\test_streaming_pipeline.py ...............     [ 89%]
+packages\audio\tests\unit\test_transcript_serializer.py .........        [ 92%]
+packages\audio\tests\unit\test_vad_handoff_bridge.py ....                [ 93%]
+packages\audio\tests\unit\test_waveform_buffer.py ........               [ 96%]
+packages\audio\tests\unit\test_word_result.py .........                  [ 99%]
+packages\audio\tests\unit\test_word_speaker_aligner.py ...               [100%]
+
+============================= 321 passed in 9.87s =============================
+
+OUTPUT END
+
+========== FULL_VERBOSE ==========
+COMMAND (PowerShell):
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'; uv run --locked pytest -vv --tb=short
+EXIT CODE: 0
+OUTPUT BEGIN
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+testpaths: tests, packages/contracts/tests, packages/audio/tests, packages/intelligence/tests, packages/workspace/tests
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 321 items
+
+tests/contracts/test_schema_sync.py::test_checked_in_schema_matches_source_contract PASSED [  0%]
+tests/integration/test_environment.py::test_all_workspace_namespaces_are_importable PASSED [  0%]
+tests/integration/test_environment.py::test_health_is_available_without_provider_credentials PASSED [  0%]
+tests/integration/test_environment.py::test_configured_profiles_are_distinct_and_secrets_stay_out_of_health PASSED [  1%]
+packages/contracts/tests/test_transcript.py::test_unicode_content_and_source_offsets_round_trip PASSED [  1%]
+packages/contracts/tests/test_transcript.py::test_partial_unknown_speaker_is_representable_without_invented_identity PASSED [  1%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes0] PASSED [  2%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes1] PASSED [  2%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes2] PASSED [  2%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes3] PASSED [  3%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes4] PASSED [  3%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes5] PASSED [  3%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes6] PASSED [  4%]
+packages/contracts/tests/test_transcript.py::test_invalid_boundary_payload_is_rejected[changes7] PASSED [  4%]
+packages/audio/tests/adapters/test_asr_diarization_adapters.py::test_faster_whisper_and_whisper_cpp_implement_port_and_map_backend_tokens PASSED [  4%]
+packages/audio/tests/adapters/test_asr_diarization_adapters.py::test_asr_adapters_return_empty_on_silent_slice_without_external_gpu_packages PASSED [  4%]
+packages/audio/tests/adapters/test_asr_diarization_adapters.py::test_pyannote_and_silero_vad_diarizers_handle_silence_and_active_speech PASSED [  5%]
+packages/audio/tests/adapters/test_asr_diarization_adapters.py::test_hardware_factory_selects_gpu_only_when_cuda_and_vram_budget_met PASSED [  5%]
+packages/audio/tests/adapters/test_asr_diarization_adapters.py::test_diarizers_distinguish_multiple_speakers_and_segment_turns PASSED [  5%]
+packages/audio/tests/adapters/test_audio_input_adapters.py::test_pcm_stream_audio_source_implements_port_and_streams_bytes PASSED [  6%]
+packages/audio/tests/adapters/test_audio_input_adapters.py::test_pcm_stream_audio_source_read_chunk_normalizes_int16_and_stops_on_close PASSED [  6%]
+packages/audio/tests/adapters/test_audio_input_adapters.py::test_wav_file_audio_source_reads_16khz_mono_wav_and_rejects_invalid_format PASSED [  6%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[137-8000] PASSED [  7%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[137-16000] PASSED [  7%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[1600-8000] PASSED [  7%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[1600-16000] PASSED [  8%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[10000-8000] PASSED [  8%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_vad_crop_asr_projection_and_speaker_bridge[10000-16000] PASSED [  8%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech[8000] PASSED [  9%]
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech[16000] PASSED [  9%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceCreation::test_create_valid_audio_slice PASSED [  9%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceCreation::test_frozen_prevents_mutation PASSED [  9%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceCreation::test_reject_zero_sample_rate PASSED [ 10%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceCreation::test_reject_negative_sample_rate PASSED [ 10%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceCreation::test_reject_end_before_start PASSED [ 10%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceCreation::test_allow_zero_duration PASSED [ 11%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceProperties::test_num_samples PASSED [ 11%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceProperties::test_duration_ms PASSED [ 11%]
+packages/audio/tests/unit/test_audio_slice.py::TestAudioSliceProperties::test_duration_s PASSED [ 12%]
+packages/audio/tests/unit/test_benchmark.py::test_compute_wer_word_level_levenshtein PASSED [ 12%]
+packages/audio/tests/unit/test_benchmark.py::test_compute_der_interval_overlap_and_speaker_confusion PASSED [ 12%]
+packages/audio/tests/unit/test_benchmark.py::test_compute_rtf_and_validation PASSED [ 13%]
+packages/audio/tests/unit/test_benchmark.py::test_pareto_objective_and_constrained_model_selection PASSED [ 13%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[the cat sat-the cat sat-0.0] PASSED [ 13%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[the cat sat-the dog sat-0.3333333333333333] PASSED [ 14%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[the cat sat-the cat-0.3333333333333333] PASSED [ 14%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[the cat-the cat sat-0.5] PASSED [ 14%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[the cat sat on mat-the dog sat mat-0.4] PASSED [ 14%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[go go go stop-go stop-0.5] PASSED [ 15%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[xin ch\xe0o-xin ch\xe0o t\u1ea5t c\u1ea3 m\u1ecdi ng\u01b0\u1eddi-2.0] PASSED [ 15%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_standard_jiwer_sclite_matrix[xin ch\xe0o-xin ch\xe0o t\u1ea5t c\u1ea3 m\u1ecdi ng\u01b0\u1eddi h\xf4m nay-3.0] PASSED [ 15%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_empty_reference_and_empty_hypothesis_edge_cases PASSED [ 16%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalJiwerScliteWER::test_whitespace_normalization_and_case_insensitivity PASSED [ 16%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_exact_match_zero_der PASSED [ 16%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_pure_missed_detection PASSED [ 17%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_pure_false_alarm PASSED [ 17%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_pure_speaker_confusion PASSED [ 17%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_combined_fa_md_and_speaker_confusion PASSED [ 18%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_non_contiguous_speech_turns_with_silence_gaps PASSED [ 18%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_der_exceeding_100_percent_on_large_false_alarm PASSED [ 18%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_empty_reference_turns_edge_cases PASSED [ 19%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestCanonicalPyannoteDER::test_shifted_turn_boundary_symmetric_confusion PASSED [ 19%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestParetoOptimizationBoundaries::test_rtf_strict_upper_bound_0_5 PASSED [ 19%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestParetoOptimizationBoundaries::test_latency_strict_upper_bound_800ms PASSED [ 19%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestParetoOptimizationBoundaries::test_vram_inclusive_upper_bound_4096mb PASSED [ 20%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestParetoOptimizationBoundaries::test_quality_target_boundaries_wer_0_15_and_der_0_20 PASSED [ 20%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestParetoOptimizationBoundaries::test_compute_pareto_objective_and_rtf_validation PASSED [ 20%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestUFALWhisperStreamingFSMAndPipelineStress::test_rapid_speaker_label_oscillation_n3_anti_flicker_gate PASSED [ 21%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestUFALWhisperStreamingFSMAndPipelineStress::test_legitimate_repeated_words_outside_overlap_vs_duplicate_words_inside_500ms_overlap PASSED [ 21%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestUFALWhisperStreamingFSMAndPipelineStress::test_two_phase_peek_then_commit_exception_recovery_and_tail_hallucination_filtering PASSED [ 21%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestUFALWhisperStreamingFSMAndPipelineStress::test_diarizer_exception_on_second_window_preserves_ring_buffer_and_sequence PASSED [ 22%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_faster_whisper_and_whisper_cpp_clamp_out_of_bounds_timestamps_and_confidences PASSED [ 22%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_pyannote_and_silero_vad_clamp_backend_confidences_and_empty_slices PASSED [ 22%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_hardware_factory_fallback_matrix[True-4096.0-4096.0-FasterWhisperRecognizer-PyannoteDiarizer] PASSED [ 23%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_hardware_factory_fallback_matrix[True-8192.0-4096.0-FasterWhisperRecognizer-PyannoteDiarizer] PASSED [ 23%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_hardware_factory_fallback_matrix[True-4095.9-4096.0-WhisperCppRecognizer-SileroVadDiarizer] PASSED [ 23%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_hardware_factory_fallback_matrix[False-16384.0-4096.0-WhisperCppRecognizer-SileroVadDiarizer] PASSED [ 23%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestAdaptersAndHardwareFactoryMatrix::test_hardware_factory_fallback_matrix[False-0.0-4096.0-WhisperCppRecognizer-SileroVadDiarizer] PASSED [ 24%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestRedTeamCrossAuditRegressions::test_committed_words_not_reinserted_on_subsequent_interim_updates PASSED [ 24%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestRedTeamCrossAuditRegressions::test_merge_tokens_preserves_existing_reduplication_and_deduplicates_zero_duration_words PASSED [ 24%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestRedTeamCrossAuditRegressions::test_compute_der_overlapping_speakers_duplicate_intervals_and_degenerate_turns PASSED [ 25%]
+packages/audio/tests/unit/test_canonical_fsm_benchmark.py::TestRedTeamCrossAuditRegressions::test_compute_wer_vietnamese_unicode_nfc_nfd_and_nan_validation PASSED [ 25%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestPortAudioPrimeChunkWraparoundTorture::test_prime_chunks_across_50_plus_wraparound_cycles PASSED [ 25%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestPortAudioPrimeChunkWraparoundTorture::test_prime_peek_with_prime_offsets_and_advance_read_torture PASSED [ 26%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestMultiThreadedProducerConsumerStress::test_lossless_concurrent_producer_consumer_zero_corruption PASSED [ 26%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestMultiThreadedProducerConsumerStress::test_overrunning_concurrent_producer_consumer_invariants PASSED [ 26%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestBurstOverrunSlicerAndVADCoordinatorResync::test_sliding_window_slicer_consecutive_overruns_and_discontinuity_tracking PASSED [ 27%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestBurstOverrunSlicerAndVADCoordinatorResync::test_vad_coordinator_resync_chunked_pumping_and_flush_under_consecutive_overruns PASSED [ 27%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestEndToEndWaveformHandoffPipeline::test_non_sample_aligned_intervals_and_stream_boundary_clipping_end_to_end PASSED [ 27%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestEndToEndWaveformHandoffPipeline::test_discard_before_watermark_enforcement_and_slice_isolation PASSED [ 28%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_int16_full_scale_extremes PASSED [ 28%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_rejects_nan_and_inf[bad_samples0] PASSED [ 28%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_rejects_nan_and_inf[bad_samples1] PASSED [ 28%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_rejects_nan_and_inf[bad_samples2] PASSED [ 29%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_rejects_nan_and_inf[bad_samples3] PASSED [ 29%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_rejects_nan_and_inf[bad_samples4] PASSED [ 29%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_clips_out_of_range_float32_and_float64 PASSED [ 30%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pcm_stream_close_idempotency PASSED [ 30%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_non_16khz_sample_rates[8000] PASSED [ 30%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_non_16khz_sample_rates[11025] PASSED [ 31%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_non_16khz_sample_rates[22050] PASSED [ 31%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_non_16khz_sample_rates[44100] PASSED [ 31%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_non_16khz_sample_rates[48000] PASSED [ 32%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_8bit_24bit_and_32bit_pcm[1] PASSED [ 32%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_8bit_24bit_and_32bit_pcm[3] PASSED [ 32%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_rejects_8bit_24bit_and_32bit_pcm[4] PASSED [ 33%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_wav_file_int16_extremes_and_close_idempotency PASSED [ 33%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_speech_segment_to_audio_slice_preserves_nonzero_duration_on_half_ms_bounds PASSED [ 33%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_ring_buffer_write_rejects_2d_array_without_corrupting_read_pointer PASSED [ 33%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_ring_buffer_peek_zero_samples_checks_offset_bounds PASSED [ 34%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_pipeline_config_exact_overlap_samples_and_slicer_sample_rate_match PASSED [ 34%]
+packages/audio/tests/unit/test_canonical_streaming_torture.py::TestAudioInputAdaptersTorture::test_vad_coordinator_rejects_nonpositive_max_samples PASSED [ 34%]
+packages/audio/tests/unit/test_diarization_benchmark_e2e.py::test_multi_speaker_diarization_meets_der_and_rtf_targets PASSED [ 35%]
+packages/audio/tests/unit/test_diarization_benchmark_e2e.py::test_streaming_pipeline_with_online_diarizer_and_anti_flicker_fsm PASSED [ 35%]
+packages/audio/tests/unit/test_diarization_benchmark_e2e.py::test_simultaneous_overlapping_speakers_rejected_as_uncertain PASSED [ 35%]
+packages/audio/tests/unit/test_domain_models.py::TestDomainModelsIntegration::test_audio_slice_with_pipeline_config PASSED [ 36%]
+packages/audio/tests/unit/test_domain_models.py::TestDomainModelsIntegration::test_word_result_interval_within_audio_slice PASSED [ 36%]
+packages/audio/tests/unit/test_domain_models.py::TestDomainModelsIntegration::test_speaker_result_states PASSED [ 36%]
+packages/audio/tests/unit/test_domain_models.py::TestDomainModelsIntegration::test_segment_state_fsm_transitions PASSED [ 37%]
+packages/audio/tests/unit/test_embedding_extractors.py::test_extract_active_speech_strips_leading_and_trailing_silence PASSED [ 37%]
+packages/audio/tests/unit/test_embedding_extractors.py::test_acoustic_extractor_returns_none_on_silence_or_short_speech PASSED [ 37%]
+packages/audio/tests/unit/test_embedding_extractors.py::test_acoustic_extractor_is_gain_invariant_and_discriminates_speakers PASSED [ 38%]
+packages/audio/tests/unit/test_embedding_extractors.py::test_pretrained_extractor_uses_custom_backend_or_fallback PASSED [ 38%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigDefaults::test_default_values PASSED [ 38%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigDefaults::test_custom_values PASSED [ 38%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_zero_sample_rate PASSED [ 39%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_negative_sample_rate PASSED [ 39%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_window_equal_to_stride PASSED [ 39%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_window_less_than_stride PASSED [ 40%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_zero_stride PASSED [ 40%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_zero_stability_threshold PASSED [ 40%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_ring_buffer_equal_to_window PASSED [ 41%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigValidation::test_reject_ring_buffer_less_than_window PASSED [ 41%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigProperties::test_overlap_s PASSED [ 41%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigProperties::test_window_samples PASSED [ 42%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigProperties::test_stride_samples PASSED [ 42%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigProperties::test_overlap_samples PASSED [ 42%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigProperties::test_ring_buffer_samples PASSED [ 42%]
+packages/audio/tests/unit/test_pipeline_config.py::TestPipelineConfigProperties::test_frozen_prevents_mutation PASSED [ 43%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeechRecognizerPort::test_mock_is_subclass_of_port PASSED [ 43%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeechRecognizerPort::test_transcribe_returns_empty_list_by_default PASSED [ 43%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeechRecognizerPort::test_transcribe_returns_configured_words PASSED [ 44%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeechRecognizerPort::test_transcribe_tracks_call_count PASSED [ 44%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeechRecognizerPort::test_transcribe_result_elements_are_word_result PASSED [ 44%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeakerDiarizerPort::test_mock_is_subclass_of_port PASSED [ 45%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeakerDiarizerPort::test_diarize_returns_none_speaker_by_default PASSED [ 45%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeakerDiarizerPort::test_diarize_returns_configured_speaker PASSED [ 45%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeakerDiarizerPort::test_diarize_tracks_call_count PASSED [ 46%]
+packages/audio/tests/unit/test_ports_mock.py::TestSpeakerDiarizerPort::test_diarize_result_is_speaker_result PASSED [ 46%]
+packages/audio/tests/unit/test_ports_mock.py::TestAudioSourcePort::test_mock_is_subclass_of_port PASSED [ 46%]
+packages/audio/tests/unit/test_ports_mock.py::TestAudioSourcePort::test_stream_empty_source PASSED [ 47%]
+packages/audio/tests/unit/test_ports_mock.py::TestAudioSourcePort::test_stream_yields_configured_chunks PASSED [ 47%]
+packages/audio/tests/unit/test_ports_mock.py::TestAudioSourcePort::test_stream_chunks_are_bytes PASSED [ 47%]
+packages/audio/tests/unit/test_ports_mock.py::TestPortCannotBeInstantiated::test_speech_recognizer_port_is_abstract PASSED [ 47%]
+packages/audio/tests/unit/test_ports_mock.py::TestPortCannotBeInstantiated::test_speaker_diarizer_port_is_abstract PASSED [ 48%]
+packages/audio/tests/unit/test_ports_mock.py::TestPortCannotBeInstantiated::test_audio_source_port_is_abstract PASSED [ 48%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestTentativeEmission::test_first_input_creates_tentative_segment PASSED [ 48%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestTentativeEmission::test_empty_words_produce_no_segment PASSED [ 49%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestTentativeEmission::test_tentative_has_correct_timestamps PASSED [ 49%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestRevisionIncrements::test_second_input_increments_revision PASSED [ 49%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestRevisionIncrements::test_multiple_revisions_increment_monotonically PASSED [ 50%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestRevisionIncrements::test_revision_keeps_sequence_constant PASSED [ 50%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestSpeakerJitterSuppression::test_single_different_speaker_does_not_finalize PASSED [ 50%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestSpeakerJitterSuppression::test_stable_speaker_change_after_n_consecutive PASSED [ 51%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestSpeakerJitterSuppression::test_jitter_resets_stability_counter PASSED [ 51%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFinalizationOnSilence::test_silence_finalizes_active_segment PASSED [ 51%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFinalizationOnSilence::test_silence_after_silence_returns_none PASSED [ 52%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFinalizationOnSilence::test_new_speech_after_silence_starts_new_sequence PASSED [ 52%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFlushOnMeetingClosure::test_flush_finalizes_active_segment PASSED [ 52%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFlushOnMeetingClosure::test_flush_with_no_active_segment_returns_none PASSED [ 52%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFlushOnMeetingClosure::test_flush_after_finalized_returns_none PASSED [ 53%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFlushOnMeetingClosure::test_double_flush_returns_none PASSED [ 53%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_non_overlapping PASSED [ 53%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_exact_overlap_deduplicates PASSED [ 54%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_temporal_overlap_deduplicates PASSED [ 54%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_empty_existing PASSED [ 54%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_empty_incoming PASSED [ 55%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_out_of_order_tokens_sorts_chronologically PASSED [ 55%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_merge_retains_identical_word_at_non_overlapping_timestamp PASSED [ 55%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_segment_bounds_handle_unsorted_and_nested_word_intervals PASSED [ 56%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestMergeTokens::test_interim_update_with_earlier_word_keeps_valid_bounds PASSED [ 56%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestSequenceMonotonicity::test_sequence_increases_across_segments PASSED [ 56%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestSequenceMonotonicity::test_segment_id_contains_meeting_and_sequence PASSED [ 57%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestProcessAllEmission::test_speaker_change_emits_finalized_old_then_new PASSED [ 57%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestProcessAllEmission::test_process_returns_last_event_for_backward_compatibility PASSED [ 57%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestProcessAllEmission::test_silence_with_nothing_active_emits_nothing PASSED [ 57%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFinalizationRevision::test_silence_finalization_bumps_revision PASSED [ 58%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestFinalizationRevision::test_flush_finalization_bumps_revision PASSED [ 58%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestCommittedWordsNotDuplicated::test_new_segment_drops_words_already_finalized PASSED [ 58%]
+packages/audio/tests/unit/test_reconciliation_fsm.py::TestCommittedWordsNotDuplicated::test_turn_window_with_only_committed_words_starts_nothing PASSED [ 59%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferCreation::test_create_with_valid_capacity PASSED [ 59%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferCreation::test_create_with_duration_s PASSED [ 59%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferCreation::test_reject_zero_or_negative_capacity PASSED [ 60%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferCreation::test_reject_invalid_sample_rate PASSED [ 60%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferLinearWriteRead::test_write_and_read_sequential PASSED [ 60%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferLinearWriteRead::test_read_without_advance PASSED [ 61%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferLinearWriteRead::test_peek_and_advance_read PASSED [ 61%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferUnderrun::test_read_more_than_available_raises_underrun PASSED [ 61%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferUnderrun::test_read_from_empty_buffer_raises_underrun PASSED [ 61%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferUnderrun::test_peek_beyond_available_raises_underrun PASSED [ 62%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferUnderrun::test_advance_read_beyond_available_raises_underrun PASSED [ 62%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_wraparound_maintains_chronological_order PASSED [ 62%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_overrun_triggers_backpressure_callback PASSED [ 63%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_massive_chunk_exceeds_entire_capacity PASSED [ 63%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_unaligned_large_write_preserves_chronological_order[30-10-50] PASSED [ 63%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_unaligned_large_write_preserves_chronological_order[30-30-50] PASSED [ 64%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_unaligned_large_write_preserves_chronological_order[45-20-50] PASSED [ 64%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_unaligned_large_write_preserves_chronological_order[30-10-75] PASSED [ 64%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_unaligned_large_write_preserves_chronological_order[30-30-123] PASSED [ 65%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_unaligned_large_write_preserves_chronological_order[80-40-200] PASSED [ 65%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferWraparoundAndOverrun::test_small_write_after_unaligned_large_write_stays_ordered PASSED [ 65%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferZeroPaddedDrain::test_drain_all_available_without_padding PASSED [ 66%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferZeroPaddedDrain::test_drain_zero_padded_to_window PASSED [ 66%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferZeroPaddedDrain::test_drain_empty_buffer_with_zero_pad PASSED [ 66%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferZeroPaddedDrain::test_drain_empty_buffer_without_pad PASSED [ 66%]
+packages/audio/tests/unit/test_ring_buffer.py::TestRingBufferReset::test_reset_clears_state PASSED [ 67%]
+packages/audio/tests/unit/test_segment_state.py::TestSegmentState::test_has_three_states PASSED [ 67%]
+packages/audio/tests/unit/test_segment_state.py::TestSegmentState::test_tentative_value PASSED [ 67%]
+packages/audio/tests/unit/test_segment_state.py::TestSegmentState::test_interim_value PASSED [ 68%]
+packages/audio/tests/unit/test_segment_state.py::TestSegmentState::test_finalized_value PASSED [ 68%]
+packages/audio/tests/unit/test_segment_state.py::TestSegmentState::test_string_enum_membership PASSED [ 68%]
+packages/audio/tests/unit/test_segment_state.py::TestSegmentState::test_lifecycle_ordering PASSED [ 69%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowSlicer::test_overlap_and_window_duration PASSED [ 69%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowSlicer::test_multi_stride_burst_ingestion PASSED [ 69%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowSlicer::test_no_slices_when_insufficient_samples PASSED [ 70%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowDrainTail::test_drain_tail_with_zero_padding PASSED [ 70%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowDrainTail::test_drain_tail_when_empty_returns_none PASSED [ 70%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowDrainTail::test_reset_slicer PASSED [ 71%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowDrainTail::test_drain_tail_skips_pure_overlap_when_no_new_samples_arrived PASSED [ 71%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowDrainTail::test_drain_tail_without_padding_uses_real_duration PASSED [ 71%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowOverflowTimeline::test_peek_reports_discontinuity_and_true_start_after_overflow PASSED [ 71%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowOverflowTimeline::test_peek_twice_without_commit_returns_same_window PASSED [ 72%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowOverflowTimeline::test_next_slices_timestamps_follow_read_pointer_after_overflow PASSED [ 72%]
+packages/audio/tests/unit/test_sliding_window.py::TestSlidingWindowOverflowTimeline::test_consume_discontinuity_reports_once PASSED [ 72%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_normalizes_and_freezes_vector PASSED [ 73%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_validation[vec0-300-0.9-1-D] PASSED [ 73%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_validation[vec1-300-0.9-dimension >= 2] PASSED [ 73%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_validation[vec2-300-0.9-non-zero L2 norm] PASSED [ 74%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_validation[vec3-300-0.9-finite] PASSED [ 74%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_validation[vec4--1-0.9-speech_duration_ms] PASSED [ 74%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_validation[vec5-300-1.2-confidence] PASSED [ 75%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_cosine_similarity_identities_and_validation PASSED [ 75%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_turn_overlap_and_conversion PASSED [ 75%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_turn_uncertainty_and_validation PASSED [ 76%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_speaker_embedding_extractor_port_contract PASSED [ 76%]
+packages/audio/tests/unit/test_speaker_domain_ports.py::test_pipeline_config_diarization_parameters PASSED [ 76%]
+packages/audio/tests/unit/test_speaker_registry.py::test_registry_rejects_none_or_short_speech PASSED [ 76%]
+packages/audio/tests/unit/test_speaker_registry.py::test_registry_tracks_multiple_speakers_without_permutation PASSED [ 77%]
+packages/audio/tests/unit/test_speaker_registry.py::test_registry_rejects_overlapping_speech_within_margin PASSED [ 77%]
+packages/audio/tests/unit/test_speaker_registry.py::test_registry_intermediate_zone_assigns_without_centroid_drift PASSED [ 77%]
+packages/audio/tests/unit/test_speaker_registry.py::test_registry_enforces_max_speakers_cap_and_reset PASSED [ 78%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_create_with_speaker_id PASSED [ 78%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_create_with_none_speaker PASSED [ 78%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_custom_confidence PASSED [ 79%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_reject_blank_speaker_id PASSED [ 79%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_reject_empty_speaker_id PASSED [ 79%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_reject_confidence_above_one PASSED [ 80%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_reject_negative_confidence PASSED [ 80%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_boundary_confidence_zero PASSED [ 80%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_boundary_confidence_one PASSED [ 80%]
+packages/audio/tests/unit/test_speaker_result.py::TestSpeakerResultCreation::test_frozen_prevents_mutation PASSED [ 81%]
+packages/audio/tests/unit/test_speech_segment.py::test_default_pre_post_roll_and_preserved_vad_interval PASSED [ 81%]
+packages/audio/tests/unit/test_speech_segment.py::test_crop_clips_padding_only_at_real_waveform_edges PASSED [ 81%]
+packages/audio/tests/unit/test_speech_segment.py::test_timestamp_projection_uses_crop_start_not_speech_start PASSED [ 82%]
+packages/audio/tests/unit/test_speech_segment.py::test_rejects_unsupported_or_non_integer_sample_rate[4000] PASSED [ 82%]
+packages/audio/tests/unit/test_speech_segment.py::test_rejects_unsupported_or_non_integer_sample_rate[44100] PASSED [ 82%]
+packages/audio/tests/unit/test_speech_segment.py::test_rejects_unsupported_or_non_integer_sample_rate[16000.0] PASSED [ 83%]
+packages/audio/tests/unit/test_speech_segment.py::test_rejects_unsupported_or_non_integer_sample_rate[True] PASSED [ 83%]
+packages/audio/tests/unit/test_speech_segment.py::test_rejects_invalid_waveform_shape_dtype_and_range PASSED [ 83%]
+packages/audio/tests/unit/test_speech_segment.py::test_crop_is_owned_contiguous_and_float32_for_noncontiguous_input PASSED [ 84%]
+packages/audio/tests/unit/test_speech_segment.py::test_rejects_invalid_timestamps_and_segment_beyond_waveform PASSED [ 84%]
+packages/audio/tests/unit/test_speech_segment.py::test_speech_segment_audio_rejects_mismatched_crop_metadata PASSED [ 84%]
+packages/audio/tests/unit/test_speech_segment.py::test_non_sample_aligned_interval_is_covered_without_losing_edge_samples PASSED [ 85%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestProcessSamplesAndProjection::test_under_one_window_emits_nothing PASSED [ 85%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestProcessSamplesAndProjection::test_projects_relative_word_timestamps_onto_global_timeline PASSED [ 85%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestProcessSamplesAndProjection::test_dispatches_asr_and_diarizer_concurrently PASSED [ 85%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestSpeakerTurnAndByteIngestion::test_speaker_turn_emits_finalized_and_new_segment PASSED [ 86%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestSpeakerTurnAndByteIngestion::test_process_pcm_int16_bytes PASSED [ 86%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestMeetingClosureAndStream::test_close_meeting_drains_tail_and_finalizes PASSED [ 86%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestMeetingClosureAndStream::test_run_stream_consumes_audio_source_and_flushes_on_end PASSED [ 87%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestEdgeCasesAndValidation::test_rejects_blank_meeting_id PASSED [ 87%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestEdgeCasesAndValidation::test_decode_pcm_rejects_odd_int16_bytes PASSED [ 87%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestEdgeCasesAndValidation::test_decode_pcm_rejects_non_multiple_of_4_float32_bytes PASSED [ 88%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestEdgeCasesAndValidation::test_process_float32_pcm_bytes_and_empty_inputs PASSED [ 88%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestEdgeCasesAndValidation::test_overlap_word_deduplication_across_sliding_windows PASSED [ 88%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestAuditFixesF02F03F09::test_f03_inference_exception_preserves_unprocessed_slices_and_emitted_segments PASSED [ 89%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestAuditFixesF02F03F09::test_f02_overflow_discontinuity_finalizes_previous_active_segment PASSED [ 89%]
+packages/audio/tests/unit/test_streaming_pipeline.py::TestAuditFixesF02F03F09::test_f09_tail_drain_filters_hallucinated_words_in_zero_pad_region PASSED [ 89%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestFieldMapping::test_returns_contract_model PASSED [ 90%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestFieldMapping::test_copies_identity_and_ordering_fields PASSED [ 90%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestFieldMapping::test_copies_timing_speaker_and_text PASSED [ 90%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestFieldMapping::test_uses_schema_version_0_1_0 PASSED [ 90%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestFieldMapping::test_maps_is_final PASSED [ 91%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestFieldMapping::test_unknown_speaker_stays_null PASSED [ 91%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestContractShape::test_json_has_exactly_the_contract_fields PASSED [ 91%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestContractShape::test_internal_state_is_not_leaked PASSED [ 92%]
+packages/audio/tests/unit/test_transcript_serializer.py::TestContractShape::test_invalid_snapshot_is_rejected_by_contract PASSED [ 92%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_speech_segment_to_audio_slice_maps_crop_bounds_to_milliseconds PASSED [ 92%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_speech_segment_to_audio_slice_rejects_non_16khz_segment PASSED [ 93%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_coordinator_feeds_contiguous_chunks_and_resyncs_on_ring_buffer_overflow PASSED [ 93%]
+packages/audio/tests/unit/test_vad_handoff_bridge.py::test_overflow_preserves_old_epoch_spans_before_new_epoch_output PASSED [ 93%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_stream_chunks_are_joined_with_correct_absolute_crop_times PASSED [ 94%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_does_not_clip_post_roll_at_temporary_stream_boundary PASSED [ 94%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_clips_post_roll_at_true_end_of_stream PASSED [ 94%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_clips_pre_roll_at_true_stream_start PASSED [ 95%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_discard_before_preserves_timeline_and_rejects_old_crop PASSED [ 95%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_no_append_after_finish_and_no_discard_beyond_received_audio PASSED [ 95%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_handoff_runs_when_vad_finalizes_and_keeps_interval_metadata PASSED [ 95%]
+packages/audio/tests/unit/test_waveform_buffer.py::test_handoff_waits_for_post_roll_instead_of_returning_truncated_audio PASSED [ 96%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_create_valid_word_result PASSED [ 96%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_custom_confidence PASSED [ 96%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_reject_blank_word PASSED [ 97%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_reject_empty_word PASSED [ 97%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_reject_end_before_start PASSED [ 97%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_reject_confidence_above_one PASSED [ 98%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_reject_negative_confidence PASSED [ 98%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_allow_zero_duration_word PASSED [ 98%]
+packages/audio/tests/unit/test_word_result.py::TestWordResultCreation::test_frozen_prevents_mutation PASSED [ 99%]
+packages/audio/tests/unit/test_word_speaker_aligner.py::test_assign_speakers_to_words_by_maximum_temporal_overlap PASSED [ 99%]
+packages/audio/tests/unit/test_word_speaker_aligner.py::test_assign_speakers_to_words_preserves_uncertainty_on_overlap_or_ambiguity PASSED [ 99%]
+packages/audio/tests/unit/test_word_speaker_aligner.py::test_diarize_speech_segment_and_projected_words_handoff PASSED [100%]
+
+============================ 321 passed in 10.61s =============================
+
+OUTPUT END
+
+========== TRACE ==========
+COMMAND (PowerShell):
+uv run --locked python -c "import sys, pytest; sys.path.insert(0,r'C:\file\VAD_ASR_Diarization'); from VAD.pipeline.ingest import VADIngestAdapter; original=VADIngestAdapter.resync; VADIngestAdapter.resync=lambda self,index: traced(self,index); exec('def traced(self,index):\n result=original(self,index)\n print(\"RESYNC sr=\",self.sample_rate,\" resume=\",index,\" spans=\",result)\n return result'); raise SystemExit(pytest.main(['packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech','-vv','-s']))"
+EXIT CODE: 1
+OUTPUT BEGIN
+  File "<string>", line 1
+    import sys, pytest; sys.path.insert(0,r'C:\file\VAD_ASR_Diarization'); from VAD.pipeline.ingest import VADIngestAdapter; original=VADIngestAdapter.resync; VADIngestAdapter.resync=lambda self,index: traced(self,index); exec('def traced(self,index):\n result=original(self,index)\n print(\
+                                                                                                                                                                                                                                   ^
+SyntaxError: unterminated string literal (detected at line 1)
+
+OUTPUT END
+
+========== TRACE_FIXED ==========
+COMMAND (PowerShell):
+$env:MIA_VAD_ASR_SOURCE_ROOT = 'C:\file\VAD_ASR_Diarization'
+$auditCode = @'
+import sys, pytest
+sys.path.insert(0, r'C:\file\VAD_ASR_Diarization')
+from VAD.pipeline.ingest import VADIngestAdapter
+original = VADIngestAdapter.resync
+def traced(self, index):
+    result = original(self, index)
+    print('RESYNC sr=', self.sample_rate, 'resume=', index, 'spans=', result)
+    return result
+VADIngestAdapter.resync = traced
+raise SystemExit(pytest.main(['packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech', '-vv', '-s']))
+'@
+uv run --locked python -c $auditCode
+EXIT CODE: 0
+OUTPUT BEGIN
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech[8000] RESYNC sr= 8000 resume= 20000 spans= [SpeechSpan(start_sample=5520, end_sample=11920, epoch=0)]
+RESYNC sr= 8000 resume= 20000 spans= [SpeechSpan(start_sample=5520, end_sample=11920, epoch=0)]
+PASSED
+packages/audio/tests/integration/test_existing_vad_asr_bridge.py::test_real_resync_preserves_pending_speech[16000] RESYNC sr= 16000 resume= 40000 spans= [SpeechSpan(start_sample=11040, end_sample=23840, epoch=0)]
+RESYNC sr= 16000 resume= 40000 spans= [SpeechSpan(start_sample=11040, end_sample=23840, epoch=0)]
+PASSED
+
+============================== 2 passed in 0.22s ==============================
+
+OUTPUT END
+
+========== LINT ==========
+COMMAND (PowerShell):
+uv run --locked ruff check packages/audio --output-format concise
+EXIT CODE: 0
+OUTPUT BEGIN
+All checks passed!
+
+OUTPUT END
+
+========== WHITESPACE ==========
+COMMAND (PowerShell):
+git diff --check; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; git diff --cached --check; exit $LASTEXITCODE
+EXIT CODE: 0
+OUTPUT BEGIN
+
+OUTPUT END
+
+========== SIGNATURES ==========
+COMMAND (PowerShell):
+$auditCode = @'
+import ast,pathlib,subprocess
+path='packages/audio/src/meeting_audio/application/vad_handoff_bridge.py'
+old=subprocess.check_output(['git','show',':'+path],text=True)
+new=pathlib.Path(path).read_text(encoding='utf-8')
+def signatures(text):
+    return {n.name:ast.dump(n.args,include_attributes=False) for n in ast.walk(ast.parse(text)) if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))}
+a,b=signatures(old),signatures(new)
+print('Public/function argument signatures unchanged:',a==b)
+print('Changed signatures:',[name for name in a.keys()|b.keys() if a.get(name)!=b.get(name)])
+print('Production changes versus incoming source:')
+print(subprocess.check_output(['git','diff','--name-only','origin/feat/audio-streaming-pipeline','--','packages/audio/src','packages/contracts/src'],text=True))
+print('Phase source/test Git blob hashes:')
+print(subprocess.check_output(['git','hash-object',path,'packages/audio/tests/unit/test_vad_handoff_bridge.py','packages/audio/tests/integration/test_existing_vad_asr_bridge.py'],text=True))
+'@
+uv run --locked python -c $auditCode
+EXIT CODE: 0
+OUTPUT BEGIN
+Public/function argument signatures unchanged: True
+Changed signatures: []
+Production changes versus incoming source:
+packages/audio/src/meeting_audio/application/vad_handoff_bridge.py
+
+Phase source/test Git blob hashes:
+79ae26a59d7ab84d54e624ec1e22b17d949cf77f
+6cce1a1371ef7dae9b5776403de69278b2904774
+a41e6df07688f09c9d23e6008ace6ce6f28488de
+
+
+OUTPUT END
+

@@ -1,6 +1,9 @@
 """HTTP health and WebRTC signaling endpoints."""
 
+import asyncio
 from collections import defaultdict
+from contextlib import asynccontextmanager
+from functools import partial
 from typing import DefaultDict
 
 from fastapi import FastAPI, WebSocket
@@ -32,13 +35,43 @@ class RoomManager:
     async def broadcast(self, room_id: str, sender: WebSocket, message: dict) -> None:
         for client in list(self.rooms.get(room_id, [])):
             if client is not sender:
-                await client.send_json(message)
+                await self._send_to(client, message)
+
+    async def _send_to(self, client: WebSocket, message: dict) -> None:
+        await client.send_json(message)
 
 
 def create_app(settings: Settings | None = None, *, audio_service: AudioAnalysisService | None = None) -> FastAPI:
     active_settings = settings if settings is not None else Settings()
-    app = FastAPI(title="Meeting Intelligence Assistant", version="0.1.0")
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if app.state.live_audio_cleanup:
+            await asyncio.gather(*app.state.live_audio_cleanup)
+        failures = []
+        for binding in app.state.completed_audio_sessions.values():
+            try:
+                await binding.close()
+            except Exception as exc:
+                failures.append(exc)
+        if failures:
+            raise ExceptionGroup("audio shutdown incomplete; pending work retained in app state", failures)
+
+    app = FastAPI(title="Meeting Intelligence Assistant", version="0.1.0", lifespan=lifespan)
     rooms = RoomManager()
+    app.state.completed_audio_enabled = active_settings.completed_audio_enabled
+    app.state.completed_audio_sessions = {}
+    app.state.rooms = rooms
+    app.state.live_audio_sessions = {}
+    app.state.live_audio_cleanup = set()
+    from meeting_api.transport.live_audio import live_audio_router
+
+    app.include_router(live_audio_router(active_settings))
+    if active_settings.completed_audio_enabled:
+        from meeting_api._audio_integration import attach_completed_audio
+
+        app.state.attach_completed_audio = partial(attach_completed_audio, app, rooms)
     app.include_router(audio_router(audio_service or AudioAnalysisService()))
 
     @app.get("/api/health")

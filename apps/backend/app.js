@@ -7,7 +7,8 @@ import { Server } from "socket.io";
 import { createServer } from "http";
 import authorizeUser from "./websocket/socketController.js";
 import sessionMiddleware from "./middleware/sessionMiddleware.js";
-import { corsConfig } from "./config/settings.js";
+import { corsConfig, liveAudioConfig } from "./config/settings.js";
+import { createAudioRelay } from "./websocket/audioHandlers.js";
 import "dotenv/config.js";
 import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
@@ -26,6 +27,7 @@ app.use(express.urlencoded({ extended: true }));
 
 let httpServer = createServer(app);
 let io = new Server(httpServer, { cors: corsConfig });
+const liveAudioRelay = createAudioRelay(io, liveAudioConfig);
 
 app.use(cors(corsConfig));
 
@@ -100,7 +102,9 @@ io.on("connect", (socket) => {
     req.session.save();
   });
 
+  const onLeave = liveAudioRelay.register(socket);
   registerMeetingHandlers(io, socket, getStoredMeetId, {
+    onLeave,
     resolveDirectory: async (emails, meeting) => {
       const projList = meeting?.projectId
         ? (await listAccessibleProjects(emails[0] || "", { projectsCollection: projects, usersCollection: users }))

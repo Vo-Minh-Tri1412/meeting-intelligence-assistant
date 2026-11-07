@@ -11,6 +11,7 @@ import { resolveBackendOrigin } from "../../service/backendOrigin";
 import { updateProfileApiCall, workspaceApiCall } from "../../service/apiCalls";
 import { uploadMultiTrackMedia, mediaError } from "../../service/mediaApi";
 import { useMeetingCapture } from "../../hooks/useMeetingCapture";
+import { useLiveAudio } from "../../hooks/useLiveAudio.js";
 import { formatClock } from "../../lib/format";
 import "./MeetingRoom.css";
 
@@ -121,6 +122,7 @@ function MeetingRoom() {
   const [isHostState, setIsHostState] = useState(true);
 
   const [remotePeers, setRemotePeers] = useState([]);
+  const [audioAvailable, setAudioAvailable] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState("");
   const [finishing, setFinishing] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
@@ -225,6 +227,8 @@ function MeetingRoom() {
       existing.enabled = !existing.enabled;
       if (kind === "audio") {
         setMicEnabled(existing.enabled);
+        setAudioAvailable(existing.readyState === "live");
+        liveAudio.mute(!existing.enabled);
         if (existing.enabled && inRoom) {
           capture.attachLocalStream(
             container,
@@ -248,6 +252,11 @@ function MeetingRoom() {
 
       if (kind === "audio") {
         setMicEnabled(true);
+        setAudioAvailable(newTrack.readyState === "live");
+        liveAudio.mute(false);
+        newTrack.addEventListener("ended", () => {
+          setAudioAvailable(Boolean(container.getAudioTracks().some((t) => t.readyState === "live")));
+        });
         if (inRoom) {
           capture.attachLocalStream(
             container,
@@ -333,6 +342,7 @@ function MeetingRoom() {
     const initialSelfLabel = formatSpeakerLabel(selfEmailRef.current, displayNameRef.current);
     if (initialSelfLabel) seenSpeakersRef.current.add(initialSelfLabel);
     capture.startSession(initialSelfLabel, localStreamRef.current);
+    setAudioAvailable(Boolean(localStreamRef.current?.getAudioTracks().some((track) => track.readyState === "live")));
     if (localVideoRef.current && localStreamRef.current) {
       localVideoRef.current.srcObject = localStreamRef.current;
     }
@@ -630,7 +640,22 @@ function MeetingRoom() {
       }
       peersMap.clear();
     };
-  }, [capture, inRoom, loggedIn, logoutHandle, meetingId, navigate]);
+  }, [
+    capture.abort,
+    capture.attachRemoteStream,
+    capture.detachAllRemotePeers,
+    capture.detachRemotePeer,
+    capture.setSelfSpeaker,
+    capture.startSession,
+    capture.updatePeerSpeaker,
+    inRoom,
+    loggedIn,
+    logoutHandle,
+    meetingId,
+    navigate,
+  ]);
+
+  const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, loggedIn && inRoom);
 
   // Determine if Host is currently connected among remote peers
   const hostStillConnectedRemotely =
@@ -644,6 +669,7 @@ function MeetingRoom() {
     endingRef.current = true;
     setError("");
 
+    if (liveAudio.phase === "RUNNING") await liveAudio.stop();
     const shouldSave =
       isHostRef.current ||
       !remoteEverJoinedRef.current ||
@@ -917,7 +943,19 @@ function MeetingRoom() {
           <RemoteTile key={peer.socketId} peer={peer} />
         ))}
       </main>
-
+      <aside className="meeting-transcript" aria-label="Live transcript">
+        <div><strong>Live transcript</strong> <span role="status">{liveAudio.phase}</span></div>
+        <button disabled={!audioAvailable || !["IDLE", "STOPPED"].includes(liveAudio.phase)} onClick={liveAudio.start}>Start ASR</button>
+        <button disabled={liveAudio.phase !== "RUNNING"} onClick={liveAudio.stop}>Stop ASR</button>
+        {liveAudio.error && <p role="alert">{liveAudio.error}</p>}
+        <div className="meeting-transcript-rows" aria-live="polite">
+          {liveAudio.rows.map((segment) => <p key={`${segment.meeting_id}:${segment.segment_id}`} data-segment-id={segment.segment_id}>
+            <time>{(segment.start_ms / 1000).toFixed(2)}s{segment.end_ms === null ? "" : ` – ${(segment.end_ms / 1000).toFixed(2)}s`}</time>
+            <span>{segment.speaker_id || "Speaker unknown"}: {segment.text}</span>
+            {!segment.is_final && <em> provisional</em>}
+          </p>)}
+        </div>
+      </aside>
       {chatOpen && (
         <aside className="meeting-chat" aria-label="Meeting chat">
           <div className="meeting-chat-header">

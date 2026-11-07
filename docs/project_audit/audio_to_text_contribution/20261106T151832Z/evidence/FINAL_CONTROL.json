@@ -1,0 +1,101 @@
+{
+  "checked_at_utc": "2026-11-06T15:59:34.145406+00:00",
+  "preexisting_file_hashes_checked": 1803,
+  "preexisting_changed": [],
+  "source_snapshots_checked": 75,
+  "evidence_entries_checked": 58,
+  "qc_errors": [],
+  "repos": {
+    "MIA": {
+      "head": {
+        "sha256": "aa2b88214fe979434b77fe9ced2bba452519f255e45ab6a1fcba41484c78e281",
+        "preserved": true
+      },
+      "branch": {
+        "sha256": "3329cce19b5d9ef12d2cbc94d07b3b1b7e1eac76d525e2bed4b4c9e0ab92244a",
+        "preserved": true
+      },
+      "refs": {
+        "sha256": "8478eab79976cb5d2ca1c15e441a0c1bfa652d0c6d34a604676f5e3484a81362",
+        "preserved": true
+      },
+      "staged_patch": {
+        "sha256": "abe1e9d2343e00e2f08ab3bd545c09e9fd739c7385773fe3393c4e4a95db83de",
+        "preserved": true
+      },
+      "unstaged_patch": {
+        "sha256": "627956b01e41154e506c8e29354209ae42fc696ec57a1b3d3cdf895304395478",
+        "preserved": true
+      },
+      "unmerged": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "preserved": true
+      },
+      "initial_counts": {
+        "staged": 71,
+        "unstaged": 7,
+        "untracked_entries": 67
+      },
+      "final_counts": {
+        "staged": 71,
+        "unstaged": 7,
+        "untracked_entries": 68
+      },
+      "status_preserved_except_new_audit": true,
+      "head_value": "6b93a1a76a9950777e01f215559cd97620274e00",
+      "branch_value": "feat/audio-vad-pipeline",
+      "merge_head": "e1b7fb170463a6df8b8a10be6f83b1331dbe5199"
+    },
+    "ENGINE": {
+      "head": {
+        "sha256": "99a92624787c3aa3a25e7339fdb0c43efa6b4373e3897d800622aeb016b5a01c",
+        "preserved": true
+      },
+      "branch": {
+        "sha256": "0265fe20d21fbdb428d011890a23ce56f822d356b3d253f8cdd049a7b1ad0acb",
+        "preserved": true
+      },
+      "refs": {
+        "sha256": "6cf797ec19971bb652ab3b8a46a54e65556c9666029d7ade41b266d50e9ec450",
+        "preserved": true
+      },
+      "staged_patch": {
+        "sha256": "cceac57a4313fbecce1558e67b99c8a73bbb3a6e36de62ec7eccac4a5a1eb403",
+        "preserved": true
+      },
+      "unstaged_patch": {
+        "sha256": "6a41d7714a41ce2cc596c985cd232c9c0db4192722a34be06c347cec52cd8a2a",
+        "preserved": true
+      },
+      "unmerged": {
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "preserved": true
+      },
+      "initial_counts": {
+        "staged": 2,
+        "unstaged": 10,
+        "untracked_entries": 90
+      },
+      "final_counts": {
+        "staged": 2,
+        "unstaged": 10,
+        "untracked_entries": 90
+      },
+      "status_preserved_except_new_audit": true,
+      "head_value": "1c32dd08ac50be96d321c9200bcaf7142d197967",
+      "branch_value": "feat/vad-ingest-adapter"
+    }
+  },
+  "operations": {
+    "inference": false,
+    "benchmark": false,
+    "test_suite": false,
+    "network": false,
+    "install": false,
+    "stage": false,
+    "commit": false,
+    "push": false,
+    "merge": false
+  },
+  "scope_limit": "Hashes cover baseline selected files and all indexed source/doc/test snapshots; not an image of the entire filesystem."
+}

@@ -1,0 +1,535 @@
+{
+  "MIA_INCOMING": [
+    {
+      "commit": "e1b7fb170463a6df8b8a10be6f83b1331dbe5199",
+      "date": "2026-11-03T18:56:29+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "docs(audio): document 3-tier streaming speaker diarization and VAD/ASR integration"
+    },
+    {
+      "commit": "eee75c99eceadc230dd6756320f010fa4ee1bf98",
+      "date": "2026-11-03T18:55:43+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat(audio): add permutation-invariant DER collar evaluation and multi-speaker E2E tests"
+    },
+    {
+      "commit": "9b93a5b4ffc5b7eae8bd2e281e724cb2a31e8540",
+      "date": "2026-11-03T18:53:40+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat(audio): add WordSpeakerAligner and SpeechSegmentAudio diarization bridge"
+    },
+    {
+      "commit": "1d9aadfe3e4caf77be5fed594fd84e6f8ff92767",
+      "date": "2026-11-03T18:50:54+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat(audio): integrate online speaker clustering and turn segmentation into diarizer adapters"
+    },
+    {
+      "commit": "f16b09befd2009b9d39a2b5f642a24d8607ffb65",
+      "date": "2026-11-03T18:49:10+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat(audio): add acoustic spectral and pretrained speaker embedding extractors"
+    },
+    {
+      "commit": "c404ac7a2e420e173d65402e5050bac8a8f7349b",
+      "date": "2026-11-03T18:46:48+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat(audio): add OnlineSpeakerRegistry for incremental cosine clustering"
+    },
+    {
+      "commit": "786ae89922a22bb934e6c01bcb56ee715ba5fdce",
+      "date": "2026-11-03T18:44:59+07:00",
+      "author": "JinnXD",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat(audio): add speaker embedding and speaker turn domain models and ports"
+    },
+    {
+      "commit": "985eef617577fbc6419fe8fdd4e2e9cca6a4faca",
+      "date": "2026-10-31T22:49:05+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): harden FSM cross-segment dedup and multi-speaker DER/WER evaluation"
+    },
+    {
+      "commit": "3ad290433eecca16bba95678e0c2c1b52b1891a7",
+      "date": "2026-10-31T22:49:02+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): harden streaming buffers, handoff bridge, and audio input edge cases"
+    },
+    {
+      "commit": "99e9af538dda9b17fb171f5478515cbaa8ae19b5",
+      "date": "2026-10-31T22:13:54+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add Pareto benchmark evaluator and WER/DER/RTF metrics"
+    },
+    {
+      "commit": "9645b3a5bd0808e2731ab83d5cce2c21fb2e32d6",
+      "date": "2026-10-31T22:12:30+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add ASR and diarization adapters with hardware-decoupled factory"
+    },
+    {
+      "commit": "f3168c174152c9c57cdcec49a14895fa17c0e223",
+      "date": "2026-10-31T22:10:19+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add PcmStreamAudioSource and WavFileAudioSource input adapters"
+    },
+    {
+      "commit": "a467d89d128b0863da5a7b8f1aa79b0645de2d2d",
+      "date": "2026-10-31T22:08:35+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): integrate VAD-to-ASR segment handoff and RingBuffer VAD coordinator"
+    },
+    {
+      "commit": "ef765011a848eb94caa96e95fcb400d11a291d98",
+      "date": "2026-10-30T11:45:38+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): make slice inference atomic, flush on discontinuity, and filter tail pad tokens (F-02, F-03, F-09)"
+    },
+    {
+      "commit": "1421de064dace9609f14f5b503a460e05c34e7a4",
+      "date": "2026-10-30T11:43:47+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): sync slicer timeline on overflow and use real audio duration on tail drain (F-02, F-09)"
+    },
+    {
+      "commit": "04613f6547280bf933ad9d888fb9886aa0b940cc",
+      "date": "2026-10-30T11:42:14+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): enforce chronological token ordering and interval bounds in ReconciliationFSM (F-05)"
+    },
+    {
+      "commit": "9831dcde103bb9397670ddfa649161cd746e1d39",
+      "date": "2026-10-30T11:41:28+07:00",
+      "author": "JinnXD",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): preserve sample order on unaligned full-capacity RingBuffer writes (F-01)"
+    },
+    {
+      "commit": "f7134d1dd03c51368b0aa640ad482eb102ab8ef3",
+      "date": "2026-10-25T16:06:52+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add StreamingPipeline orchestrator and meeting closure flush"
+    },
+    {
+      "commit": "2051ecc2dc8a12c7cafd2485f424c01013a35148",
+      "date": "2026-10-25T15:56:22+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): serialize FSM snapshots to TranscriptSegment v0.1.0"
+    },
+    {
+      "commit": "cc9c6bafdbcd9114603a8b4da16ae8a462284a69",
+      "date": "2026-10-25T15:55:40+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "fix(audio): emit finalized segments on speaker turns"
+    },
+    {
+      "commit": "7539b24c3af617d3fbc08cbff14a3bfe8790864b",
+      "date": "2026-10-22T14:57:44+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): implement anti-flicker reconciliation FSM with jitter suppression"
+    },
+    {
+      "commit": "426abc129aeafe367e6e96df25abbcf85a991c54",
+      "date": "2026-10-22T14:57:17+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): define abstract ports and deterministic test mocks"
+    },
+    {
+      "commit": "100a68effdb3e0e8194a0bc7ed1675d12e60cbf8",
+      "date": "2026-10-16T21:15:07+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): complete Week 1 foundation, ring buffer, and sliding window slicer"
+    },
+    {
+      "commit": "43237a78a30aa614b5a282eb68cef19344ef25f9",
+      "date": "2026-10-16T21:05:42+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add SlidingWindowSlicer for overlapping audio windows - Produces AudioSlice objects from RingBuffer using configurable window/stride - Monotonic cursor tracks read position to prevent duplicate slices - Correct start_ms/end_ms timestamps based on sample rate - 12 tests covering window production, overlap, timestamps, reset"
+    },
+    {
+      "commit": "f71d4098898c2416370996da9aadca0fd38c823d",
+      "date": "2026-10-16T21:03:40+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add non-blocking RingBuffer with backpressure tracking - Circular numpy-backed buffer with fixed capacity - Returns dropped sample count on overflow for backpressure logging - write_position monotonic counter for total samples written - 21 tests covering wrap-around, overflow, read ordering, reset"
+    },
+    {
+      "commit": "5a7fd1afbd68ac2f1e7bec2d496f5683361554ba",
+      "date": "2026-10-16T21:02:00+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "feat(audio): add domain model tests and __init__ exports - Add comprehensive unit tests for all 5 domain models - Create domain __init__.py with proper exports - Add numpy dependency for AudioSlice samples - 50 tests passing"
+    }
+  ],
+  "ENGINE_CURRENT_HISTORY": [
+    {
+      "commit": "1c32dd08ac50be96d321c9200bcaf7142d197967",
+      "date": "2026-10-29T12:14:00+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "Add VAD ingest adapter and integration contract"
+    },
+    {
+      "commit": "b4862d4746bd4169d527d66c2640e7113493bd6c",
+      "date": "2026-10-28T12:34:21+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "upload VAD pipeline : streaming/offline, contract data and benchmark"
+    },
+    {
+      "commit": "9ce2aeaabd7db9e3e8b0076a80410c7f2cbd7e57",
+      "date": "2026-10-22T09:17:25+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "mini check and fix to done STFT phase"
+    },
+    {
+      "commit": "86abaacae39f67f08577566a3ad69abfb0064d2c",
+      "date": "2026-10-22T08:58:28+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "building STFT ( 70% )"
+    },
+    {
+      "commit": "c786d493a6d77f6ca2ca0427c0f5bcb49f5a1efe",
+      "date": "2026-10-21T16:22:50+07:00",
+      "author": "mquan",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "phase 1 : dựng hoàn chỉnh STFT custom"
+    },
+    {
+      "commit": "5d0fd9530f2ffe4f9e700fde438724ec11ab026b",
+      "date": "2026-10-21T13:55:15+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "building STFT ( 70% )"
+    },
+    {
+      "commit": "85517303e2cf5099d877a13f2601a0346c9be7c3",
+      "date": "2026-10-21T00:11:55+07:00",
+      "author": "admin",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "diving into TransducerAED before coding"
+    },
+    {
+      "commit": "b1c173efce024d7eab444193a2a7f21e0e4b4409",
+      "date": "2026-10-20T21:50:36+07:00",
+      "author": "admin",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "pushing directory through git from local"
+    },
+    {
+      "commit": "5078ea43e442f48684c7da1419ce3a6b3461b4dd",
+      "date": "2026-10-20T20:58:00+07:00",
+      "author": "minhquannp2211-design",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "Initial commit"
+    }
+  ],
+  "ENGINE_CACHED_MVP": [
+    {
+      "commit": "c4597c7d34f8e7628ff1493354462b842c3628ae",
+      "date": "2026-11-02T09:53:53+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "fix(ci): declare numpy/scipy dependencies and resolve ruff diagnostics"
+    },
+    {
+      "commit": "bbf4d5f7b8dd25bc14937231d1bedc1b93ebfbe6",
+      "date": "2026-11-02T01:35:38+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "feat(asr): complete vad and three-track asr mvp"
+    },
+    {
+      "commit": "0c063ffd4134f24abba11f1cbb658c4e99729f89",
+      "date": "2026-10-30T14:08:58+07:00",
+      "author": "HyoL-2412",
+      "email": "2512724509@student.hcmus.edu.vn",
+      "subject": "Merge PR #8: local conversation annotation studio and contextual datasets"
+    },
+    {
+      "commit": "0f993c85a4017f042290c82fc260a4256fb5a037",
+      "date": "2026-10-30T14:00:52+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "docs(annotation): describe contextual datasets and studio review workflow"
+    },
+    {
+      "commit": "39b5037c110e739f72aa9bf718d3aabe8c9a96e4",
+      "date": "2026-10-30T14:00:19+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "feat(labeler): add local visual conversation annotation studio"
+    },
+    {
+      "commit": "4165f11831640abed66903602f60232412510292",
+      "date": "2026-10-30T13:59:39+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "data(intelligence): register contextual QMSum and Vietnamese dialogue corpora"
+    },
+    {
+      "commit": "a9e59df522c64061660a9487b2e6a39e31446e21",
+      "date": "2026-10-30T13:58:58+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "feat(annotation): add private-use policy and label provenance guards"
+    },
+    {
+      "commit": "b92a2f2ad92993611519d2f5d2ad67f6d7e73832",
+      "date": "2026-10-29T20:46:11+07:00",
+      "author": "HyoL-2412",
+      "email": "2512724509@student.hcmus.edu.vn",
+      "subject": "Merge PR #6: module 2 Gemini agent, DVC datasets and PyTorch router"
+    },
+    {
+      "commit": "c1a0e0d2da669cd233cd2419df06663ca381f435",
+      "date": "2026-10-29T20:44:54+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "fix(web): restore generated contract checks after frontend migration"
+    },
+    {
+      "commit": "912acebfb36ee9b3f19cbbce522b3d6db4386407",
+      "date": "2026-10-29T20:41:18+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "style(api): consolidate FastAPI imports for foundation checks"
+    },
+    {
+      "commit": "b5ada434ae28775216c01d465a5771ba3d1a8095",
+      "date": "2026-10-29T20:39:32+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "docs(module2): document Gemini, DVC and untrained router workflows"
+    },
+    {
+      "commit": "c638780dfe024a1977093ac0aa3798c74db78845",
+      "date": "2026-10-29T20:39:11+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "feat(ml): add reviewed-data preparation and gated PyTorch router training"
+    },
+    {
+      "commit": "c79845b2f589c3b0d85c7a161aa8911a3d7b6973",
+      "date": "2026-10-29T20:38:40+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "data(intelligence): version Vietnamese corpora with DVC and license guards"
+    },
+    {
+      "commit": "1aa5e1c143634af4b5a6add9bdc519720213d65d",
+      "date": "2026-10-29T20:37:54+07:00",
+      "author": "Vo Minh Tri",
+      "email": "228376354+Vo-Minh-Tri1412@users.noreply.github.com",
+      "subject": "feat(intelligence): add Gemini terminal agent and model profiles"
+    },
+    {
+      "commit": "6b93a1a76a9950777e01f215559cd97620274e00",
+      "date": "2026-10-23T23:27:54+07:00",
+      "author": "Safi Nguyen",
+      "email": "81755980+SafiNguyen@users.noreply.github.com",
+      "subject": "clone repo"
+    },
+    {
+      "commit": "058974c9ed64036509811334ac95020d31706fd9",
+      "date": "2026-10-17T22:44:48+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "update report w2_concept : module 2 (2.8)"
+    },
+    {
+      "commit": "e17e7b30b0352bfacba37f738d1408eeb589170b",
+      "date": "2026-10-17T13:11:37+07:00",
+      "author": "Safi Nguyen",
+      "email": "81755980+SafiNguyen@users.noreply.github.com",
+      "subject": "Fixing remaining key error in the draft"
+    },
+    {
+      "commit": "fa30f67393d079e5c97ef7480f3e037bf0f929e5",
+      "date": "2026-10-17T12:56:22+07:00",
+      "author": "Safi Nguyen",
+      "email": "81755980+SafiNguyen@users.noreply.github.com",
+      "subject": "Update Draft : Fix a misconception in the project draft, add missing detail to the project"
+    },
+    {
+      "commit": "9f9069783705981845782f651f505fc902771c56",
+      "date": "2026-10-17T10:34:42+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "tantainguyen2472007@gmail.com",
+      "subject": "Refine audio streaming architecture concept"
+    },
+    {
+      "commit": "cd5273009bbd2ecb8118c0c37d6d69d25d483c44",
+      "date": "2026-10-16T15:27:57+07:00",
+      "author": "PhucThanh5748",
+      "email": "tophucthanh2007@gmail.com",
+      "subject": "Update Draft : UI and web app concept"
+    }
+  ],
+  "PROTO_HISTORY": [
+    {
+      "commit": "4b331e7a757c8770dffc499958f68dc8497e7753",
+      "date": "2026-11-02T23:47:55+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "feat: implement FastAPI ASR service with Zipformer and live mic streaming"
+    },
+    {
+      "commit": "037653bb04250fbea7018ab430188628a2f6a2b1",
+      "date": "2026-10-10T13:52:09+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat: Add isPrime function"
+    },
+    {
+      "commit": "a4989ff9f6a511496fb4d18391d31ff8e90864e3",
+      "date": "2026-10-10T13:50:32+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "feat: Read list of numbers from input"
+    },
+    {
+      "commit": "7027c097ec2709e5c4177b5c18a9a3d0e01289dc",
+      "date": "2026-10-10T13:50:28+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "adding isPrime to main.py, push into main branch"
+    },
+    {
+      "commit": "3dcb3857b78b5b07ab0343a2a7344aa0c40444c2",
+      "date": "2026-10-10T13:49:16+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "0e68ab8d5fa072a8424abf693891b74fd17d5cd9",
+      "date": "2026-10-10T13:47:33+07:00",
+      "author": "nmquan2533-bit",
+      "email": "nmquan2533@clc.fitus.edu.vn",
+      "subject": "Delete main.py"
+    },
+    {
+      "commit": "2e5adf2496e6a1764be79a2c2bcf162ab1aeab3c",
+      "date": "2026-10-10T13:46:51+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "1158f74c1d959d7f9c0439c3311d3b2c738e19e5",
+      "date": "2026-10-10T13:45:14+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "Merge remote-tracking branch 'origin/main'"
+    },
+    {
+      "commit": "6121695f5d7720903f04cf70e834793bffb7b9a9",
+      "date": "2026-10-10T13:44:48+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "03041fca9f3abd2344fb6ac23e8e8483ab49b585",
+      "date": "2026-10-10T13:43:40+07:00",
+      "author": "nmquan2533-bit",
+      "email": "nmquan2533@clc.fitus.edu.vn",
+      "subject": "Delete main.py"
+    },
+    {
+      "commit": "b6146edbf97f96da8fdd76210cbbbd83888de96b",
+      "date": "2026-10-10T13:42:42+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "986e58bea342c6ffbbf23eb22eade6a23712a7a4",
+      "date": "2026-10-10T13:31:51+07:00",
+      "author": "nmquan2533-bit",
+      "email": "nmquan2533@clc.fitus.edu.vn",
+      "subject": "Delete main.py"
+    },
+    {
+      "commit": "fdc12eda4239a2eca88f24f310749cb5e05a3bc9",
+      "date": "2026-10-10T13:29:49+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "fix: Merge changes and resolve conflict in main.py"
+    },
+    {
+      "commit": "4f484b222fdba7ef0c2c9b30720bcb498ee6ae95",
+      "date": "2026-10-10T13:25:59+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "9b7d9adac89e7df286ff405e96075d9bb100e38e",
+      "date": "2026-10-10T13:24:00+07:00",
+      "author": "Nguyen Tan Tai",
+      "email": "nttai2531@clc.fitus.edu.vn",
+      "subject": "String"
+    },
+    {
+      "commit": "1853a67c0f4270a40fa50d698a78a285d6ed4179",
+      "date": "2026-10-10T13:11:59+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "9ad8807cf8c0c2f1e40cd027494bba85ca60c4c9",
+      "date": "2026-10-10T13:10:35+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "4303e04f35179172a181abe9c7e4b7eb19ef980e",
+      "date": "2026-10-10T13:10:00+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "Merge remote-tracking branch 'origin/main'"
+    },
+    {
+      "commit": "d0d0768fdfdba1338b169c39a4cc053046264da5",
+      "date": "2026-10-10T13:09:14+07:00",
+      "author": "minhquannp2211",
+      "email": "minhquannp2211@gmail.com",
+      "subject": "push main.py into main branch"
+    },
+    {
+      "commit": "9b1e8ade42eb7633525c78ab6f6cb200a173c184",
+      "date": "2026-10-10T13:08:27+07:00",
+      "author": "nmquan2533-bit",
+      "email": "nmquan2533@clc.fitus.edu.vn",
+      "subject": "Delete main.py"
+    }
+  ]
+}

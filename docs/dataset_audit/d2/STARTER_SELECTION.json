@@ -1,0 +1,138 @@
+{
+  "schema_version": "D2.1",
+  "seed": 20261106,
+  "method": "5 per category without replacement; interleaved; seeded fill if short",
+  "composition": {
+    "conflict": 5,
+    "suspicious_audio": 5,
+    "no_speech_annotation": 5,
+    "general_control": 5
+  },
+  "fill": 0,
+  "starter_ids": [
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_010570.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_000493.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_011477.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_001456.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003661.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_008822.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_010753.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_002971.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003591.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_013808.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_008210.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_002409.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_006718.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_008561.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_011841.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_000620.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003579.mp3",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_004583.mp3",
+    "pilot:wav_clean/E01_stat20_16k_clean.wav",
+    "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_013454.mp3"
+  ],
+  "full_count": 160,
+  "starter_items": [
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_010570.mp3",
+      "category": "conflict",
+      "source_audio_sha256": "961a4946d0b9012e1e166fe4239c8a91d19435f7806dc41d604783565982d2d9"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_000493.mp3",
+      "category": "suspicious_audio",
+      "source_audio_sha256": "8ee5222ff465d21507901f29366fbb1c213fb4ef4b53946ead8d8132582d99c7"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_011477.mp3",
+      "category": "no_speech_annotation",
+      "source_audio_sha256": "567c8f7b67c5e8e2f5a421b2488c610b7d89f3595edc8ce3c0a449ffa2bf8940"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_001456.mp3",
+      "category": "general_control",
+      "source_audio_sha256": "5fcaf20e19fdafa9221df8d5530c90fc30f24d18267d664cb1b7373c031add86"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003661.mp3",
+      "category": "conflict",
+      "source_audio_sha256": "34cbe2c196d301f7ad9feb297775ebfc307908efea22b809a1bc28c4d6df4313"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_008822.mp3",
+      "category": "suspicious_audio",
+      "source_audio_sha256": "52b698103cddedcf156d5498a3d949c771b8b757c6127a064da94ebd23c7fe13"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_010753.mp3",
+      "category": "no_speech_annotation",
+      "source_audio_sha256": "0b8ffb905b56ba00aa0932a45d84275e6cff52133e07c6159f23b8e9dbccd073"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_002971.mp3",
+      "category": "general_control",
+      "source_audio_sha256": "229ceffef8efb754a18d4adcefc27a71ad24cad768194c44430f5024cd305463"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003591.mp3",
+      "category": "conflict",
+      "source_audio_sha256": "bb0be90f1dc8a57c7739d6c6653bcbe1760ed952d102a12b0cbd6c8d5df0436c"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_013808.mp3",
+      "category": "suspicious_audio",
+      "source_audio_sha256": "ca4213054b6aefdab5dda9784583f1ee64a57989e7a7630150e4fbfd2f83aa82"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_008210.mp3",
+      "category": "no_speech_annotation",
+      "source_audio_sha256": "bea2236edefc033f74d2821c8c51642d9bd2095cd1556334bc5d131b21b1871a"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_002409.mp3",
+      "category": "general_control",
+      "source_audio_sha256": "8cd23002a093b4324963acb27d651c42b585ac3f7bf08b99034f19d708fff12a"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_006718.mp3",
+      "category": "conflict",
+      "source_audio_sha256": "24717b680ad8644f486c4814361d04d8922e7ba40871def224ecc1b0c16f378b"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_008561.mp3",
+      "category": "suspicious_audio",
+      "source_audio_sha256": "aba2d7209d9066c103db797dea8c040bea9be2d2f43525e07b5aeda91c57d801"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_011841.mp3",
+      "category": "no_speech_annotation",
+      "source_audio_sha256": "6bc0d46813f28ad7647505a343296bb3f4fa0da7c8869e9ad74a9a8233778d45"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_000620.mp3",
+      "category": "general_control",
+      "source_audio_sha256": "41052aa9f39887ca48c8bd735a920d56d13d393e8f15cbed81ba43da0f8e3d5b"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003579.mp3",
+      "category": "conflict",
+      "source_audio_sha256": "c857a0f6bae35cf9403e82dca80cc0400e5ee77af8445c8bf937ceb07b7b0f7b"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_004583.mp3",
+      "category": "suspicious_audio",
+      "source_audio_sha256": "25efc5bbee11c1a309d0b09c8e61b4dae4cd23e08b08e4edbac052b1f46a1eb8"
+    },
+    {
+      "id": "pilot:wav_clean/E01_stat20_16k_clean.wav",
+      "category": "no_speech_annotation",
+      "source_audio_sha256": "564bbe479db96f93c51578cc219b5192f60a262b7c8f90b0da3ab2c7ff36c92a"
+    },
+    {
+      "id": "test_data:mp3/FPTOpenSpeechData_Set001_V0.1_013454.mp3",
+      "category": "general_control",
+      "source_audio_sha256": "8be2b2ca3533284cf676ff025f1dd181e2df51906ccdabd8a73b39fa3cb7c47d"
+    }
+  ],
+  "no_duplicate_starter_audio": true
+}

@@ -249,7 +249,8 @@ function Workspace() {
   const resolveEmailLabel = useCallback((email) => {
     if (!email) return "Unknown user";
     const key = String(email).toLowerCase();
-    const mapped = memberDirectory[key];
+    const entry = memberDirectory[key];
+    const mapped = typeof entry === "string" ? entry : entry?.name || "";
     if (mapped && mapped.toLowerCase() !== key) {
       return `${mapped} (${email})`;
     }

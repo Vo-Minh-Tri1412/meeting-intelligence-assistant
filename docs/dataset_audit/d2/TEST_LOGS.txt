@@ -1,0 +1,86 @@
+D2 TEST LOGS — 2026-11-06
+Working directory: C:\file\meeting-intelligence-assistant
+
+COMMAND
+uv run --locked --no-sync py -m pytest tests/integration/test_d2_dataset_review.py tests/integration/test_d1_dataset_audit.py tests/integration/test_environment.py packages/contracts/tests -q -o addopts='' --junitxml=docs/dataset_audit/d2/TEST_RESULTS.xml
+EXIT 0
+..........................................                               [100%]
+- generated xml file: C:\file\meeting-intelligence-assistant\docs\dataset_audit\d2\TEST_RESULTS.xml -
+42 passed in 6.15s
+
+STDERR
+
+COMMAND
+uv run --locked --no-sync ruff check apps/dataset_review tests/integration/test_d2_dataset_review.py
+EXIT 0
+All checks passed!
+
+STDERR
+
+COMMAND
+node --check apps/dataset_review/static/app.js
+EXIT 0
+
+STDERR
+
+ENVIRONMENT
+{
+  "python": "3.12.15 (main, Oct  9 2026, 15:21:55) [MSC v.1944 64 bit (AMD64)]",
+  "fastapi": "0.129.2",
+  "starlette": "0.52.1",
+  "uvicorn": "0.54.0",
+  "httpx": "0.28.1",
+  "pytest": "8.4.2",
+  "sqlite": "3.53.1",
+  "launch": "uv run --locked --no-sync py -m apps.dataset_review.main",
+  "binding": "127.0.0.1",
+  "new_dependencies": false
+}
+
+BROWSER OBSERVATIONS (recorded CUA actions, not a project browser test-run count)
+{
+  "tool": "CUA in-app browser with existing Playwright facade; no Playwright package installed",
+  "real_data_actions": [
+    "Opened starter 20 and full 160 without saving a verdict",
+    "Played manifest-linked MP3; observed readyState=4, duration=7.464, currentTime=7.088996, paused=false, media error=null",
+    "Changed playback speed to 1.25x"
+  ],
+  "synthetic_fixture_actions": [
+    "OTHER empty input blocked by browser validation",
+    "Entered Vietnamese text, newline, punctuation and trailing spaces",
+    "Switched to MATCH; custom text remained visible with retention notice",
+    "Attempted unsaved navigation; dialog appeared; chose Stay",
+    "Explicitly saved OTHER, MATCH, MISMATCH, UNCERTAIN, OTHER; revision=5, one sample record",
+    "Reloaded and confirmed selected OTHER and exact custom text persisted",
+    "Downloaded JSONL and verified exact custom text and revision in copied fixture artifact",
+    "Literal HTML reference rendered as text; rendered image count=0",
+    "Navigated to missing transcript fixture and observed missing message",
+    "Played invalid media fixture, observed explicit playback error and saved UNCERTAIN with synthetic note"
+  ],
+  "browser_fixture_saved_sample_records": 2,
+  "real_saved_reviews": 0,
+  "human_review_performed": false,
+  "screenshot": "docs/dataset_audit/d2/UI_FIXTURE.png",
+  "limitations": [
+    "Browser fixture full queue has 24 generated items; actual full queue has 160",
+    "One locator wait encountered DOM detachment; recovered by inspecting snapshots before continuing",
+    "Vietnamese custom validation text was polished after browser smoke and passed final JS syntax check",
+    "Native playback tested for one real MP3; no assertion that every file/codec plays"
+  ],
+  "validation_servers_stopped": true
+}
+
+LIVE READONLY SMOKE
+{
+  "real_queue": 160,
+  "reference_read_errors": 0,
+  "changed_d1_reference": 0,
+  "source_hash_mismatches": 0,
+  "saved_real_reviews": 0
+}
+
+Execution notes:
+Initial D2-only run: 14 passed in 17.12s; expanded final run includes 17 D2 cases. Development lint reported an unused Path import and then import ordering after new tests; both corrected, final Ruff output above.
+Browser JSONL download used only synthetic data and was copied to artifacts/dataset_audit/d2/browser_fixture_export.jsonl. No POST review to the real queue.
+Validation server launch: uv run --locked --no-sync py -m apps.dataset_review.main --no-browser. Repeated final CLI startup succeeded. Servers 8765/8766 then stopped by verified owned process IDs; socket checks found both closed, real SQLite review count=0. One PowerShell Get-NetTCPConnection no-match returned exit 1 during cleanup; subsequent explicit socket assertions returned exit 0.
+No inference, ASR benchmark, human listening certification, install, source rewrite or Git mutation. This is a focused evidence log, not an exhaustive trace of every discovery/read command.

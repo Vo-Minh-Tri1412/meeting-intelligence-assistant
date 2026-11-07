@@ -480,6 +480,37 @@
   cursor: pointer;
 }
 
+.meeting-transcript {
+  flex-shrink: 0;
+  margin: 0 20px 8px;
+  padding: 10px 14px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  background: #111827;
+  color: #f8fafc;
+}
+
+.meeting-transcript button {
+  margin: 8px 8px 8px 0;
+  padding: 6px 12px;
+}
+
+.meeting-transcript button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.meeting-transcript-rows {
+  max-height: 22vh;
+  overflow-y: auto;
+}
+
+.meeting-transcript-rows time {
+  display: block;
+  color: #cbd5e1;
+  font-size: 0.8rem;
+}
+
 @media (max-width: 900px) {
   .video-grid.tiles-5,
   .video-grid.tiles-6 {

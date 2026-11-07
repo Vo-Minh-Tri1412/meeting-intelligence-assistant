@@ -1,0 +1,47 @@
+# Kiểm tra riêng SP1–SP5
+
+## Phạm vi đường chạy
+
+Có hai đường không được trộn: **legacy SP1/ring→SP2/window→StreamingPipeline(word results, dominant speaker)→FSM→serializer** và **continuous native VAD/S01/S02 producer→completed-result binding→reliable FSM→serializer/app**. E2–E5 chứng minh đường thứ hai trên audio thật; không chứng minh đường thứ nhất đã chạy với S01/S02 và diarization meeting thật. Prototype HTTP/WebSocket ở repo khác là đường thứ ba, chưa được chứng minh nối vào MIA. [E07](EVIDENCE_INDEX.md#e07) [E12](EVIDENCE_INDEX.md#e12) [E14](EVIDENCE_INDEX.md#e14) [E19](EVIDENCE_INDEX.md#e19) [E20](EVIDENCE_INDEX.md#e20) [E29](EVIDENCE_INDEX.md#e29) [E39](EVIDENCE_INDEX.md#e39)
+
+| SP | Implementation và contract thực tế | Test/real evidence | Maturity và gap |
+|---|---|---|---|
+| SP1 | RingBuffer write/read monotonic; default capacity 16.000×30=480.000; PCM/WAV source | Có meaningful unit tests; suite95 có ring/boundary cases. E4 native dùng numpy/binding, không phải SP1 live capture | COMPONENT TESTED; chưa chứng minh genuine continuous/live source nối full chain |
+| SP2 | Window2s, stride1.5s, overlap.5s, peek/commit, discontinuity và drain tail đúng real duration | Unit tests kiểm overlap/EOF/cursor; source đã có sửa overflow và transaction preview | COMPONENT TESTED; overlap-window/native-producer mapping chưa nghiệm thu |
+| SP3 | Legacy gather trên SpeechRecognizerPort→list[WordResult]; native dual-track tách S01 preview/S02 authoritative | Native ASR records E1, completed path E2/E4; gather với genuine ASR+diarizer/full windows chưa demonstrated | PARTIALLY INTEGRATED, thiếu full-text/optional-timing + identity adapter/agreement |
+| SP4 | Word-based FSM N=3, dedup, ID/sequence/revision; reliable route và independent support policy bổ sung | Unit/fixture state-machine tests và raw-route execution có thật; public17/17 unknown | INTEGRATED — LIMITED VALIDATION; chưa có speaker-quality reference; DTW chưa implemented |
+| SP5 | TranscriptSegment serializer, close_meeting tail, reliable binding preflush/delivery; conditional ownership retention | Schema/EOF tests và genuine in-process emission; network audio/browser/remote ACK chưa đủ | INTEGRATED — LIMITED VALIDATION ở completed route; full 5SP/lifecycle acceptance chưa đạt |
+
+Nguồn cho từng dòng lần lượt: SP1 [E08](EVIDENCE_INDEX.md#e08) [E09](EVIDENCE_INDEX.md#e09) [E10](EVIDENCE_INDEX.md#e10) [E40](EVIDENCE_INDEX.md#e40); SP2 [E10](EVIDENCE_INDEX.md#e10) [E11](EVIDENCE_INDEX.md#e11) [E40](EVIDENCE_INDEX.md#e40); SP3 [E12](EVIDENCE_INDEX.md#e12) [E13](EVIDENCE_INDEX.md#e13) [E14](EVIDENCE_INDEX.md#e14) [E16](EVIDENCE_INDEX.md#e16) [E17](EVIDENCE_INDEX.md#e17) [E20](EVIDENCE_INDEX.md#e20) [E37](EVIDENCE_INDEX.md#e37) [E38](EVIDENCE_INDEX.md#e38) [E39](EVIDENCE_INDEX.md#e39); SP4 [E19](EVIDENCE_INDEX.md#e19) [E22](EVIDENCE_INDEX.md#e22) [E26](EVIDENCE_INDEX.md#e26) [E33](EVIDENCE_INDEX.md#e33) [E38](EVIDENCE_INDEX.md#e38) [E44](EVIDENCE_INDEX.md#e44) [E49](EVIDENCE_INDEX.md#e49); SP5 [E12](EVIDENCE_INDEX.md#e12) [E20](EVIDENCE_INDEX.md#e20) [E21](EVIDENCE_INDEX.md#e21) [E27](EVIDENCE_INDEX.md#e27) [E28](EVIDENCE_INDEX.md#e28) [E29](EVIDENCE_INDEX.md#e29) [E38](EVIDENCE_INDEX.md#e38) [E40](EVIDENCE_INDEX.md#e40).
+
+## SP1: ordering, overflow và ý nghĩa backpressure
+
+`write` báo số sample bị ghi đè và dịch read pointer; callback giúp phát hiện mất audio. Đó không phải blocking flow control bảo đảm lossless under saturation. Các test preserve chronological order, wrap và dropped-count có giá trị thực về buffer. Chưa có bằng chứng whole genuine pipeline luôn không mất audio khi consumer chậm; E2 không đi qua ring/slicer này. [E08](EVIDENCE_INDEX.md#e08) [E39](EVIDENCE_INDEX.md#e39) [E40](EVIDENCE_INDEX.md#e40)
+
+`WavFileAudioSource` đọc toàn bộ file thành buffer trước khi yield chunks; ring30s chỉ chặn dung lượng của ring. Không được suy ra toàn process bounded 30s hoặc microphone/browser đã được tích hợp. Source adapters có implementation, không chỉ port abstract. [E09](EVIDENCE_INDEX.md#e09) [E10](EVIDENCE_INDEX.md#e10) [E21](EVIDENCE_INDEX.md#e21)
+
+## SP2: algorithm hợp lệ, interface chưa thống nhất
+
+Với cấu hình thực, hai cửa sổ đầu có timeline [0,2) và [1.5,3.5). Nếu gửi nguyên chúng như successive continuous chunks cho native producer, cursor sau cửa sổ đầu đợi 2s, nhưng cửa sổ sau bắt đầu 1.5s. `feed_audio` từ chối discontinuity; đó là mâu thuẫn hai contract, không phải bằng chứng slicer tạo sai overlap. Muốn nối cần quyết định nguồn exactly-once, window/context ownership và identity; audit không tự chọn chiến lược ASR khác hoặc tạo deduplicator mới. [E10](EVIDENCE_INDEX.md#e10) [E11](EVIDENCE_INDEX.md#e11) [E14](EVIDENCE_INDEX.md#e14)
+
+EOF/tail đã được xử lý ở component: insufficient final window vẫn giữ actual duration, padding không được quảng bá là audio thật. Private preview/commit ở current worktree cho phép thử inference/serialization trước khi tiêu thụ tail; phần sửa này không được gán toàn bộ cho tác giả incoming file. [E05](EVIDENCE_INDEX.md#e05) [E11](EVIDENCE_INDEX.md#e11) [E12](EVIDENCE_INDEX.md#e12)
+
+## SP3: contract, concurrency và lỗi
+
+`list[WordResult]` không có chỗ chứa original full text khi S02 trả `words=None` (17/17 native S02 calls trong trace có trường này). Reliable route giữ full text và unknown alignment, nhưng chưa có adapter/identity contract nối legacy overlapping dispatch. Không được “sửa” bằng cách tự tạo word timing 120ms hoặc giả model alignment. Port/ASR-result mismatch thuộc ranh giới engine–orchestration; thiếu bằng chứng về một thỏa thuận optional timing được hai bên chấp thuận từ đầu để quy riêng một người. [E13](EVIDENCE_INDEX.md#e13) [E16](EVIDENCE_INDEX.md#e16) [E17](EVIDENCE_INDEX.md#e17) [E18](EVIDENCE_INDEX.md#e18) [E19](EVIDENCE_INDEX.md#e19) [E38](EVIDENCE_INDEX.md#e38)
+
+Source có `asyncio.gather`; điều đó chỉ chứng minh code dispatch async tồn tại. E2/E4 dùng native default synchronous offline dispatch. Có test nguồn/JSON native ASR concurrency khác phạm vi; không được nói “chưa hề có concurrency work”, nhưng cũng không lấy nó chứng nhận concurrent ASR+diarization qua full 5SP. [E12](EVIDENCE_INDEX.md#e12) [E14](EVIDENCE_INDEX.md#e14) [E39](EVIDENCE_INDEX.md#e39) [E48](EVIDENCE_INDEX.md#e48)
+
+Ở legacy Whisper adapters, model-load exception thành None rồi [], và phần segment text thiếu words có thể không xuất hiện trong output port. `WhisperCppRecognizer` chia đều word times và gán confidence .85; parser FasterWhisper giả định missing numeric fields. Đây là hành vi source xác định, chưa là lỗi đã được tái hiện trong native E2. Các debt này cần error/alignment contract rõ; không được mô tả output rỗng là chắc chắn silence. [E30](EVIDENCE_INDEX.md#e30) [E31](EVIDENCE_INDEX.md#e31)
+
+## SP4: ID stability khác correct speaker
+
+Registry làm cosine matching/EMA và giữ session ID, word aligner có temporal attribution. Đây là contributions có thực. Nhưng “speaker-01 không đổi” chưa chứng minh cùng người thật, và unknown đúng kiểu dữ liệu chưa chứng minh diarization hữu ích. Reliable route yêu cầu coverage/homogeneity và đủ non-overlapping acoustic support; mặc định N=3 có thể không bao giờ confirm ở những observations đã ghi. [E19](EVIDENCE_INDEX.md#e19) [E22](EVIDENCE_INDEX.md#e22) [E23](EVIDENCE_INDEX.md#e23) [E24](EVIDENCE_INDEX.md#e24) [E25](EVIDENCE_INDEX.md#e25) [E26](EVIDENCE_INDEX.md#e26) [E28](EVIDENCE_INDEX.md#e28) [E38](EVIDENCE_INDEX.md#e38)
+
+All17 public final units unknown, trong khi raw turns có cluster names. Chỉ có thể kết luận giảm named-label coverage trong route này; không thể kết luận cải thiện hoặc làm hỏng speaker accuracy khi không có GT. Experimental cross-content flag vẫn false; nguy cơ adverse labels ở Phase4 được ghi dưới phạm vi synthetic, không bật để tăng coverage. DTW trong thiết kế vẫn proposed; source placeholder trống. [E19](EVIDENCE_INDEX.md#e19) [E33](EVIDENCE_INDEX.md#e33) [E38](EVIDENCE_INDEX.md#e38) [E44](EVIDENCE_INDEX.md#e44) [E49](EVIDENCE_INDEX.md#e49)
+
+## SP5: serialization, EOF và ownership
+
+Serializer của Tài chuyển snapshot sang schema công khai đã có sẵn. Current reliable path dùng original text, stable ID/revision, explicit preflush trước native close và delivery outbox; provenance của những bổ sung local khác provenance serializer incoming. Genuine test recipient là in-process recorder qua app room dispatch; Phase3 JUnit có TestClient transport với fake acoustic models. Không được gộp hai điều này thành genuine browser/audio-network E2E. [E05](EVIDENCE_INDEX.md#e05) [E20](EVIDENCE_INDEX.md#e20) [E27](EVIDENCE_INDEX.md#e27) [E28](EVIDENCE_INDEX.md#e28) [E29](EVIDENCE_INDEX.md#e29) [E38](EVIDENCE_INDEX.md#e38) [E39](EVIDENCE_INDEX.md#e39) [E40](EVIDENCE_INDEX.md#e40) [E43](EVIDENCE_INDEX.md#e43) [E50](EVIDENCE_INDEX.md#e50)
+
+Producer ownership/ACK pruning chỉ dùng được khi đáp ứng no-refinement/revision closure, không phải remote client ACK. v0.1 định nghĩa stream duplicates/revisions nhưng không có giao thức durable delivery hay proof người nhận đã xử lý. Chưa có bằng chứng thỏa thuận giao riêng trách nhiệm ACK mạng cho Tài; cần engine, orchestration và API/client owner cùng chốt. Native close-before-flush là vấn đề phía producer; current binding preflush bảo vệ đường quan sát, không phải lỗi serializer. [E01](EVIDENCE_INDEX.md#e01) [E20](EVIDENCE_INDEX.md#e20) [E21](EVIDENCE_INDEX.md#e21) [E28](EVIDENCE_INDEX.md#e28) [E29](EVIDENCE_INDEX.md#e29) [E36](EVIDENCE_INDEX.md#e36) [E44](EVIDENCE_INDEX.md#e44)

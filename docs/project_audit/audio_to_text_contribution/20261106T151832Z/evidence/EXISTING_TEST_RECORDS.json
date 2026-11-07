@@ -1,0 +1,228 @@
+[
+  {
+    "path": "artifacts/audio_mvp_validation/e2_e5/20261106T122751Z/connected_regressions.xml",
+    "sha256": "5c42adcb8fb5d69d3c53507cb3bb79e32a3bd39835852fdf0362aad0d38bcef2",
+    "cases": 63,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_phase3_application_audio": 41,
+      "tests.integration.test_phase4_reliability": 15,
+      "tests.integration.test_phase4_evaluation": 7
+    }
+  },
+  {
+    "path": "artifacts/audio_mvp_validation/e2_e5/20261106T122751Z/e5_components.xml",
+    "sha256": "ccb848310c45e169e0c8802b5ae66d45c3aca524c796f93ec57a2116d0427fd7",
+    "cases": 95,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferCreation": 4,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferLinearWriteRead": 3,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferUnderrun": 4,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferWraparoundAndOverrun": 10,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferZeroPaddedDrain": 4,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferReset": 1,
+      "packages.audio.tests.unit.test_sliding_window.TestSlidingWindowSlicer": 3,
+      "packages.audio.tests.unit.test_sliding_window.TestSlidingWindowDrainTail": 5,
+      "packages.audio.tests.unit.test_sliding_window.TestSlidingWindowOverflowTimeline": 4,
+      "packages.audio.tests.unit.test_transcript_serializer.TestFieldMapping": 6,
+      "packages.audio.tests.unit.test_transcript_serializer.TestContractShape": 3,
+      "packages.audio.tests.unit.test_vad_handoff_bridge": 4,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestTentativeEmission": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestRevisionIncrements": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestSpeakerJitterSuppression": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestFinalizationOnSilence": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestFlushOnMeetingClosure": 4,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestMergeTokens": 9,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestSequenceMonotonicity": 2,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestProcessAllEmission": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestFinalizationRevision": 2,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestCommittedWordsNotDuplicated": 2,
+      "packages.contracts.tests.test_transcript": 10
+    }
+  },
+  {
+    "path": "docs/asr_benchmark/e1/TEST_RESULTS.xml",
+    "sha256": "a4e55bfdf9f3d8c29d71c95100ce2711f91db73cce07544154e0179c8bb8cabc",
+    "cases": 134,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_e1_benchmark": 19,
+      "tests.integration.test_e1_real_preparation": 3,
+      "tests.integration.test_d2_playback_bugfix": 7,
+      "tests.integration.test_d2_dataset_review": 17,
+      "tests.integration.test_d1_dataset_audit": 12,
+      "tests.integration.test_environment": 3,
+      "tests.integration.test_phase3_application_audio": 41,
+      "tests.integration.test_phase4_reliability": 15,
+      "tests.integration.test_phase4_evaluation": 7,
+      "packages.contracts.tests.test_transcript": 10
+    }
+  },
+  {
+    "path": "docs/asr_benchmark/e1/TEST_RESULTS_SUMMARY_FOLLOWUP.xml",
+    "sha256": "49d995ade162c62d6e6c7d83e9e98927bbe5a073257b5ee2b662fc4913a09ff6",
+    "cases": 19,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_e1_benchmark": 19
+    }
+  },
+  {
+    "path": "docs/dataset_audit/d1/TEST_RESULTS.xml",
+    "sha256": "e9525e76fe13d64c3605d88c4ea3355a00a953d336a45ffafe13a18a3cc5c7d2",
+    "cases": 12,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_d1_dataset_audit": 12
+    }
+  },
+  {
+    "path": "docs/dataset_audit/d2/TEST_RESULTS.xml",
+    "sha256": "909f803d31aafc598aada551af706d7a637ea4e4bbade4380a2abe2ee0ad12ca",
+    "cases": 42,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_d2_dataset_review": 17,
+      "tests.integration.test_d1_dataset_audit": 12,
+      "tests.integration.test_environment": 3,
+      "packages.contracts.tests.test_transcript": 10
+    }
+  },
+  {
+    "path": "docs/dataset_audit/d2_bugfix/TEST_RESULTS.xml",
+    "sha256": "ae71f4e770d2261d348d31fe35de43f3b4396c33fd216728eddc39c4ab25537c",
+    "cases": 49,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_d2_playback_bugfix": 7,
+      "tests.integration.test_d2_dataset_review": 17,
+      "tests.integration.test_d1_dataset_audit": 12,
+      "tests.integration.test_environment": 3,
+      "packages.contracts.tests.test_transcript": 10
+    }
+  },
+  {
+    "path": "packages/audio/docs/INTEGRATION_PHASE2_RESULTS.xml",
+    "sha256": "0f2c4a2ec6df2e4643c7c12d04bf0f61b06163a6b5ad937cf917b8765aa2100a",
+    "cases": 59,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "packages.audio.tests.unit.test_observation_reliability": 39,
+      "packages.audio.tests.unit.test_phase2_pipeline_transaction": 5,
+      "packages.audio.tests.integration.test_phase2_transcript_path": 15
+    }
+  },
+  {
+    "path": "packages/audio/docs/INTEGRATION_PHASE3_RESULTS.xml",
+    "sha256": "81b44c1ab377df0d038c35e879dbd78647fdf9047201a7b3ab3cb619d0f108c2",
+    "cases": 41,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_phase3_application_audio": 41
+    }
+  },
+  {
+    "path": "packages/audio/docs/INTEGRATION_PHASE4_FULL_RESULTS.xml",
+    "sha256": "54340184c264f67048e438d6276c75270f6eec8dc8652916d5d9f9953702ca11",
+    "cases": 509,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.contracts.test_schema_sync": 1,
+      "tests.integration.test_environment": 3,
+      "tests.integration.test_phase3_application_audio": 41,
+      "tests.integration.test_phase4_evaluation": 7,
+      "tests.integration.test_phase4_reliability": 15,
+      "packages.contracts.tests.test_transcript": 10,
+      "packages.audio.tests.adapters.test_asr_diarization_adapters": 5,
+      "packages.audio.tests.adapters.test_audio_input_adapters": 3,
+      "packages.audio.tests.integration.test_existing_vad_asr_bridge": 8,
+      "packages.audio.tests.integration.test_phase2_transcript_path": 15,
+      "packages.audio.tests.unit.test_asr_normalization": 56,
+      "packages.audio.tests.unit.test_audio_slice.TestAudioSliceCreation": 6,
+      "packages.audio.tests.unit.test_audio_slice.TestAudioSliceProperties": 3,
+      "packages.audio.tests.unit.test_benchmark": 4,
+      "packages.audio.tests.unit.test_canonical_fsm_benchmark.TestCanonicalJiwerScliteWER": 10,
+      "packages.audio.tests.unit.test_canonical_fsm_benchmark.TestCanonicalPyannoteDER": 9,
+      "packages.audio.tests.unit.test_canonical_fsm_benchmark.TestParetoOptimizationBoundaries": 5,
+      "packages.audio.tests.unit.test_canonical_fsm_benchmark.TestUFALWhisperStreamingFSMAndPipelineStress": 4,
+      "packages.audio.tests.unit.test_canonical_fsm_benchmark.TestAdaptersAndHardwareFactoryMatrix": 7,
+      "packages.audio.tests.unit.test_canonical_fsm_benchmark.TestRedTeamCrossAuditRegressions": 4,
+      "packages.audio.tests.unit.test_canonical_streaming_torture.TestPortAudioPrimeChunkWraparoundTorture": 2,
+      "packages.audio.tests.unit.test_canonical_streaming_torture.TestMultiThreadedProducerConsumerStress": 2,
+      "packages.audio.tests.unit.test_canonical_streaming_torture.TestBurstOverrunSlicerAndVADCoordinatorResync": 2,
+      "packages.audio.tests.unit.test_canonical_streaming_torture.TestEndToEndWaveformHandoffPipeline": 2,
+      "packages.audio.tests.unit.test_canonical_streaming_torture.TestAudioInputAdaptersTorture": 22,
+      "packages.audio.tests.unit.test_diarization_benchmark_e2e": 3,
+      "packages.audio.tests.unit.test_domain_models.TestDomainModelsIntegration": 4,
+      "packages.audio.tests.unit.test_embedding_extractors": 4,
+      "packages.audio.tests.unit.test_observation_reliability": 39,
+      "packages.audio.tests.unit.test_phase2_pipeline_transaction": 5,
+      "packages.audio.tests.unit.test_phase4_speaker_policy": 10,
+      "packages.audio.tests.unit.test_pipeline_config.TestPipelineConfigDefaults": 2,
+      "packages.audio.tests.unit.test_pipeline_config.TestPipelineConfigValidation": 8,
+      "packages.audio.tests.unit.test_pipeline_config.TestPipelineConfigProperties": 6,
+      "packages.audio.tests.unit.test_ports_mock.TestSpeechRecognizerPort": 5,
+      "packages.audio.tests.unit.test_ports_mock.TestSpeakerDiarizerPort": 5,
+      "packages.audio.tests.unit.test_ports_mock.TestAudioSourcePort": 4,
+      "packages.audio.tests.unit.test_ports_mock.TestPortCannotBeInstantiated": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestTentativeEmission": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestRevisionIncrements": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestSpeakerJitterSuppression": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestFinalizationOnSilence": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestFlushOnMeetingClosure": 4,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestMergeTokens": 9,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestSequenceMonotonicity": 2,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestProcessAllEmission": 3,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestFinalizationRevision": 2,
+      "packages.audio.tests.unit.test_reconciliation_fsm.TestCommittedWordsNotDuplicated": 2,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferCreation": 4,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferLinearWriteRead": 3,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferUnderrun": 4,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferWraparoundAndOverrun": 10,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferZeroPaddedDrain": 4,
+      "packages.audio.tests.unit.test_ring_buffer.TestRingBufferReset": 1,
+      "packages.audio.tests.unit.test_segment_state.TestSegmentState": 6,
+      "packages.audio.tests.unit.test_sliding_window.TestSlidingWindowSlicer": 3,
+      "packages.audio.tests.unit.test_sliding_window.TestSlidingWindowDrainTail": 5,
+      "packages.audio.tests.unit.test_sliding_window.TestSlidingWindowOverflowTimeline": 4,
+      "packages.audio.tests.unit.test_speaker_domain_ports": 12,
+      "packages.audio.tests.unit.test_speaker_registry": 5,
+      "packages.audio.tests.unit.test_speaker_result.TestSpeakerResultCreation": 10,
+      "packages.audio.tests.unit.test_speech_segment": 12,
+      "packages.audio.tests.unit.test_streaming_pipeline.TestProcessSamplesAndProjection": 3,
+      "packages.audio.tests.unit.test_streaming_pipeline.TestSpeakerTurnAndByteIngestion": 2,
+      "packages.audio.tests.unit.test_streaming_pipeline.TestMeetingClosureAndStream": 2,
+      "packages.audio.tests.unit.test_streaming_pipeline.TestEdgeCasesAndValidation": 5,
+      "packages.audio.tests.unit.test_streaming_pipeline.TestAuditFixesF02F03F09": 3,
+      "packages.audio.tests.unit.test_transcript_serializer.TestFieldMapping": 6,
+      "packages.audio.tests.unit.test_transcript_serializer.TestContractShape": 3,
+      "packages.audio.tests.unit.test_vad_handoff_bridge": 4,
+      "packages.audio.tests.unit.test_waveform_buffer": 8,
+      "packages.audio.tests.unit.test_word_result.TestWordResultCreation": 9,
+      "packages.audio.tests.unit.test_word_speaker_aligner": 3
+    }
+  },
+  {
+    "path": "packages/audio/docs/INTEGRATION_PHASE4_RESULTS.xml",
+    "sha256": "7d128b3507e39937d3936c794d3b90ff8155fcc36a43229ea7a18801b9747389",
+    "cases": 32,
+    "failed_or_error": 0,
+    "skipped": 0,
+    "classes": {
+      "tests.integration.test_phase4_evaluation": 7,
+      "tests.integration.test_phase4_reliability": 15,
+      "packages.audio.tests.unit.test_phase4_speaker_policy": 10
+    }
+  }
+]

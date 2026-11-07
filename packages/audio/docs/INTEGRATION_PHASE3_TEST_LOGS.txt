@@ -1,0 +1,653 @@
+PHASE 3 ACTUAL TEST / WORKLOAD LOGS — 2026-11-05
+
+Baseline Phase 2 result freshly revalidated before edits: 436 passed (launch and completion output recorded separately).
+Session-based calls are followed by completion polls with the final exit code.
+Initial exploratory workload session 99214 finished with exit 0 (tool result 84b777); its full completion output was not appended to this log and is NOT the final measurement evidence. The complete second workload output, including instrumented/ uninstrumented distinction, is retained below for session 39424 and copied into PERFORMANCE.json.
+Initial failures are preserved: epoch predecessor bug in 8/16 kHz; test fixture using _backend instead of backend; sync producer error absent from its listener/log; Ruff import formatting. These are distinguished in the implementation report.
+
+=== Command 1 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest -o addopts= -q
+Exit code: running; see completion poll for session 20684
+Wall seconds (tool): 10.0109795
+Output:
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+........................................
+
+=== Command 2 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: baseline completion poll
+Exit code: 0
+Wall seconds (tool): 0.0000147
+Output:
+................................ [ 49%]
+........................................................................ [ 66%]
+........................................................................ [ 82%]
+........................................................................ [ 99%]
+....                                                                     [100%]
+436 passed in 9.72s
+
+
+=== Command 3 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 1
+Wall seconds (tool): 3.8992337
+Output:
+..............FF....                                                     [100%]
+================================== FAILURES ===================================
+_______ test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[8000] _______
+
+external = <module 'phase3_external_fakes' from 'C:\\file\\VAD_ASR_Diarization\\tests\\test_dual_track_vad_asr_integration.py'>
+sr = 8000
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sr", [8000, 16000])
+    async def test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset(external, sr):
+        _, producer, binding, client, _ = attach(external, sr)
+        await binding.feed(waveform(sr)[:int(sr*1.5)])
+        assert not client.messages
+        await binding.resync(3*sr)
+        assert client.messages[-1]["segment"]["is_final"] and binding.epoch == 1
+        first = client.messages[-1]["segment"]
+>       await binding.feed(waveform(sr), first_sample_index=3*sr)
+
+tests\integration\test_phase3_application_audio.py:221: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\_coordinator_binding.py:194: in feed
+    await self._drain()
+packages\audio\src\meeting_audio\application\_coordinator_binding.py:144: in _drain
+    if self._predecessor_pending(pending.event.utterance_id):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <meeting_audio.application._coordinator_binding.CoordinatorBinding object at 0x000001B137A28560>
+utterance_id = 2
+
+    def _predecessor_pending(self, utterance_id):
+        for record in self.coordinator.get_all_utterances():
+            if record.utterance_id >= utterance_id:
+                continue
+            state = _value(record.offline_state)
+            if record.segment_audio is None:
+                continue
+            if state not in ("completed", "failed", "skipped_invalid_audio",
+                             "dropped_queue_full", "cancelled"):
+                return True
+            ledger = getattr(self.bridge.router.fsm, "_reliable_state", None)
+            last = -1 if ledger is None or ledger.last_order[0] != self.epoch else ledger.last_order[1]
+            if (state == "completed" and record.offline_projected_result is not None
+                    and record.offline_projected_result.text and record.utterance_id > last):
+>               raise RuntimeGateError("earlier completed event not processed; retain queue and inspect ordering")
+E               meeting_audio.application._coordinator_binding.RuntimeGateError: earlier completed event not processed; retain queue and inspect ordering
+
+packages\audio\src\meeting_audio\application\_coordinator_binding.py:125: RuntimeGateError
+______ test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[16000] _______
+
+external = <module 'phase3_external_fakes' from 'C:\\file\\VAD_ASR_Diarization\\tests\\test_dual_track_vad_asr_integration.py'>
+sr = 16000
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("sr", [8000, 16000])
+    async def test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset(external, sr):
+        _, producer, binding, client, _ = attach(external, sr)
+        await binding.feed(waveform(sr)[:int(sr*1.5)])
+        assert not client.messages
+        await binding.resync(3*sr)
+        assert client.messages[-1]["segment"]["is_final"] and binding.epoch == 1
+        first = client.messages[-1]["segment"]
+>       await binding.feed(waveform(sr), first_sample_index=3*sr)
+
+tests\integration\test_phase3_application_audio.py:221: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+packages\audio\src\meeting_audio\application\_coordinator_binding.py:194: in feed
+    await self._drain()
+packages\audio\src\meeting_audio\application\_coordinator_binding.py:144: in _drain
+    if self._predecessor_pending(pending.event.utterance_id):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <meeting_audio.application._coordinator_binding.CoordinatorBinding object at 0x000001B137A2B9E0>
+utterance_id = 2
+
+    def _predecessor_pending(self, utterance_id):
+        for record in self.coordinator.get_all_utterances():
+            if record.utterance_id >= utterance_id:
+                continue
+            state = _value(record.offline_state)
+            if record.segment_audio is None:
+                continue
+            if state not in ("completed", "failed", "skipped_invalid_audio",
+                             "dropped_queue_full", "cancelled"):
+                return True
+            ledger = getattr(self.bridge.router.fsm, "_reliable_state", None)
+            last = -1 if ledger is None or ledger.last_order[0] != self.epoch else ledger.last_order[1]
+            if (state == "completed" and record.offline_projected_result is not None
+                    and record.offline_projected_result.text and record.utterance_id > last):
+>               raise RuntimeGateError("earlier completed event not processed; retain queue and inspect ordering")
+E               meeting_audio.application._coordinator_binding.RuntimeGateError: earlier completed event not processed; retain queue and inspect ordering
+
+packages\audio\src\meeting_audio\application\_coordinator_binding.py:125: RuntimeGateError
+=========================== short test summary info ===========================
+FAILED tests/integration/test_phase3_application_audio.py::test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[8000]
+FAILED tests/integration/test_phase3_application_audio.py::test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[16000]
+2 failed, 18 passed in 2.74s
+
+
+=== Command 4 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 0
+Wall seconds (tool): 3.5513792
+Output:
+....................                                                     [100%]
+20 passed in 2.35s
+
+
+=== Command 5 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 1
+Wall seconds (tool): 4.0395362
+Output:
+........................FF                                               [100%]
+================================== FAILURES ===================================
+_________ test_m3_empty_completed_is_not_an_error_or_fake_transcript __________
+
+external = <module 'phase3_external_fakes' from 'C:\\file\\VAD_ASR_Diarization\\tests\\test_dual_track_vad_asr_integration.py'>
+
+    @pytest.mark.asyncio
+    async def test_m3_empty_completed_is_not_an_error_or_fake_transcript(external):
+        _, producer, binding, client, diarizer = attach(external)
+>       producer._offline_service._backend._default_text = ""
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'ASRTranscriptionService' object has no attribute '_backend'. Did you mean: 'backend'?
+
+tests\integration\test_phase3_application_audio.py:367: AttributeError
+_________ test_m3_inference_error_is_visible_and_source_crop_retained _________
+
+external = <module 'phase3_external_fakes' from 'C:\\file\\VAD_ASR_Diarization\\tests\\test_dual_track_vad_asr_integration.py'>
+
+    @pytest.mark.asyncio
+    async def test_m3_inference_error_is_visible_and_source_crop_retained(external):
+        _, producer, binding, client, _ = attach(external)
+        def fail(request):
+            raise RuntimeError("offline inference injected")
+>       producer._offline_service._backend.transcribe = fail
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'ASRTranscriptionService' object has no attribute '_backend'. Did you mean: 'backend'?
+
+tests\integration\test_phase3_application_audio.py:379: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/integration/test_phase3_application_audio.py::test_m3_empty_completed_is_not_an_error_or_fake_transcript
+FAILED tests/integration/test_phase3_application_audio.py::test_m3_inference_error_is_visible_and_source_crop_retained
+2 failed, 24 passed in 2.86s
+
+
+=== Command 6 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 1
+Wall seconds (tool): 4.3193583
+Output:
+.........................F.....                                          [100%]
+================================== FAILURES ===================================
+_________ test_m3_inference_error_is_visible_and_source_crop_retained _________
+
+external = <module 'phase3_external_fakes' from 'C:\\file\\VAD_ASR_Diarization\\tests\\test_dual_track_vad_asr_integration.py'>
+
+    @pytest.mark.asyncio
+    async def test_m3_inference_error_is_visible_and_source_crop_retained(external):
+        _, producer, binding, client, _ = attach(external)
+        def fail(request):
+            raise RuntimeError("offline inference injected")
+        producer._offline_service.backend.transcribe = fail
+        await binding.feed(waveform(16000))
+>       assert binding.last_producer_error is not None and not client.messages
+E       assert (None is not None)
+E        +  where None = <meeting_audio.application._coordinator_binding.CoordinatorBinding object at 0x000001468B2FD610>.last_producer_error
+
+tests\integration\test_phase3_application_audio.py:382: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/integration/test_phase3_application_audio.py::test_m3_inference_error_is_visible_and_source_crop_retained
+1 failed, 30 passed in 3.16s
+
+
+=== Command 7 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 0
+Wall seconds (tool): 4.159074
+Output:
+...............................                                          [100%]
+31 passed in 3.00s
+
+
+=== Command 8 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync scripts/measure_phase3_runtime.py
+Exit code: running; see completion poll for session 99214
+Wall seconds (tool): 10.0137226
+Output:
+
+
+=== Command 9 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -q
+Exit code: 0
+Wall seconds (tool): 4.5662505
+Output:
+..................................                                       [100%]
+34 passed in 3.17s
+
+
+=== Command 10 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync scripts/measure_phase3_runtime.py
+Exit code: running; see completion poll for session 39424
+Wall seconds (tool): 10.0107889
+Output:
+
+
+=== Command 11 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync ruff check apps/api/src/meeting_api/main.py apps/api/src/meeting_api/settings.py apps/api/src/meeting_api/_audio_integration.py packages/audio/src/meeting_audio/application/_coordinator_binding.py packages/audio/src/meeting_audio/application/_observation_reliability.py tests/integration/test_phase3_application_audio.py scripts/measure_phase3_runtime.py
+Exit code: 1
+Wall seconds (tool): 0.2811361
+Output:
+I001 [*] Import block is un-sorted or un-formatted
+  --> scripts\measure_phase3_runtime.py:8:1
+   |
+ 6 |   """
+ 7 |
+ 8 | / import asyncio
+ 9 | | import importlib.util
+10 | | import json
+11 | | import os
+12 | | import sys
+13 | | import time
+14 | | import tracemalloc
+15 | | from concurrent.futures import ThreadPoolExecutor
+16 | | from pathlib import Path
+17 | | from types import SimpleNamespace as Record
+18 | |
+19 | | import numpy as np
+20 | |
+21 | | from meeting_audio.adapters.diarization.pyannote_adapter import PyannoteDiarizer
+22 | | from meeting_audio.application._asr_normalization import Coordinates, CropBounds, normalize_asr_result
+23 | | from meeting_audio.application._observation_reliability import (
+24 | |     CompletedSegmentBridge,
+25 | |     Identity,
+26 | |     Observation,
+27 | |     ObservationError,
+28 | |     ResultTranscriptRouter,
+29 | | )
+30 | | from meeting_audio.application.reconciliation_fsm import ReconciliationFSM
+31 | | from meeting_audio.domain.speaker_turn import SpeakerEmbedding
+   | |______________________________________________________________^
+help: Organize imports
+   |
+21 | from meeting_audio.adapters.diarization.pyannote_adapter import PyannoteDiarizer
+   - from meeting_audio.application._asr_normalization import Coordinates, CropBounds, normalize_asr_result
+22 + from meeting_audio.application._asr_normalization import (
+23 +     Coordinates,
+24 +     CropBounds,
+25 +     normalize_asr_result,
+26 + )
+27 | from meeting_audio.application._observation_reliability import (
+   |
+
+Found 1 error.
+[*] 1 fixable with `--fix`.
+
+
+=== Command 12 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: benchmark completion poll session 39424
+Exit code: running; see completion poll for session 39424
+Wall seconds (tool): 5.0037303
+Output:
+
+
+=== Command 13 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -vv --junitxml=packages/audio/docs/INTEGRATION_PHASE3_RESULTS.xml
+Exit code: 0
+Wall seconds (tool): 8.8921727
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 37 items
+
+tests/integration/test_phase3_application_audio.py::test_m1_startup_default_has_no_audio_attachment_or_session PASSED [  2%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[untimed-8000] PASSED [  5%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[untimed-16000] PASSED [  8%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[timed-8000] PASSED [ 10%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[timed-16000] PASSED [ 13%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[mixed-8000] PASSED [ 16%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[mixed-16000] PASSED [ 18%]
+tests/integration/test_phase3_application_audio.py::test_m1_duplicate_and_revised_real_events_keep_identity PASSED [ 21%]
+tests/integration/test_phase3_application_audio.py::test_m1_conflict_and_stale_event_are_retained_explicitly[False] PASSED [ 24%]
+tests/integration/test_phase3_application_audio.py::test_m1_conflict_and_stale_event_are_retained_explicitly[True] PASSED [ 27%]
+tests/integration/test_phase3_application_audio.py::test_m3_serialization_failure_retains_crop_and_reuses_diarizer PASSED [ 29%]
+tests/integration/test_phase3_application_audio.py::test_m3_broadcast_failure_keeps_exact_payload_until_ack PASSED [ 32%]
+tests/integration/test_phase3_application_audio.py::test_m3_listener_exception_recovers_from_real_producer_log PASSED [ 35%]
+tests/integration/test_phase3_application_audio.py::test_m3_no_recipient_retains_output_for_later_reconnect PASSED [ 37%]
+tests/integration/test_phase3_application_audio.py::test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[8000] PASSED [ 40%]
+tests/integration/test_phase3_application_audio.py::test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[16000] PASSED [ 43%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_producer_retains_original_audio_and_resumes_once PASSED [ 45%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_delivery_retains_stable_payload PASSED [ 48%]
+tests/integration/test_phase3_application_audio.py::test_m3_crop_capacity_fails_explicitly_without_losing_producer_audio PASSED [ 51%]
+tests/integration/test_phase3_application_audio.py::test_m4_multiple_turns_remain_unknown_without_model_alignment_evidence PASSED [ 54%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_websocket_receives_opt_in_transcript_envelope PASSED [ 56%]
+tests/integration/test_phase3_application_audio.py::test_m3_partial_broadcast_retry_does_not_resend_to_successful_recipient PASSED [ 59%]
+tests/integration/test_phase3_application_audio.py::test_m3_tail_serializer_failure_retries_without_audio_refeed PASSED [ 62%]
+tests/integration/test_phase3_application_audio.py::test_m3_resync_delivery_retry_does_not_run_producer_transition_twice PASSED [ 64%]
+tests/integration/test_phase3_application_audio.py::test_m3_empty_completed_is_not_an_error_or_fake_transcript PASSED [ 67%]
+tests/integration/test_phase3_application_audio.py::test_m3_inference_error_is_visible_and_source_crop_retained PASSED [ 70%]
+tests/integration/test_phase3_application_audio.py::test_m3_actual_async_completion_waits_for_source_order PASSED [ 72%]
+tests/integration/test_phase3_application_audio.py::test_m3_application_history_capacity_is_explicit_and_retains_audio PASSED [ 75%]
+tests/integration/test_phase3_application_audio.py::test_m3_overlapping_different_content_is_explicitly_retained PASSED [ 78%]
+tests/integration/test_phase3_application_audio.py::test_m3_lifespan_flushes_before_closing_real_producer PASSED [ 81%]
+tests/integration/test_phase3_application_audio.py::test_m3_producer_exception_keeps_original_input_and_forbids_replay PASSED [ 83%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_diarizer_keeps_crop_and_requires_explicit_session_recovery PASSED [ 86%]
+tests/integration/test_phase3_application_audio.py::test_m5_recorded_waveform_through_connected_application[8000] PASSED [ 89%]
+tests/integration/test_phase3_application_audio.py::test_m5_recorded_waveform_through_connected_application[16000] PASSED [ 91%]
+tests/integration/test_phase3_application_audio.py::test_m1_rejects_second_binding_and_uncheckpointed_log_adoption PASSED [ 94%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_reset_retries_same_transition_once PASSED [ 97%]
+tests/integration/test_phase3_application_audio.py::test_m3_async_producer_resync_flushes_without_callback_lock_inversion PASSED [100%]
+
+- generated xml file: C:\file\meeting-intelligence-assistant\packages\audio\docs\INTEGRATION_PHASE3_RESULTS.xml -
+============================= 37 passed in 7.23s ==============================
+
+
+=== Command 14 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: benchmark completion poll session 39424
+Exit code: 0
+Wall seconds (tool): 0.0000104
+Output:
+{
+  "targets": {
+    "candidate_p95_ms": 50,
+    "history_records": 256,
+    "note": "DESIGN TARGETS for structural workload, not production SLA"
+  },
+  "closed_32": {
+    "count": 600,
+    "limit": 32,
+    "p50_ms": 14.162649982608855,
+    "p95_ms": 27.306275052251294,
+    "max_ms": 31.176299904473126,
+    "retained_history": 32,
+    "retained_contents": 32,
+    "outbox": 0,
+    "traced_current_bytes": 415885,
+    "traced_peak_bytes": 569793,
+    "timing_scope": "last 100 candidate/serialization/delivery calls; tracemalloc=True"
+  },
+  "closed_256": {
+    "count": 600,
+    "limit": 256,
+    "p50_ms": 136.36200001928955,
+    "p95_ms": 193.58694993425158,
+    "max_ms": 225.6424999795854,
+    "retained_history": 256,
+    "retained_contents": 256,
+    "outbox": 0,
+    "traced_current_bytes": 1008336,
+    "traced_peak_bytes": 2268604,
+    "timing_scope": "last 100 candidate/serialization/delivery calls; tracemalloc=True"
+  },
+  "closed_256_uninstrumented": {
+    "count": 600,
+    "limit": 256,
+    "p50_ms": 27.05304994015023,
+    "p95_ms": 42.519705009181045,
+    "max_ms": 57.39760003052652,
+    "retained_history": 256,
+    "retained_contents": 256,
+    "outbox": 0,
+    "traced_current_bytes": null,
+    "traced_peak_bytes": null,
+    "timing_scope": "last 100 candidate/serialization/delivery calls; tracemalloc=False"
+  },
+  "active_capacity": {
+    "accepted": 256,
+    "blocked_index": 256,
+    "error": "active content capacity exhausted; nothing discarded"
+  },
+  "duplicate_contention": {
+    "workers": 4,
+    "retries": 256,
+    "p50_ms": 0.004900037311017513,
+    "p95_ms": 0.006425019819289446,
+    "max_ms": 0.04640000406652689,
+    "scope": "lock plus identical-retry fast path; not inference concurrency"
+  },
+  "speaker_behavior": {
+    "content_units": 32,
+    "raw_homogeneous_named_units": 32,
+    "public_confirmed_units": 0,
+    "public_unknown_units": 32,
+    "threshold": 3,
+    "registry_observations": 96,
+    "scope": "actual PyannoteDiarizer turn/registry logic; synthetic fixed embeddings; NO speaker model"
+  },
+  "app_latency": {
+    "runs": 10,
+    "audio_seconds_per_run": 3,
+    "p50_ms": 69.87354997545481,
+    "p95_ms": 89.47912000003271,
+    "max_ms": 90.32079996541142,
+    "scope": "app + actual coordinator/VAD/projector + fake ASR/turns + in-memory client; no network/model latency"
+  }
+}
+
+
+=== Command 15 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest -o addopts= -q
+Exit code: running; see completion poll for session 15107
+Wall seconds (tool): 10.0128272
+Output:
+.......................................................................
+
+=== Command 16 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest packages/audio/tests -o addopts= -q
+Exit code: 0
+Wall seconds (tool): 8.9857326
+Output:
+........................................................................ [ 17%]
+........................................................................ [ 34%]
+........................................................................ [ 51%]
+........................................................................ [ 68%]
+........................................................................ [ 85%]
+..............................................................           [100%]
+422 passed in 7.08s
+
+
+=== Command 17 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:PYTHONPATH='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest C:/file/VAD_ASR_Diarization/tests/test_asr_adapter_architecture.py -o addopts= -q
+Exit code: 0
+Wall seconds (tool): 3.4040416000000002
+Output:
+..............                                                           [100%]
+14 passed in 1.70s
+
+
+=== Command 18 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync ruff check apps/api/src/meeting_api/main.py apps/api/src/meeting_api/settings.py apps/api/src/meeting_api/_audio_integration.py packages/audio/src/meeting_audio/application/_coordinator_binding.py packages/audio/src/meeting_audio/application/_observation_reliability.py tests/integration/test_phase3_application_audio.py scripts/measure_phase3_runtime.py
+Exit code: 0
+Wall seconds (tool): 0.6433761
+Output:
+All checks passed!
+
+
+=== Command 19 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: git diff --check
+Exit code: 0
+Wall seconds (tool): 0.6673604
+Output:
+
+
+=== Command 20 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: repository completion poll session 15107
+Exit code: 0
+Wall seconds (tool): 0.0000175
+Output:
+. [ 15%]
+........................................................................ [ 30%]
+........................................................................ [ 45%]
+........................................................................ [ 60%]
+........................................................................ [ 76%]
+........................................................................ [ 91%]
+.........................................                                [100%]
+473 passed in 11.58s
+
+
+=== Command 21 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; uv run --locked --no-sync pytest tests/integration/test_phase3_application_audio.py -o addopts= -vv --junitxml=packages/audio/docs/INTEGRATION_PHASE3_RESULTS.xml
+Exit code: 0
+Wall seconds (tool): 9.9473039
+Output:
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.6.0 -- C:\file\meeting-intelligence-assistant\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\file\meeting-intelligence-assistant
+configfile: pyproject.toml
+plugins: anyio-4.11.0, asyncio-0.26.0
+asyncio: mode=Mode.STRICT, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 41 items
+
+tests/integration/test_phase3_application_audio.py::test_m1_startup_default_has_no_audio_attachment_or_session PASSED [  2%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[untimed-8000] PASSED [  4%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[untimed-16000] PASSED [  7%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[timed-8000] PASSED [  9%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[timed-16000] PASSED [ 12%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[mixed-8000] PASSED [ 14%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_producer_listener_application_broadcast_and_schema[mixed-16000] PASSED [ 17%]
+tests/integration/test_phase3_application_audio.py::test_m1_duplicate_and_revised_real_events_keep_identity PASSED [ 19%]
+tests/integration/test_phase3_application_audio.py::test_m1_conflict_and_stale_event_are_retained_explicitly[False] PASSED [ 21%]
+tests/integration/test_phase3_application_audio.py::test_m1_conflict_and_stale_event_are_retained_explicitly[True] PASSED [ 24%]
+tests/integration/test_phase3_application_audio.py::test_m3_serialization_failure_retains_crop_and_reuses_diarizer PASSED [ 26%]
+tests/integration/test_phase3_application_audio.py::test_m3_broadcast_failure_keeps_exact_payload_until_ack PASSED [ 29%]
+tests/integration/test_phase3_application_audio.py::test_m3_listener_exception_recovers_from_real_producer_log PASSED [ 31%]
+tests/integration/test_phase3_application_audio.py::test_m3_no_recipient_retains_output_for_later_reconnect PASSED [ 34%]
+tests/integration/test_phase3_application_audio.py::test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[8000] PASSED [ 36%]
+tests/integration/test_phase3_application_audio.py::test_m3_resync_finalizes_pre_gap_then_new_epoch_and_reset[16000] PASSED [ 39%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_producer_retains_original_audio_and_resumes_once PASSED [ 41%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_delivery_retains_stable_payload PASSED [ 43%]
+tests/integration/test_phase3_application_audio.py::test_m3_crop_capacity_fails_explicitly_without_losing_producer_audio PASSED [ 46%]
+tests/integration/test_phase3_application_audio.py::test_m4_multiple_turns_remain_unknown_without_model_alignment_evidence PASSED [ 48%]
+tests/integration/test_phase3_application_audio.py::test_m2_real_websocket_receives_opt_in_transcript_envelope PASSED [ 51%]
+tests/integration/test_phase3_application_audio.py::test_m3_partial_broadcast_retry_does_not_resend_to_successful_recipient PASSED [ 53%]
+tests/integration/test_phase3_application_audio.py::test_m3_tail_serializer_failure_retries_without_audio_refeed PASSED [ 56%]
+tests/integration/test_phase3_application_audio.py::test_m3_resync_delivery_retry_does_not_run_producer_transition_twice PASSED [ 58%]
+tests/integration/test_phase3_application_audio.py::test_m3_empty_completed_is_not_an_error_or_fake_transcript PASSED [ 60%]
+tests/integration/test_phase3_application_audio.py::test_m3_inference_error_is_visible_and_source_crop_retained PASSED [ 63%]
+tests/integration/test_phase3_application_audio.py::test_m3_actual_async_completion_waits_for_source_order PASSED [ 65%]
+tests/integration/test_phase3_application_audio.py::test_m3_application_history_capacity_is_explicit_and_retains_audio PASSED [ 68%]
+tests/integration/test_phase3_application_audio.py::test_m3_overlapping_different_content_is_explicitly_retained PASSED [ 70%]
+tests/integration/test_phase3_application_audio.py::test_m3_lifespan_flushes_before_closing_real_producer PASSED [ 73%]
+tests/integration/test_phase3_application_audio.py::test_m3_producer_exception_keeps_original_input_and_forbids_replay PASSED [ 75%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_diarizer_keeps_crop_and_requires_explicit_session_recovery PASSED [ 78%]
+tests/integration/test_phase3_application_audio.py::test_m5_recorded_waveform_through_connected_application[8000] PASSED [ 80%]
+tests/integration/test_phase3_application_audio.py::test_m5_recorded_waveform_through_connected_application[16000] PASSED [ 82%]
+tests/integration/test_phase3_application_audio.py::test_m1_rejects_second_binding_and_uncheckpointed_log_adoption PASSED [ 85%]
+tests/integration/test_phase3_application_audio.py::test_m3_cancelled_reset_retries_same_transition_once PASSED [ 87%]
+tests/integration/test_phase3_application_audio.py::test_m3_async_producer_resync_flushes_without_callback_lock_inversion PASSED [ 90%]
+tests/integration/test_phase3_application_audio.py::test_m3_bad_source_index_rejected_before_producer_mutation[True] PASSED [ 92%]
+tests/integration/test_phase3_application_audio.py::test_m3_bad_source_index_rejected_before_producer_mutation[0.0] PASSED [ 95%]
+tests/integration/test_phase3_application_audio.py::test_m3_bad_source_index_rejected_before_producer_mutation[-1] PASSED [ 97%]
+tests/integration/test_phase3_application_audio.py::test_m3_bad_source_index_rejected_before_producer_mutation[48000] PASSED [100%]
+
+- generated xml file: C:\file\meeting-intelligence-assistant\packages\audio\docs\INTEGRATION_PHASE3_RESULTS.xml -
+============================= 41 passed in 7.89s ==============================
+
+
+=== Command 22 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: $env:MIA_VAD_ASR_SOURCE_ROOT='C:\file\VAD_ASR_Diarization'; $env:PYTHONIOENCODING='utf-8'; uv run --locked --no-sync pytest -o addopts= -q
+Exit code: running; see completion poll for session 82177
+Wall seconds (tool): 10.0016572
+Output:
+........................................................................ [ 15%]
+........................................................................ [ 30%]
+........................................................................ [ 45%]
+........................................................................ [ 60%]
+........................................................................ [ 75%]
+.....................................................
+
+=== Command 23 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: uv run --locked --no-sync ruff check apps/api/src/meeting_api/main.py apps/api/src/meeting_api/settings.py apps/api/src/meeting_api/_audio_integration.py packages/audio/src/meeting_audio/application/_coordinator_binding.py packages/audio/src/meeting_audio/application/_observation_reliability.py tests/integration/test_phase3_application_audio.py scripts/measure_phase3_runtime.py
+Exit code: 0
+Wall seconds (tool): 0.2890739
+Output:
+All checks passed!
+
+
+=== Command 24 ===
+Workdir: C:\file\meeting-intelligence-assistant
+Command: final repository completion poll session 82177
+Exit code: 0
+Wall seconds (tool): 0.0000076
+Output:
+................... [ 90%]
+.............................................                            [100%]
+477 passed in 9.42s
+
+
+=== Protected-file audit ===
+Compared SHA-256 of all 80 phase-start source/test/schema/manifest files using Python hashlib.
+Exit: 0
+Output:
+{"baseline_files": 80, "changed": ["packages\\audio\\src\\meeting_audio\\application\\_observation_reliability.py", "apps\\api\\src\\meeting_api\\main.py", "apps\\api\\src\\meeting_api\\settings.py"]}
+
+The exact source baseline is also used to construct the phase-only diff. Staged merge, prior phases and external checkout source were not edited/staged/committed/pushed.
+
+FINAL EVIDENCE CHECKS
+Command: git apply --reverse --check packages/audio/docs/INTEGRATION_PHASE3_GIT_DIFF.txt
+Exit code: 0
+Output:
+
+
+Command: Phase 3 evidence validation
+Exit code: 0
+Output:
+Evidence validation: 41 passing XML cases match 41 matrix rows; all five required reports exist; performance values match measured gates.
+
+
+Command: git diff --check and scoped status
+Exit code: 0
+Output:
+ M apps/api/src/meeting_api/main.py
+ M apps/api/src/meeting_api/settings.py
+?? apps/api/src/meeting_api/_audio_integration.py
+?? packages/audio/docs/INTEGRATION_PHASE3_GIT_DIFF.txt
+?? packages/audio/docs/INTEGRATION_PHASE3_IMPLEMENTATION_REPORT.md
+?? packages/audio/docs/INTEGRATION_PHASE3_PERFORMANCE.json
+?? packages/audio/docs/INTEGRATION_PHASE3_RELEASE_GATE.md
+?? packages/audio/docs/INTEGRATION_PHASE3_RESULTS.xml
+?? packages/audio/docs/INTEGRATION_PHASE3_TEST_LOGS.txt
+?? packages/audio/docs/INTEGRATION_PHASE3_TEST_MATRIX.md
+?? packages/audio/src/meeting_audio/application/_coordinator_binding.py
+?? packages/audio/src/meeting_audio/application/_observation_reliability.py
+?? scripts/measure_phase3_runtime.py
+?? tests/integration/test_phase3_application_audio.py
+
+
+

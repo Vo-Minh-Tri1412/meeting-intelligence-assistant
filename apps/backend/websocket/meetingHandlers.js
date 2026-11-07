@@ -12,6 +12,7 @@ export function registerMeetingHandlers(
   getMeeting,
   {
     maxParticipants = MAX_MEETING_PARTICIPANTS,
+    onLeave = () => {},
     resolveDirectory = null,
     claimProjectParticipant = null,
   } = {},
@@ -24,6 +25,7 @@ export function registerMeetingHandlers(
   const leave = () => {
     const room = socket.data.meetingRoom;
     if (!room) return;
+    onLeave();
     socket.data.meetingRoom = undefined;
     socket.leave(room);
     socket.to(room).emit("meeting:peer-left", {

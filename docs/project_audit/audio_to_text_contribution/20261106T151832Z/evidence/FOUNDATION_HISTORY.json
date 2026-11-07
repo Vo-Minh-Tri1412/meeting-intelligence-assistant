@@ -1,0 +1,3 @@
+{
+  "contract_history": "6b93a1a76a9950777e01f215559cd97620274e00 Safi Nguyen <81755980+SafiNguyen@users.noreply.github.com> clone repo\nc99d1888f0bb345dbdeb823b794756b5e427e9c3 Vo Minh Tri <228376354+Vo-Minh-Tri1412@users.noreply.github.com> docs: organize module documentation and finalize project decisions\nd035ad8429f8ae4f21fdfb99b0d412bdeadd85fe Vo Minh Tri <228376354+Vo-Minh-Tri1412@users.noreply.github.com> feat(contracts): define the live transcript input boundary\n6d0dcb7f91f3943af0367867e87adf381510f757 Vo Minh Tri <228376354+Vo-Minh-Tri1412@users.noreply.github.com> build: configure Python workspace and two LLM effort profiles\n"
+}

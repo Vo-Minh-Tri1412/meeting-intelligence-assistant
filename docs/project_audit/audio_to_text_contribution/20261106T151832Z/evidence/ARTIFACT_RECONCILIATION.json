@@ -1,0 +1,228 @@
+{
+  "E1_predictions": {
+    "S01": {
+      "rows": 1041,
+      "statuses": {
+        "SUCCESS": 1041
+      },
+      "zero_rows": 5,
+      "zero_nonempty": 0
+    },
+    "S02": {
+      "rows": 1041,
+      "statuses": {
+        "SUCCESS": 1041
+      },
+      "zero_rows": 5,
+      "zero_nonempty": 5
+    },
+    "PhoWhisper": {
+      "rows": 1041,
+      "statuses": {
+        "SUCCESS": 1041
+      },
+      "zero_rows": 5,
+      "zero_nonempty": 5
+    }
+  },
+  "E1_normalized_summed_counts": [
+    {
+      "model": "PhoWhisper",
+      "tier": "A",
+      "metric": "cer",
+      "S": 2,
+      "D": 0,
+      "I": 0,
+      "N": 234,
+      "errors": 2,
+      "rate": 0.008547008547008548
+    },
+    {
+      "model": "PhoWhisper",
+      "tier": "A",
+      "metric": "wer",
+      "S": 2,
+      "D": 0,
+      "I": 0,
+      "N": 64,
+      "errors": 2,
+      "rate": 0.03125
+    },
+    {
+      "model": "PhoWhisper",
+      "tier": "B",
+      "metric": "cer",
+      "S": 501,
+      "D": 205,
+      "I": 284,
+      "N": 47574,
+      "errors": 990,
+      "rate": 0.02080968596292092
+    },
+    {
+      "model": "PhoWhisper",
+      "tier": "B",
+      "metric": "wer",
+      "S": 296,
+      "D": 53,
+      "I": 66,
+      "N": 14314,
+      "errors": 415,
+      "rate": 0.028992594662568115
+    },
+    {
+      "model": "S01",
+      "tier": "A",
+      "metric": "cer",
+      "S": 4,
+      "D": 3,
+      "I": 0,
+      "N": 234,
+      "errors": 7,
+      "rate": 0.029914529914529916
+    },
+    {
+      "model": "S01",
+      "tier": "A",
+      "metric": "wer",
+      "S": 3,
+      "D": 1,
+      "I": 0,
+      "N": 64,
+      "errors": 4,
+      "rate": 0.0625
+    },
+    {
+      "model": "S01",
+      "tier": "B",
+      "metric": "cer",
+      "S": 1368,
+      "D": 1202,
+      "I": 483,
+      "N": 47574,
+      "errors": 3053,
+      "rate": 0.06417370832807837
+    },
+    {
+      "model": "S01",
+      "tier": "B",
+      "metric": "wer",
+      "S": 994,
+      "D": 295,
+      "I": 121,
+      "N": 14314,
+      "errors": 1410,
+      "rate": 0.09850496017884589
+    },
+    {
+      "model": "S02",
+      "tier": "A",
+      "metric": "cer",
+      "S": 0,
+      "D": 0,
+      "I": 0,
+      "N": 234,
+      "errors": 0,
+      "rate": 0.0
+    },
+    {
+      "model": "S02",
+      "tier": "A",
+      "metric": "wer",
+      "S": 0,
+      "D": 0,
+      "I": 0,
+      "N": 64,
+      "errors": 0,
+      "rate": 0.0
+    },
+    {
+      "model": "S02",
+      "tier": "B",
+      "metric": "cer",
+      "S": 696,
+      "D": 498,
+      "I": 254,
+      "N": 47574,
+      "errors": 1448,
+      "rate": 0.030436793206373228
+    },
+    {
+      "model": "S02",
+      "tier": "B",
+      "metric": "wer",
+      "S": 498,
+      "D": 137,
+      "I": 49,
+      "N": 14314,
+      "errors": 684,
+      "rate": 0.04778538493782311
+    }
+  ],
+  "E1_tiers": {
+    "A": 5,
+    "B": 1000,
+    "C": 36
+  },
+  "MVP_cases": 24,
+  "MVP_statuses": {
+    "COMPLETED": 24
+  },
+  "MVP_zero_cases": [
+    {
+      "case_id": "E2_00_digital_zero",
+      "source": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003579.mp3",
+      "VAD_spans": 0,
+      "S02_calls": 0,
+      "public_payloads": 0
+    },
+    {
+      "case_id": "E2_01_digital_zero",
+      "source": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003591.mp3",
+      "VAD_spans": 0,
+      "S02_calls": 0,
+      "public_payloads": 0
+    },
+    {
+      "case_id": "E2_02_digital_zero",
+      "source": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_003661.mp3",
+      "VAD_spans": 0,
+      "S02_calls": 0,
+      "public_payloads": 0
+    },
+    {
+      "case_id": "E2_03_digital_zero",
+      "source": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_006718.mp3",
+      "VAD_spans": 0,
+      "S02_calls": 0,
+      "public_payloads": 0
+    },
+    {
+      "case_id": "E2_04_digital_zero",
+      "source": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_010570.mp3",
+      "VAD_spans": 0,
+      "S02_calls": 0,
+      "public_payloads": 0
+    }
+  ],
+  "MVP_final_units": 17,
+  "MVP_named_speakers": 0,
+  "MVP_S01_accept_calls": 471,
+  "MVP_zero_S01_nonempty_API_results": 0,
+  "MVP_producer_error_events": 0,
+  "MVP_integrity_errors": [],
+  "MVP_diarizer_paths": [
+    "{\"actual_backend\": \"AcousticSpectralEmbeddingExtractor\", \"adapter\": \"PyannoteDiarizer\", \"device\": \"CPU NumPy\", \"energy_threshold\": 0.02, \"extractor\": \"PretrainedSpeakerEmbeddingExtractor\", \"neural_embed_fn\": false, \"neural_model_loaded\": false}"
+  ],
+  "MVP_S02_calls": 17,
+  "MVP_S02_words_none_calls": 17,
+  "MVP_E4": [
+    {
+      "case_id": "E4_23_longest_eligible_real_clip",
+      "duration_s": 48.384,
+      "elapsed_s": 4.179189100046642,
+      "final_units": 1
+    }
+  ],
+  "audit_scope": "Existing artifact reconciliation only; no new inference, decoding, test or benchmark execution"
+}

@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
+    completed_audio_enabled: bool = False
+    live_audio_enabled: bool = False
+    live_audio_secret: SecretStr | None = None
+    live_audio_timeout_s: float = 10.0
     meeting_timezone: str = "Asia/Ho_Chi_Minh"
     fast_llm_provider: str = "unconfigured"
     fast_llm_model: str | None = None
@@ -34,6 +38,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_distinct_models(self) -> "Settings":
+        if not 0.1 <= self.live_audio_timeout_s <= 120:
+            raise ValueError("live audio timeout must be between 0.1 and 120 seconds")
+        if self.live_audio_enabled and (
+            self.live_audio_secret is None or len(self.live_audio_secret.get_secret_value()) < 32
+        ):
+            raise ValueError("live audio requires a server-only secret of at least 32 characters")
         if (
             self.fast_llm_model
             and self.deep_llm_model

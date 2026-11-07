@@ -1,0 +1,39 @@
+{
+  "comparison_scope": "Four base outputs after full source rehash and content-keyed decode-cache replay; not universal fresh decode invariance",
+  "fresh_decode_limit": "One content group differs across historical/fresh decode runs; quarantined in final overlay; see artifacts/dataset_audit/d1/full/decode_repeatability.json",
+  "first_execution": {
+    "decoded_cache_reused": 0,
+    "decoded_new": 25589,
+    "elapsed_s": 251.62847540003713,
+    "hashed_files": 60249,
+    "review_target": 160,
+    "seed": 20261106,
+    "unique_audio_hashes": 25589
+  },
+  "second_execution": {
+    "decoded_cache_reused": 25589,
+    "decoded_new": 0,
+    "elapsed_s": 84.21012860001065,
+    "hashed_files": 60249,
+    "review_target": 160,
+    "seed": 20261106,
+    "unique_audio_hashes": 25589
+  },
+  "hashes_before": {
+    "inventory.jsonl": "289ccea51360068a9a224afaedb3dc82634d04fd7eb45c7c450912a00613bd27",
+    "annotations.jsonl": "074bd15f228c46f11dcfb16c5f9ff19293f21c445d524dc9c47708cadaccf049",
+    "duplicates.jsonl": "b8a6bfa44599bf8e195d2c7bc0517b6bf81fdab332d47935d48352c9c2365570",
+    "review_queue.jsonl": "eaffebe898d25dd15a6594fce6280b437bba025a0b223fb3457093712535baad"
+  },
+  "hashes_after": {
+    "inventory.jsonl": "289ccea51360068a9a224afaedb3dc82634d04fd7eb45c7c450912a00613bd27",
+    "annotations.jsonl": "074bd15f228c46f11dcfb16c5f9ff19293f21c445d524dc9c47708cadaccf049",
+    "duplicates.jsonl": "b8a6bfa44599bf8e195d2c7bc0517b6bf81fdab332d47935d48352c9c2365570",
+    "review_queue.jsonl": "eaffebe898d25dd15a6594fce6280b437bba025a0b223fb3457093712535baad"
+  },
+  "all_identical": true,
+  "source_size_mtime_changes": {
+    "changed_ids": [],
+    "files_changed_size_or_mtime": 0
+  }
+}

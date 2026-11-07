@@ -1,0 +1,40 @@
+{
+  "inventory_counts": {
+    "files": 60249,
+    "speaker_annotation_available_true": 0,
+    "audio_files": 60220,
+    "QUARANTINED": 83,
+    "CONDITIONALLY_USABLE": 25505,
+    "NOT_VERIFIED": 1,
+    "EXCLUDED": 34631
+  },
+  "longest_eligible_seconds": 48.389625,
+  "longest_eligible_id": "test_data:mp3/FPTOpenSpeechData_Set002_V0.1_006448.mp3",
+  "D2_records": 38,
+  "D2_verdicts": {
+    "OTHER": 16,
+    "MATCH": 20,
+    "UNCERTAIN": 1,
+    "MISMATCH": 1
+  },
+  "D2_record_fields": [
+    "audio_error",
+    "audio_hash_basis",
+    "context_hash",
+    "custom_response",
+    "d1_audio_sha256",
+    "notes",
+    "reference_hash",
+    "review_set_id",
+    "reviewed_at",
+    "revision",
+    "sample_id",
+    "schema_version",
+    "selected_reference_key",
+    "selected_reference_sha256",
+    "source_audio_sha256",
+    "verdict",
+    "verification"
+  ],
+  "limit": "Review records do not independently establish reviewer identity; no new acoustic labeling performed"
+}
