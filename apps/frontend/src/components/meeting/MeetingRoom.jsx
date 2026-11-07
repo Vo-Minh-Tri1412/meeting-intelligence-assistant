@@ -44,11 +44,16 @@ function initialsFromLabel(name, email) {
 
 function RemoteTile({ peer }) {
   const videoRef = useRef(null);
+  const audioRef = useRef(null);
   const [hasLiveVideo, setHasLiveVideo] = useState(false);
 
   useEffect(() => {
     if (videoRef.current && peer.stream) {
       videoRef.current.srcObject = peer.stream;
+    }
+    if (audioRef.current && peer.stream) {
+      audioRef.current.srcObject = peer.stream;
+      audioRef.current.play().catch(() => {});
     }
     if (!peer.stream) {
       setHasLiveVideo(false);
@@ -71,9 +76,11 @@ function RemoteTile({ peer }) {
       <video
         ref={videoRef}
         autoPlay
+        muted
         playsInline
         className={hasLiveVideo ? "" : "video-hidden"}
       />
+      <audio ref={audioRef} autoPlay />
       {!hasLiveVideo && (
         <div className="video-tile-placeholder">
           <div className="video-tile-avatar">{initialsFromLabel(peer.displayName, peer.name)}</div>
