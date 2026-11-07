@@ -172,7 +172,8 @@ def main() -> None:
     if args.input_file is not None:
         raw = args.input_file.read_text(encoding="utf-8")
     else:
-        raw = sys.stdin.read()
+        # Node sends UTF-8 JSON bytes; Windows' console encoding may differ.
+        raw = sys.stdin.buffer.read().decode("utf-8")
     payload = json.loads(raw)
     result = analyze_transcript_payload(payload)
     sys.stdout.buffer.write(

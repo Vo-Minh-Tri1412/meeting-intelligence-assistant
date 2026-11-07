@@ -1,11 +1,14 @@
 import json
 import shutil
 import subprocess
+import wave
+from pathlib import Path
 
 import pytest
 
 from meeting_api.media_job import atomic_json, normalize_media, process_job
 from meeting_api.orchestration.audio_analysis import AudioAnalysisService
+from meeting_audio.application.wav_transcription import ASRSegmentError
 from meeting_audio.settings import AudioSettings
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.ports.chat import AgentError
@@ -46,6 +49,52 @@ def test_worker_preserves_transcript_on_provider_failure_and_reuses_it_for_retry
     process_job(tmp_path, analysis_only=True, prepare=prepare, service_factory=service_factory)
     assert len(prepares) == len(transcriptions) == 1
     assert json.loads((tmp_path / "status.json").read_text())["durationSec"] == 1280
+
+
+def test_worker_reports_the_source_interval_of_an_asr_failure(tmp_path):
+    atomic_json(tmp_path / "request.json", {"sourceFile": "source.wav", "invokeLlm": False})
+
+    def fail(*_):
+        raise ASRSegmentError(24.18, 44.02, "Failed to allocate memory for requested buffer")
+
+    with pytest.raises(ASRSegmentError):
+        process_job(
+            tmp_path,
+            prepare=lambda *_: {"kind": "audio", "durationSec": 223},
+            service_factory=lambda: AudioAnalysisService(transcriber=fail),
+        )
+
+    status = json.loads((tmp_path / "status.json").read_text(encoding="utf-8"))
+    assert status["status"] == "failed"
+    assert status["errorMessage"] == "Not enough memory for S02 transcription at 24.18–44.02 seconds."
+
+
+@pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
+    reason="FFmpeg and FFprobe are external media dependencies",
+)
+def test_configured_ffmpeg_directory_works_without_system_path(tmp_path, monkeypatch):
+    tool_directory = Path(shutil.which("ffmpeg")).parent
+    source = tmp_path / "input.wav"
+    with wave.open(str(source), "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(16000)
+        writer.writeframes(b"\x00\x00" * 16000)
+
+    monkeypatch.setenv("PATH", "")
+    assert shutil.which("ffmpeg") is None
+    destination = tmp_path / "normalized.wav"
+    metadata = normalize_media(
+        source,
+        destination,
+        AudioSettings(_env_file=None, ffmpeg_dir=tool_directory),
+    )
+
+    assert metadata["kind"] == "audio"
+    assert metadata["durationSec"] == pytest.approx(1.0)
+    with wave.open(str(destination), "rb") as audio:
+        assert (audio.getframerate(), audio.getnchannels(), audio.getsampwidth()) == (16000, 1, 2)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="FFmpeg is an external media dependency")

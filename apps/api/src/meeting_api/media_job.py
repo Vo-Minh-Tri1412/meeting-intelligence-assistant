@@ -17,7 +17,7 @@ from meeting_api.speaker_attribution import (
     cluster_speakers_from_wav,
     merge_isolated_track_segments,
 )
-from meeting_audio.application.wav_transcription import transcribe_wav
+from meeting_audio.application.wav_transcription import ASRSegmentError, transcribe_wav
 from meeting_audio.paths import project_root
 from meeting_audio.settings import AudioSettings
 
@@ -31,9 +31,14 @@ def atomic_json(path: Path, value: dict) -> None:
 
 
 def normalize_media(source: Path, destination: Path, settings: AudioSettings) -> dict:
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    search_path = str(settings.ffmpeg_dir) if settings.ffmpeg_dir else None
+    ffmpeg = shutil.which("ffmpeg", path=search_path)
+    ffprobe = shutil.which("ffprobe", path=search_path)
     if not ffmpeg or not ffprobe:
-        raise ValueError("FFmpeg and FFprobe are required on the server to decode audio and video.")
+        raise ValueError(
+            "FFmpeg and FFprobe are required on PATH or in MEETING_AUDIO_FFMPEG_DIR "
+            "to decode audio and video."
+        )
     options = ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS]
     probe = subprocess.run(
         [ffprobe, "-v", "error", *options, "-show_format", "-show_streams", "-of", "json", str(source)],
@@ -226,6 +231,9 @@ def process_job(
         )
         atomic_json(directory / "result.json", result.model_dump(mode="json"))
         stage("ready")
+    except ASRSegmentError as exc:
+        stage("failed", errorMessage=str(exc))
+        raise
     except Exception:
         # Keep any prior transcript and source. Do not expose credentials or provider internals.
         stage(
