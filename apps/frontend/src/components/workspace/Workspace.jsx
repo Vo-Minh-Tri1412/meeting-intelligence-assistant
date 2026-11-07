@@ -15,6 +15,11 @@ import {
 } from "../../service/actionsApi";
 import { listProjects } from "../../service/projectsApi";
 import { formatClock, formatFileSize } from "../../lib/format";
+import {
+  formatDirectoryEmailLabel,
+  lookupDirectoryName,
+  upsertDirectoryDisplayName,
+} from "../../lib/memberDirectory";
 import StatusBadge, { PROCESSING_STATUSES } from "../common/StatusBadge";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
@@ -246,16 +251,10 @@ function Workspace() {
   const activeProject = selectedProjectId ? projectsById[selectedProjectId] || null : null;
   const memberDirectory = workspace?.memberDirectory || {};
 
-  const resolveEmailLabel = useCallback((email) => {
-    if (!email) return "Unknown user";
-    const key = String(email).toLowerCase();
-    const entry = memberDirectory[key];
-    const mapped = typeof entry === "string" ? entry : entry?.name || "";
-    if (mapped && mapped.toLowerCase() !== key) {
-      return `${mapped} (${email})`;
-    }
-    return email;
-  }, [memberDirectory]);
+  const resolveEmailLabel = useCallback(
+    (email) => formatDirectoryEmailLabel(memberDirectory, email),
+    [memberDirectory],
+  );
 
   // Project-scoped collections
   const meetings = workspace?.meetings || [];
@@ -375,10 +374,11 @@ function Workspace() {
           ? {
               ...prev,
               user: { ...prev.user, displayName: updatedName },
-              memberDirectory: {
-                ...(prev.memberDirectory || {}),
-                [String(prev.user?.emailId || "").toLowerCase()]: updatedName,
-              },
+              memberDirectory: upsertDirectoryDisplayName(
+                prev.memberDirectory,
+                prev.user?.emailId,
+                updatedName,
+              ),
             }
           : prev,
       );
@@ -541,6 +541,7 @@ function Workspace() {
 
   const signedInName =
     workspace?.user?.displayName ||
+    lookupDirectoryName(memberDirectory, workspace?.user?.emailId) ||
     (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
 
   return (

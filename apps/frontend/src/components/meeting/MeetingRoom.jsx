@@ -13,6 +13,7 @@ import { uploadMultiTrackMedia, mediaError } from "../../service/mediaApi";
 import { useMeetingCapture } from "../../hooks/useMeetingCapture";
 import { useLiveAudio } from "../../hooks/useLiveAudio.js";
 import { formatClock } from "../../lib/format";
+import { lookupDirectoryName } from "../../lib/memberDirectory";
 import "./MeetingRoom.css";
 
 const DEFAULT_ICE_CONFIG = {
@@ -144,10 +145,11 @@ function MeetingRoom() {
       .then(({ data }) => {
         if (cancelled) return;
         const email = data?.user?.emailId || "";
-        const savedName = data?.user?.displayName || "";
+        const dirSuggestedName = lookupDirectoryName(data?.memberDirectory, email);
+        const savedName = data?.user?.displayName || dirSuggestedName || "";
         selfEmailRef.current = email;
         setSelfEmail(email);
-        initialSavedNameRef.current = savedName;
+        initialSavedNameRef.current = data?.user?.displayName || "";
         displayNameRef.current = savedName;
         setDisplayName(savedName);
         if (data?.memberDirectory) {
@@ -331,7 +333,7 @@ function MeetingRoom() {
 
     const speakerForPeer = (email, nameHint) => {
       const cleanEmail = String(email || "").trim();
-      const dirName = cleanEmail ? directoryRef.current[cleanEmail.toLowerCase()]?.name : "";
+      const dirName = lookupDirectoryName(directoryRef.current, cleanEmail);
       const chosenName = String(nameHint || dirName || "").trim();
       const formatted = formatSpeakerLabel(cleanEmail, chosenName);
       if (formatted) seenSpeakersRef.current.add(formatted);
@@ -371,7 +373,7 @@ function MeetingRoom() {
         name: remoteEmail || "Participant",
         displayName:
           remoteDisplayName ||
-          (remoteEmail ? directoryRef.current[remoteEmail.toLowerCase()]?.name || "" : ""),
+          lookupDirectoryName(directoryRef.current, remoteEmail),
         stream: null,
         pendingCandidates: [],
       };
