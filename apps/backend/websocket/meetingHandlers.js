@@ -1,7 +1,7 @@
 import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS } from "../data/meets.js";
 
 /** Register signaling only after server-side membership and room-capacity checks (up to 6 participants). */
-export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipants = MAX_MEETING_PARTICIPANTS } = {}) {
+export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipants = MAX_MEETING_PARTICIPANTS, onLeave = () => {} } = {}) {
   const currentRoom = () =>
     socket.data.meetingRoom && socket.rooms.has(socket.data.meetingRoom)
       ? socket.data.meetingRoom
@@ -10,6 +10,7 @@ export function registerMeetingHandlers(io, socket, getMeeting, { maxParticipant
   const leave = () => {
     const room = socket.data.meetingRoom;
     if (!room) return;
+    onLeave();
     socket.data.meetingRoom = undefined;
     socket.leave(room);
     socket.to(room).emit("meeting:peer-left", {

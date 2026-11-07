@@ -10,6 +10,7 @@ import { useAuth } from "../conextAPI/authContext";
 import { mediaError, uploadMultiTrackMedia } from "../../service/mediaApi";
 import { resolveBackendOrigin } from "../../service/backendOrigin";
 import { useMeetingCapture } from "../../hooks/useMeetingCapture";
+import { useLiveAudio } from "../../hooks/useLiveAudio.js";
 import "./MeetingRoom.css";
 
 const backendOrigin = resolveBackendOrigin();
@@ -57,6 +58,7 @@ function MeetingRoom() {
   const [selfEmail, setSelfEmail] = useState("");
   const [meetingTitle, setMeetingTitle] = useState("");
   const [remotePeers, setRemotePeers] = useState([]);
+  const [audioAvailable, setAudioAvailable] = useState(false);
   const [micEnabled, setMicEnabled] = useState(true);
   const [cameraEnabled, setCameraEnabled] = useState(true);
   const [copiedNotice, setCopiedNotice] = useState("");
@@ -173,6 +175,7 @@ function MeetingRoom() {
           return;
         }
         localStreamRef.current = stream;
+        setAudioAvailable(stream.getAudioTracks().some((track) => track.readyState === "live"));
         if (localVideoRef.current) localVideoRef.current.srcObject = stream;
         capture.startIfNeeded(stream, selfEmailRef.current);
       } catch {
@@ -308,12 +311,15 @@ function MeetingRoom() {
     };
   }, [capture, loggedIn, logoutHandle, meetingId, navigate]);
 
+  const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, loggedIn);
+
   const toggleTrack = (kind) => {
     const track = localStreamRef.current?.getTracks().find((item) => item.kind === kind);
     if (!track) return;
     track.enabled = !track.enabled;
     if (kind === "audio") {
       setMicEnabled(track.enabled);
+      liveAudio.mute(!track.enabled);
       if (track.enabled) {
         capture.startIfNeeded(localStreamRef.current, selfEmailRef.current);
       }
@@ -325,6 +331,8 @@ function MeetingRoom() {
     if (endingRef.current) return;
     endingRef.current = true;
     setError("");
+
+    if (liveAudio.phase === "RUNNING") await liveAudio.stop();
 
     const captured = await capture.finalize();
 
@@ -448,6 +456,19 @@ function MeetingRoom() {
           <label>{selfEmail ? `You (${selfEmail})` : "You"}</label>
         </div>
       </main>
+      <aside className="meeting-transcript" aria-label="Live transcript">
+        <div><strong>Live transcript</strong> <span role="status">{liveAudio.phase}</span></div>
+        <button disabled={!audioAvailable || !["IDLE", "STOPPED"].includes(liveAudio.phase)} onClick={liveAudio.start}>Start ASR</button>
+        <button disabled={liveAudio.phase !== "RUNNING"} onClick={liveAudio.stop}>Stop ASR</button>
+        {liveAudio.error && <p role="alert">{liveAudio.error}</p>}
+        <div className="meeting-transcript-rows" aria-live="polite">
+          {liveAudio.rows.map((segment) => <p key={`${segment.meeting_id}:${segment.segment_id}`} data-segment-id={segment.segment_id}>
+            <time>{(segment.start_ms / 1000).toFixed(2)}s{segment.end_ms === null ? "" : ` – ${(segment.end_ms / 1000).toFixed(2)}s`}</time>
+            <span>{segment.speaker_id || "Speaker unknown"}: {segment.text}</span>
+            {!segment.is_final && <em> provisional</em>}
+          </p>)}
+        </div>
+      </aside>
       {chatOpen && (
         <aside className="meeting-chat">
           <div className="meeting-chat-header"><strong>Chat</strong><button onClick={() => setChatOpen(false)}>×</button></div>

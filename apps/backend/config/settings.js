@@ -63,3 +63,10 @@ export const corsConfig = {
   },
   credentials: true,
 };
+
+export const liveAudioConfig = {
+  enabled: process.env.LIVE_AUDIO_ENABLED === "true",
+  url: process.env.LIVE_AUDIO_URL || "ws://127.0.0.1:8001/api/internal/live-audio",
+  secret: process.env.LIVE_AUDIO_SECRET || "",
+  timeoutMs: Number(process.env.LIVE_AUDIO_TIMEOUT_S || 10) * 1000,
+};

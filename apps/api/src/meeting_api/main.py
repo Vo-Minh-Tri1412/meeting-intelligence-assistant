@@ -1,5 +1,6 @@
 """HTTP health and WebRTC signaling endpoints."""
 
+import asyncio
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from functools import partial
@@ -46,6 +47,8 @@ def create_app(settings: Settings | None = None, *, audio_service: AudioAnalysis
     @asynccontextmanager
     async def lifespan(app):
         yield
+        if app.state.live_audio_cleanup:
+            await asyncio.gather(*app.state.live_audio_cleanup)
         failures = []
         for binding in app.state.completed_audio_sessions.values():
             try:
@@ -60,6 +63,11 @@ def create_app(settings: Settings | None = None, *, audio_service: AudioAnalysis
     app.state.completed_audio_enabled = active_settings.completed_audio_enabled
     app.state.completed_audio_sessions = {}
     app.state.rooms = rooms
+    app.state.live_audio_sessions = {}
+    app.state.live_audio_cleanup = set()
+    from meeting_api.transport.live_audio import live_audio_router
+
+    app.include_router(live_audio_router(active_settings))
     if active_settings.completed_audio_enabled:
         from meeting_api._audio_integration import attach_completed_audio
 
