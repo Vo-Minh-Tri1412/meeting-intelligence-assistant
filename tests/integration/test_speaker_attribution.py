@@ -59,6 +59,7 @@ def test_isolated_tracks_merge_chronologically_with_exact_speaker_ids_and_offset
     process_job(
         tmp_path,
         prepare=fake_prepare,
+        playback_preparer=lambda *_: None,
         track_transcriber=fake_track_transcriber,
         service_factory=AudioAnalysisService,
     )

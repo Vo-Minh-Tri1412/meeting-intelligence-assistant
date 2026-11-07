@@ -30,26 +30,28 @@ export default function AudioWaveform({ src, mediaRef, title, waveform = [], cur
       </span>
       <p className="max-w-full truncate text-center font-medium text-neutral-content">{title}</p>
 
-      <div className="relative w-full max-w-3xl cursor-pointer" onClick={handleClick} aria-hidden>
-        <svg viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" className="h-16 w-full sm:h-24">
-          {waveform.map((amp, i) => {
-            const h = Math.max(4, amp * 92);
-            const played = (i + 0.5) / waveform.length <= progress;
-            return (
-              <rect
-                key={i}
-                x={i * barWidth}
-                y={(100 - h) / 2}
-                width={barWidth - 1}
-                height={h}
-                rx={1}
-                className={played ? "fill-primary-300" : "fill-white/25"}
-              />
-            );
-          })}
-        </svg>
-        <div className="pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-white" style={{ left: `${progress * 100}%` }} />
-      </div>
+      {waveform.length > 0 && (
+        <div className="relative w-full max-w-3xl cursor-pointer" onClick={handleClick} aria-hidden>
+          <svg viewBox={`0 0 ${width} 100`} preserveAspectRatio="none" className="h-16 w-full sm:h-24">
+            {waveform.map((amp, i) => {
+              const h = Math.max(4, amp * 92);
+              const played = (i + 0.5) / waveform.length <= progress;
+              return (
+                <rect
+                  key={i}
+                  x={i * barWidth}
+                  y={(100 - h) / 2}
+                  width={barWidth - 1}
+                  height={h}
+                  rx={1}
+                  className={played ? "fill-primary-300" : "fill-white/25"}
+                />
+              );
+            })}
+          </svg>
+          <div className="pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-white" style={{ left: `${progress * 100}%` }} />
+        </div>
+      )}
 
       {overlay}
     </div>

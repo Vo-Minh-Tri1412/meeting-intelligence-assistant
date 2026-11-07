@@ -10,6 +10,7 @@ from meeting_api.media_job import (
     MediaDependencyError,
     atomic_json,
     normalize_media,
+    prepare_seekable_playback,
     process_job,
     resolve_media_executable,
 )
@@ -107,7 +108,7 @@ def test_atomic_json_retries_real_windows_file_lock(tmp_path):
 
 def test_worker_preserves_transcript_on_provider_failure_and_reuses_it_for_retry(tmp_path):
     atomic_json(tmp_path / "request.json", {"sourceFile": "source.mp4", "invokeLlm": True, "profile": "fast"})
-    prepares, transcriptions = [], []
+    prepares, transcriptions, playbacks = [], [], []
 
     def prepare(*args):
         prepares.append(True)
@@ -128,12 +129,15 @@ def test_worker_preserves_transcript_on_provider_failure_and_reuses_it_for_retry
         return AudioAnalysisService(transcriber=kwargs.get("transcriber", transcribe),
                                     agent_factory=lambda _: FailingAgent())
 
-    process_job(tmp_path, prepare=prepare, service_factory=service_factory)
+    process_job(tmp_path, prepare=prepare, service_factory=service_factory,
+                playback_preparer=lambda *_: playbacks.append(True))
     result = json.loads((tmp_path / "result.json").read_text(encoding="utf-8"))
     assert result["assistant_status"] == "failed" and len(result["transcripts"]) == 1
     assert json.loads((tmp_path / "status.json").read_text())["status"] == "ready"
-    process_job(tmp_path, analysis_only=True, prepare=prepare, service_factory=service_factory)
+    process_job(tmp_path, analysis_only=True, prepare=prepare, service_factory=service_factory,
+                playback_preparer=lambda *_: playbacks.append(True))
     assert len(prepares) == len(transcriptions) == 1
+    assert len(playbacks) == 1
     assert json.loads((tmp_path / "status.json").read_text())["durationSec"] == 1280
 
 
@@ -172,3 +176,37 @@ def test_real_video_conversion_and_rejection_of_video_without_audio(tmp_path, mo
     streamed_webm.write_bytes(proc.stdout)
     webm_meta = normalize_media(streamed_webm, tmp_path / "webm_audio.wav", settings)
     assert webm_meta["kind"] == "audio" and 0.85 <= webm_meta["durationSec"] <= 1.25
+
+
+@pytest.mark.skipif(not resolve_media_executable("ffmpeg"), reason="FFmpeg is an external media dependency")
+@pytest.mark.parametrize("with_video", [False, True])
+def test_streamed_webm_gets_indexed_playback_without_changing_source(tmp_path, with_video):
+    ffmpeg, ffprobe = resolve_media_executable("ffmpeg"), resolve_media_executable("ffprobe")
+    video = ["-f", "lavfi", "-i", "testsrc2=size=96x64:rate=10"] if with_video else []
+    encoded = subprocess.run(
+        [ffmpeg, "-v", "error", *video, "-f", "lavfi", "-i", "sine=sample_rate=48000",
+         "-t", "3", "-c:v", "libvpx-vp9", "-c:a", "libopus", "-live", "1", "-f", "webm", "pipe:1"],
+        capture_output=True, check=True,
+    ).stdout
+    source = tmp_path / "source.webm"
+    source.write_bytes(encoded)
+
+    def probe(path):
+        return json.loads(subprocess.run(
+            [ffprobe, "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+            capture_output=True, check=True,
+        ).stdout)
+
+    original = probe(source)
+    assert "duration" not in original["format"]
+    playback = prepare_seekable_playback(source, AudioSettings())
+    indexed = probe(playback)
+    assert 3 <= float(indexed["format"]["duration"]) < 3.1
+    assert [(s["codec_type"], s["codec_name"]) for s in indexed["streams"]] == [
+        (s["codec_type"], s["codec_name"]) for s in original["streams"]
+    ]
+    assert source.read_bytes() == encoded
+    modified = playback.stat().st_mtime_ns
+    assert prepare_seekable_playback(source, AudioSettings()) == playback
+    assert playback.stat().st_mtime_ns == modified
+    assert not list(tmp_path.glob("*.tmp.webm"))

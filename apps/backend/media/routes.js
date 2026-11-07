@@ -370,7 +370,10 @@ export function mediaRouter({
   router.get("/:id/content", route(async (req, res) => {
     const { document } = await owned(req);
     res.set("Cache-Control", "private, no-store");
-    res.sendFile(path.join(jobs.directory(document.id), document.sourceFile), (error) => {
+    const directory = jobs.directory(document.id);
+    const playback = path.join(directory, "playback.webm");
+    const content = fs.existsSync(playback) ? playback : path.join(directory, document.sourceFile);
+    res.sendFile(content, (error) => {
       if (error && !res.headersSent) res.status(404).end();
     });
   }));

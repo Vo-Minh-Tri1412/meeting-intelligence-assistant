@@ -42,3 +42,7 @@ cache. Gemini remains opt-in and uses root .env credentials. Raw media/results s
 The media worker also detects user-local WinGet FFmpeg installs on Windows, including
 when its launcher still has an older PATH. Set `MEETING_AUDIO_FFMPEG_EXECUTABLE` and
 `MEETING_AUDIO_FFPROBE_EXECUTABLE` in root `.env` to use explicit executable paths.
+
+MediaRecorder WebM files are remuxed to a separate `playback.webm` with duration and
+seek indexes, preserving the uploaded source and codecs. The authenticated content
+endpoint serves this indexed copy with byte-range support when it is available.

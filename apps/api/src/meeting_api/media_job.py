@@ -77,6 +77,39 @@ def resolve_media_executable(name: str, configured: str | None = None) -> str | 
     return next((str(candidate.resolve()) for candidate in candidates if candidate.is_file()), None)
 
 
+def prepare_seekable_playback(source: Path, settings: AudioSettings) -> Path | None:
+    """Index MediaRecorder WebM without re-encoding or changing the source recording."""
+    if source.suffix.lower() != ".webm" or not source.is_file():
+        return None
+    destination = source.parent / "playback.webm"
+    if (destination.is_file() and destination.stat().st_size > 0
+            and destination.stat().st_mtime_ns >= source.stat().st_mtime_ns):
+        return destination
+    ffmpeg = resolve_media_executable("ffmpeg", settings.ffmpeg_executable)
+    if not ffmpeg:
+        raise MediaDependencyError(
+            "FFmpeg was not found. Install it or set MEETING_AUDIO_FFMPEG_EXECUTABLE on the server."
+        )
+    temporary = source.parent / f"playback.{uuid.uuid4().hex}.tmp.webm"
+    try:
+        converted = subprocess.run(
+            [
+                ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS,
+                "-i", str(source), "-map", "0:v?", "-map", "0:a?", "-c", "copy",
+                "-f", "webm", str(temporary),
+            ],
+            capture_output=True, timeout=900, check=False,
+        )
+        if converted.returncode or not temporary.is_file() or not temporary.stat().st_size:
+            raise ValueError("Unable to prepare seekable playback from the WebM recording.")
+        _replace_file(temporary, destination)
+    finally:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+    return destination
+
+
 def normalize_media(source: Path, destination: Path, settings: AudioSettings) -> dict:
     ffmpeg = resolve_media_executable("ffmpeg", settings.ffmpeg_executable)
     ffprobe = resolve_media_executable("ffprobe", settings.ffprobe_executable)
@@ -160,6 +193,7 @@ def process_job(
     analysis_only=False,
     service_factory=AudioAnalysisService,
     prepare=normalize_media,
+    playback_preparer=prepare_seekable_playback,
     track_transcriber=transcribe_wav,
 ) -> None:
     request = json.loads((directory / "request.json").read_text(encoding="utf-8"))
@@ -191,6 +225,8 @@ def process_job(
 
     stage("preparing" if not analysis_only else "analyzing")
     try:
+        if not analysis_only:
+            playback_preparer(directory / request["sourceFile"], audio_settings)
         attribution_mode = "unspecified"
         if analysis_only:
             previous = AudioAnalysisResult.model_validate_json(

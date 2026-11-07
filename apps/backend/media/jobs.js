@@ -102,6 +102,7 @@ export class MediaJobs {
   view(document, includeResult = true, options = {}) {
     const state = this.state(document.id);
     const result = this.read(document.id, "result.json");
+    const playback = fs.statSync(path.join(this.directory(document.id), "playback.webm"), { throwIfNoEntry: false });
     const viewerEmail = options?.viewerEmail ? String(options.viewerEmail).trim().toLowerCase() : "";
     const ownerLower = String(document.ownerEmail || "").trim().toLowerCase();
     const isHost = options?.isHost !== undefined
@@ -112,7 +113,7 @@ export class MediaJobs {
       sizeBytes: document.sizeBytes, kind: state.kind || document.kind,
       durationSec: state.durationSec || document.durationSec || 0,
       status: state.status, errorMessage: state.errorMessage,
-      src: `/media/${document.id}/content`, profile: document.profile,
+      src: `/media/${document.id}/content${playback ? `?v=${Math.trunc(playback.mtimeMs)}` : ""}`, profile: document.profile,
       projectId: document.projectId || null,
       meetId: document.meetId || null,
       isHost,

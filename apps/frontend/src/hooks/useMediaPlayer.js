@@ -46,8 +46,10 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
   }, [src]);
 
   useEffect(() => {
-    if (simulated) setDuration(fallbackDuration);
-  }, [simulated, fallbackDuration]);
+    const actual = simulated ? NaN : mediaEl?.duration;
+    setDuration(Number.isFinite(actual) && actual > 0
+      ? actual : (Number.isFinite(fallbackDuration) ? fallbackDuration : 0));
+  }, [src, simulated, fallbackDuration, mediaEl]);
 
   // Gắn sự kiện của phần tử media thật
   useEffect(() => {
@@ -57,20 +59,23 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
       setCurrentTime(mediaEl.currentTime);
     };
     const onMeta = () => {
-      if (Number.isFinite(mediaEl.duration)) setDuration(mediaEl.duration);
+      if (Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) setDuration(mediaEl.duration);
     };
     const onPlay = () => setPlaying(true);
     const onPause = () => setPlaying(false);
     const onError = () => setError("decode");
     mediaEl.addEventListener("timeupdate", onTime);
     mediaEl.addEventListener("loadedmetadata", onMeta);
+    mediaEl.addEventListener("durationchange", onMeta);
     mediaEl.addEventListener("play", onPlay);
     mediaEl.addEventListener("pause", onPause);
     mediaEl.addEventListener("ended", onPause);
     mediaEl.addEventListener("error", onError);
+    onMeta();
     return () => {
       mediaEl.removeEventListener("timeupdate", onTime);
       mediaEl.removeEventListener("loadedmetadata", onMeta);
+      mediaEl.removeEventListener("durationchange", onMeta);
       mediaEl.removeEventListener("play", onPlay);
       mediaEl.removeEventListener("pause", onPause);
       mediaEl.removeEventListener("ended", onPause);

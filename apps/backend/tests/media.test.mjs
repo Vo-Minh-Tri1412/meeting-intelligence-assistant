@@ -83,6 +83,32 @@ test('media worker queue is bounded and runs only one process at a time', () => 
   } finally { cleanup(root); }
 });
 
+test('indexed playback replaces the streamed source with authenticated byte-range access', async () => {
+  const { root, jobs, workers, app } = fixture();
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/media`;
+  const owner = { 'x-user': 'owner@example.test' };
+  try {
+    const uploaded = await fetch(`${base}/uploads`, {
+      method: 'POST', headers: { ...owner, 'x-file-name': 'meeting.webm' }, body: 'streamed-source',
+    });
+    const media = await uploaded.json();
+    const directory = jobs.directory(media.id);
+    fs.writeFileSync(path.join(directory, 'playback.webm'), 'indexed-playback');
+    jobs.write(media.id, 'status.json', { status: 'ready' });
+    workers[0].emit('close', 0);
+    const view = await (await fetch(`${base}/${media.id}`, { headers: owner })).json();
+    assert.match(view.src, /\/content\?v=\d+$/);
+    const response = await fetch(`${base}/${media.id}/content`, { headers: { ...owner, Range: 'bytes=8-11' } });
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get('content-range'), 'bytes 8-11/16');
+    assert.equal(await response.text(), 'play');
+    assert.equal(fs.readFileSync(path.join(directory, 'source.webm'), 'utf8'), 'streamed-source');
+    const denied = await fetch(`${base}/${media.id}/content`, { headers: { 'x-user': 'other@example.test' } });
+    assert.equal(denied.status, 404);
+  } finally { await new Promise(resolve => server.close(resolve)); cleanup(root); }
+});
+
 test('multi-track deferred upload attaches isolated speaker tracks before enqueueing worker', async () => {
   const { root, jobs, workers, app } = fixture();
   const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
