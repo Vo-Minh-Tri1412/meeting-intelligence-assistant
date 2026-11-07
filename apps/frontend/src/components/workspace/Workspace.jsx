@@ -1,22 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
-  FiFileText, FiFilm, FiGrid, FiList, FiLogOut, FiPlus, FiRefreshCw,
-  FiSearch, FiUploadCloud, FiUsers, FiX,
+  FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiLogOut, FiPlus,
+  FiRefreshCw, FiSearch, FiUploadCloud, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { createMeetApiCall, joinMeetApiCall, logoutApiCall, workspaceApiCall } from "../../service/apiCalls";
+import {
+  createMeetApiCall, joinMeetApiCall, logoutApiCall, updateProfileApiCall, workspaceApiCall,
+} from "../../service/apiCalls";
 import { listMedia, retryMedia, mediaError } from "../../service/mediaApi";
 import {
   actionsError, applyProposal, getActionsState, localInputToIsoWithOffset,
   updateEventItem, updateTaskItem,
 } from "../../service/actionsApi";
+import { listProjects } from "../../service/projectsApi";
 import { formatClock, formatFileSize } from "../../lib/format";
 import StatusBadge, { PROCESSING_STATUSES } from "../common/StatusBadge";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
 import UploadModal from "../modals/UploadModal";
 import TranscriptLabPanel from "./TranscriptLabPanel";
+import ProjectsPanel from "./ProjectsPanel";
+import ScheduleCalendar from "./ScheduleCalendar";
 
 const formatDate = (value) => {
   if (!value) return "No date set";
@@ -24,9 +29,10 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? "Invalid date" : date.toLocaleString("en-US");
 };
 
-const initials = (email = "") => (email || "U").slice(0, 2).toUpperCase();
+const initials = (label = "") => (label || "U").trim().slice(0, 2).toUpperCase();
 
 const VIEW_MAP = {
+  projects: "Projects",
   tasks: "Tasks & deadlines",
   schedule: "Schedule",
   lab: "Transcript lab",
@@ -35,6 +41,7 @@ const VIEW_MAP = {
 };
 
 const VIEW_TO_PARAM = {
+  Projects: "projects",
   "Tasks & deadlines": "tasks",
   Schedule: "schedule",
   "Transcript lab": "lab",
@@ -49,16 +56,31 @@ function Workspace() {
   const initialView = VIEW_MAP[searchParams.get("view")] || "Tasks & deadlines";
   const [activeView, setActiveView] = useState(initialView);
   const [workspace, setWorkspace] = useState(null);
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState(
+    () => window.localStorage.getItem("mia_selected_project_id") || "",
+  );
   const [uploads, setUploads] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
   const [transcriptRuns, setTranscriptRuns] = useState([]);
   const [query, setQuery] = useState("");
+
+  // Modals
   const [showNewMeeting, setShowNewMeeting] = useState(false);
   const [showJoinMeeting, setShowJoinMeeting] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [showNewTask, setShowNewTask] = useState(false);
   const [showNewEvent, setShowNewEvent] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+
+  // Profile Display Name state
+  const [displayNameDraft, setDisplayNameDraft] = useState("");
+
+  // Modal shared project scope
+  const [modalProjectId, setModalProjectId] = useState("");
+
+  // Meeting modal state
   const [meetingName, setMeetingName] = useState("");
   const [password, setPassword] = useState("");
   const [meetingId, setMeetingId] = useState("");
@@ -83,6 +105,16 @@ function Workspace() {
     setToast(msg);
     window.setTimeout(() => setToast(""), 2800);
   };
+
+  const handleSelectProject = useCallback((nextId) => {
+    const clean = nextId || "";
+    setSelectedProjectId(clean);
+    if (clean) {
+      window.localStorage.setItem("mia_selected_project_id", clean);
+    } else {
+      window.localStorage.removeItem("mia_selected_project_id");
+    }
+  }, []);
 
   useEffect(() => {
     const requested = VIEW_MAP[searchParams.get("view")];
@@ -113,6 +145,9 @@ function Workspace() {
       setTasks(state.tasks || []);
       setEvents(state.events || []);
       setTranscriptRuns(state.transcriptRuns || []);
+      if (Array.isArray(state.projects)) {
+        setProjects(state.projects);
+      }
     } catch (requestError) {
       if (requestError.response?.status === 403) {
         logoutHandle();
@@ -139,16 +174,21 @@ function Workspace() {
     setLoading(true);
     setError("");
     try {
-      const [response, mediaItems, actionState] = await Promise.all([
+      const [response, mediaItems, actionState, projectItems] = await Promise.all([
         workspaceApiCall(),
         listMedia().catch(() => []),
-        getActionsState().catch(() => ({ tasks: [], events: [], transcriptRuns: [] })),
+        getActionsState().catch(() => ({ tasks: [], events: [], transcriptRuns: [], projects: [] })),
+        listProjects().catch(() => null),
       ]);
-      setWorkspace(response.data);
+      const wsData = response.data;
+      setWorkspace(wsData);
       setUploads(mediaItems);
       setTasks(actionState.tasks || []);
       setEvents(actionState.events || []);
       setTranscriptRuns(actionState.transcriptRuns || []);
+      const mergedProjects = projectItems || actionState.projects || wsData?.projects || [];
+      setProjects(mergedProjects);
+      setDisplayNameDraft(wsData?.user?.displayName || "");
     } catch (requestError) {
       if (requestError.response?.status === 403) {
         logoutHandle();
@@ -169,6 +209,15 @@ function Workspace() {
     loadWorkspace();
   }, [loggedIn, loadWorkspace, navigate]);
 
+  // Clear stale selectedProjectId if project was deleted
+  useEffect(() => {
+    if (!loading && selectedProjectId && projects.length > 0) {
+      if (!projects.some((p) => p.id === selectedProjectId)) {
+        handleSelectProject("");
+      }
+    }
+  }, [loading, projects, selectedProjectId, handleSelectProject]);
+
   const hasBusyUploads = uploads.some((item) => PROCESSING_STATUSES.includes(item.status));
   useEffect(() => {
     if (!loggedIn || !hasBusyUploads) return undefined;
@@ -176,32 +225,163 @@ function Workspace() {
     return () => window.clearInterval(timer);
   }, [loggedIn, hasBusyUploads, loadUploads]);
 
+  const projectsById = useMemo(() => {
+    const map = {};
+    for (const p of projects) map[p.id] = p;
+    return map;
+  }, [projects]);
+
+  const activeProject = selectedProjectId ? projectsById[selectedProjectId] || null : null;
+  const memberDirectory = workspace?.memberDirectory || {};
+
+  const resolveEmailLabel = useCallback((email) => {
+    if (!email) return "Unknown user";
+    const key = String(email).toLowerCase();
+    const mapped = memberDirectory[key];
+    if (mapped && mapped.toLowerCase() !== key) {
+      return `${mapped} (${email})`;
+    }
+    return email;
+  }, [memberDirectory]);
+
+  // Project-scoped collections
   const meetings = workspace?.meetings || [];
-  const openTasksCount = tasks.filter((t) => t.status === "open").length;
-  const scheduledEventsCount = events.filter((e) => e.status === "scheduled").length;
+  const scopedTasks = useMemo(
+    () => (selectedProjectId ? tasks.filter((t) => t.projectId === selectedProjectId) : tasks),
+    [tasks, selectedProjectId],
+  );
+  const scopedEvents = useMemo(
+    () => (selectedProjectId ? events.filter((e) => e.projectId === selectedProjectId) : events),
+    [events, selectedProjectId],
+  );
+  const scopedUploads = useMemo(
+    () => (selectedProjectId ? uploads.filter((u) => u.projectId === selectedProjectId) : uploads),
+    [uploads, selectedProjectId],
+  );
+  const scopedMeetings = useMemo(
+    () => (selectedProjectId ? meetings.filter((m) => m.projectId === selectedProjectId) : meetings),
+    [meetings, selectedProjectId],
+  );
+  const scopedRuns = useMemo(
+    () => (selectedProjectId ? transcriptRuns.filter((r) => r.projectId === selectedProjectId) : transcriptRuns),
+    [transcriptRuns, selectedProjectId],
+  );
 
-  const filteredMeetings = useMemo(() => meetings.filter((meeting) =>
-    `${meeting.name || ""} ${meeting.meetId || ""} ${meeting.owner?.emailId || ""}`
-      .toLowerCase().includes(query.toLowerCase()),
-  ), [meetings, query]);
+  const openTasksCount = scopedTasks.filter((t) => t.status === "open").length;
+  const scheduledEventsCount = scopedEvents.filter((e) => e.status === "scheduled").length;
 
-  const filteredUploads = useMemo(() => uploads
-    .filter((item) => `${item.title || ""} ${item.kind || ""} ${item.status || ""}`.toLowerCase().includes(query.toLowerCase()))
+  const filteredMeetings = useMemo(() => scopedMeetings.filter((meeting) => {
+    const projName = meeting.projectId ? projectsById[meeting.projectId]?.name || "" : "";
+    return `${meeting.name || ""} ${meeting.meetId || ""} ${meeting.owner?.emailId || ""} ${projName}`
+      .toLowerCase().includes(query.toLowerCase());
+  }), [scopedMeetings, projectsById, query]);
+
+  const filteredUploads = useMemo(() => scopedUploads
+    .filter((item) => {
+      const projName = item.projectId ? projectsById[item.projectId]?.name || "" : "";
+      return `${item.title || ""} ${item.kind || ""} ${item.status || ""} ${projName}`
+        .toLowerCase().includes(query.toLowerCase());
+    })
     .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt)),
-  [uploads, query]);
+  [scopedUploads, projectsById, query]);
 
-  const filteredTasks = useMemo(() => tasks
-    .filter((t) => `${t.title || ""} ${t.owner || ""} ${t.status || ""} ${t.description || ""}`.toLowerCase().includes(query.toLowerCase())),
-  [tasks, query]);
+  const filteredTasks = useMemo(() => scopedTasks
+    .filter((t) => {
+      const projName = t.projectId ? projectsById[t.projectId]?.name || "" : "";
+      return `${t.title || ""} ${t.owner || ""} ${t.status || ""} ${t.description || ""} ${projName}`
+        .toLowerCase().includes(query.toLowerCase());
+    }),
+  [scopedTasks, projectsById, query]);
 
-  const filteredEvents = useMemo(() => events
-    .filter((e) => `${e.title || ""} ${e.location || ""} ${(e.participants || []).join(" ")} ${e.status || ""}`.toLowerCase().includes(query.toLowerCase())),
-  [events, query]);
+  const modalProjectMembers = useMemo(() => {
+    const proj = modalProjectId ? projectsById[modalProjectId] : null;
+    const pool = proj ? proj.members || [] : projects.flatMap((p) => p.members || []);
+    const seen = new Set();
+    const out = [];
+    for (const m of pool) {
+      const formatted = m.email ? `${m.name} <${m.email}>` : m.name;
+      if (formatted && !seen.has(formatted)) {
+        seen.add(formatted);
+        out.push(formatted);
+      }
+    }
+    return out;
+  }, [modalProjectId, projectsById, projects]);
+
+  const openNewTaskModal = (prefillDateKey = "") => {
+    setModalProjectId(selectedProjectId || "");
+    if (prefillDateKey && typeof prefillDateKey === "string") {
+      setTaskDeadlineLocal(`${prefillDateKey}T17:00`);
+    } else {
+      setTaskDeadlineLocal("");
+    }
+    setShowNewTask(true);
+  };
+
+  const openNewEventModal = (prefillDateKey = "") => {
+    setModalProjectId(selectedProjectId || "");
+    if (prefillDateKey && typeof prefillDateKey === "string") {
+      setEventStartLocal(`${prefillDateKey}T09:00`);
+      setEventEndLocal(`${prefillDateKey}T10:00`);
+    } else {
+      setEventStartLocal("");
+      setEventEndLocal("");
+    }
+    if (selectedProjectId && projectsById[selectedProjectId]) {
+      const names = (projectsById[selectedProjectId].members || [])
+        .map((m) => (m.email ? `${m.name} <${m.email}>` : m.name))
+        .filter(Boolean);
+      setEventParticipants(names.join(", "));
+    }
+    setShowNewEvent(true);
+  };
+
+  const openNewMeetingModal = (forProjectId = "") => {
+    const pid = typeof forProjectId === "string" && forProjectId ? forProjectId : (selectedProjectId || "");
+    setModalProjectId(pid);
+    if (pid && projectsById[pid] && !meetingName) {
+      setMeetingName(`${projectsById[pid].name} Sync`);
+    }
+    setShowNewMeeting(true);
+  };
+
+  const handleSaveDisplayName = async (event) => {
+    event.preventDefault();
+    const trimmed = displayNameDraft.trim();
+    if (trimmed.length < 2) {
+      setError("Display name must be at least 2 characters.");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const res = await updateProfileApiCall({ displayName: trimmed });
+      const updatedName = res.data?.displayName || trimmed;
+      setWorkspace((prev) =>
+        prev
+          ? {
+              ...prev,
+              user: { ...prev.user, displayName: updatedName },
+              memberDirectory: {
+                ...(prev.memberDirectory || {}),
+                [String(prev.user?.emailId || "").toLowerCase()]: updatedName,
+              },
+            }
+          : prev,
+      );
+      setShowEditProfile(false);
+      notify(`Display name updated to "${updatedName}".`);
+    } catch (err) {
+      setError(err.response?.data?.msg || "Unable to update display name.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleRetryUpload = async (mediaItem) => {
     setError("");
     try {
-      await retryMedia(mediaItem.id);
+      await retryMedia(mediaItem.id, { profile: "deep" });
       await loadUploads(true);
       notify("Re-queued media processing.");
     } catch (requestError) {
@@ -215,6 +395,17 @@ function Workspace() {
       await updateTaskItem(task.id, { status: nextStatus });
       await loadActions();
       notify(`Task marked as ${nextStatus}.`);
+    } catch (err) {
+      setError(actionsError(err));
+    }
+  };
+
+  const handleAssignTaskProject = async (task, nextProjectId) => {
+    setError("");
+    try {
+      await updateTaskItem(task.id, { projectId: nextProjectId || null });
+      await loadActions();
+      notify(nextProjectId ? "Task linked to project." : "Task moved to personal workspace.");
     } catch (err) {
       setError(actionsError(err));
     }
@@ -239,6 +430,7 @@ function Workspace() {
       await applyProposal({
         proposalId: `manual-task-${Date.now()}`,
         operation: "create_task",
+        projectId: modalProjectId || undefined,
         title: taskTitle.trim(),
         owner: taskOwner.trim() || null,
         deadline: localInputToIsoWithOffset(taskDeadlineLocal),
@@ -248,7 +440,7 @@ function Workspace() {
       setTaskDeadlineLocal("");
       setShowNewTask(false);
       await loadActions();
-      notify("Task added to workspace.");
+      notify("Task added to workspace & calendar.");
     } catch (err) {
       setError(actionsError(err));
     } finally {
@@ -264,6 +456,7 @@ function Workspace() {
       await applyProposal({
         proposalId: `manual-event-${Date.now()}`,
         operation: "create_event",
+        projectId: modalProjectId || undefined,
         title: eventTitle.trim(),
         start: localInputToIsoWithOffset(eventStartLocal),
         end: localInputToIsoWithOffset(eventEndLocal),
@@ -291,7 +484,11 @@ function Workspace() {
     setSaving(true);
     setError("");
     try {
-      await createMeetApiCall({ name: meetingName.trim(), password });
+      await createMeetApiCall({
+        name: meetingName.trim(),
+        password,
+        projectId: modalProjectId || undefined,
+      });
       setMeetingName("");
       setPassword("");
       setShowNewMeeting(false);
@@ -329,6 +526,10 @@ function Workspace() {
     ).filter(Boolean)
     : [];
 
+  const signedInName =
+    workspace?.user?.displayName ||
+    (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
+
   return (
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
@@ -336,20 +537,67 @@ function Workspace() {
           <div className="brand-mark"><FiActivity /></div>
           <div><strong>Connect</strong><span>Meeting Intelligence</span></div>
         </div>
+
         <div className="workspace-project">
-          <span className="eyebrow">SIGNED IN AS</span>
-          <div className="project-picker">{workspace?.user?.emailId || "Loading account"}</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+            <span className="eyebrow">SIGNED IN AS</span>
+            <button
+              type="button"
+              className="edit-name-btn"
+              onClick={() => {
+                setDisplayNameDraft(workspace?.user?.displayName || signedInName);
+                setShowEditProfile(true);
+              }}
+              title="Map your Gmail to your Display Name for transcripts & AI"
+            >
+              <FiEdit2 size={10} /> Edit name
+            </button>
+          </div>
+          <div className="project-picker" style={{ cursor: "default" }}>
+            <span>{signedInName}</span>
+          </div>
+          {workspace?.user?.emailId && (
+            <span className="account-email-sub">{workspace.user.emailId}</span>
+          )}
+
+          <div style={{ marginTop: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span className="eyebrow">PROJECT SCOPE</span>
+              <button
+                type="button"
+                onClick={() => selectView("Projects")}
+                style={{ border: 0, background: "none", color: "#93a8ff", fontSize: 10, fontWeight: 700, cursor: "pointer", padding: 0 }}
+              >
+                Manage
+              </button>
+            </div>
+            <select
+              aria-label="Workspace project filter"
+              className="sidebar-scope-select"
+              value={selectedProjectId}
+              onChange={(e) => handleSelectProject(e.target.value)}
+            >
+              <option value="">All projects ({projects.length})</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({(p.members || []).length})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+
         <nav className="workspace-nav" aria-label="Workspace views">
           <button onClick={() => setShowUpload(true)}>
             <FiUploadCloud /><span>Upload video / audio</span>
           </button>
           {[
+            ["Projects", FiFolder, projects.length],
             ["Tasks & deadlines", FiCheckCircle, openTasksCount],
             ["Schedule", FiCalendar, scheduledEventsCount],
-            ["Transcript lab", FiCpu, transcriptRuns.length],
-            ["Uploaded media", FiFilm, uploads.length],
-            ["Meetings", FiFileText, meetings.length],
+            ["Transcript lab", FiCpu, scopedRuns.length],
+            ["Uploaded media", FiFilm, scopedUploads.length],
+            ["Meetings", FiFileText, scopedMeetings.length],
           ].map(([label, Icon, count]) => (
             <button
               className={activeView === label ? "active" : ""}
@@ -362,54 +610,120 @@ function Workspace() {
             </button>
           ))}
         </nav>
+
         <div className="sidebar-footer">
           <div className="team-label"><FiUsers /> Current meeting members</div>
-          {meetingMembers.length ? meetingMembers.map((email) => (
-            <div className="mini-person" key={email}>
-              <span className="avatar avatar-violet">{initials(email)}</span>
-              <span>{email}</span>
-              <i />
-            </div>
-          )) : <p className="sidebar-empty">No active meeting</p>}
-          <button className="invite-button" onClick={() => setShowNewMeeting(true)}><FiPlus /> New meeting</button>
+          {meetingMembers.length ? meetingMembers.map((email) => {
+            const label = resolveEmailLabel(email);
+            return (
+              <div className="mini-person" key={email} title={email}>
+                <span className="avatar avatar-violet">{initials(label)}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+                <i />
+              </div>
+            );
+          }) : <p className="sidebar-empty">No active meeting</p>}
+          <button className="invite-button" onClick={() => openNewMeetingModal()}><FiPlus /> New meeting</button>
           <button className="invite-button" onClick={() => setShowJoinMeeting(true)}><FiChevronRight /> Join meeting</button>
           <button className="invite-button" onClick={handleSignOut}><FiLogOut /> Sign out</button>
         </div>
       </aside>
 
-      <UploadModal open={showUpload} onClose={() => { setShowUpload(false); loadUploads(true); }} />
+      <UploadModal
+        open={showUpload}
+        projects={projects}
+        defaultProjectId={selectedProjectId}
+        onClose={() => { setShowUpload(false); loadUploads(true); }}
+      />
 
       <main className="workspace-main">
         <header className="workspace-header">
           <div>
-            <p className="breadcrumb">Account <FiChevronRight /> Workspace</p>
+            <p className="breadcrumb">
+              Account <FiChevronRight /> Workspace
+              {activeProject && (
+                <>
+                  <FiChevronRight />
+                  <span style={{ color: "#596be4", fontWeight: 700 }}>{activeProject.name}</span>
+                </>
+              )}
+            </p>
             <h1>{activeView}</h1>
             <p className="header-subtitle">
-              {activeView === "Tasks & deadlines" && "Approved action items and deadlines extracted from your meetings or created in your workspace."}
-              {activeView === "Schedule" && "Approved calendar events with start/end validation and overlap protection."}
-              {activeView === "Transcript lab" && "Test Gemini reasoning and 6-operation action proposals directly on clean benchmark transcripts."}
-              {activeView === "Uploaded media" && "Real uploaded recordings processed by FFmpeg, ASR, and Gemini."}
-              {activeView === "Meetings" && "Create or join up to 6-participant WebRTC rooms with automatic post-meeting AI synthesis."}
+              {activeView === "Projects" && "Maintain persistent project rosters, Gmail mappings, spoken nicknames, and cross-meeting context for Gemini 3.8 Flash."}
+              {activeView === "Tasks & deadlines" && "Approved action items, assignees, approval timestamps, and due deadlines across your projects."}
+              {activeView === "Schedule" && "Visual month calendar unifying scheduled events, task deadlines, and exact approval dates."}
+              {activeView === "Transcript lab" && "Test Gemini 3.8 Flash HIGH reasoning and 6-operation action proposals directly on clean transcripts."}
+              {activeView === "Uploaded media" && "Real recordings processed by isolated-speaker ASR and Gemini 3.8 Flash HIGH thinking."}
+              {activeView === "Meetings" && "Create or join up to 6-participant WebRTC rooms with pre-join lobby and automatic AI synthesis."}
             </p>
           </div>
           <div className="header-actions">
             <button className="icon-button" aria-label="Refresh workspace" title="Refresh" onClick={loadWorkspace}>
               <FiRefreshCw />
             </button>
-            <button className="new-meeting-button" onClick={() => selectView("Transcript lab")}>
-              <FiCpu /> Transcript lab
+            <button className="new-meeting-button" onClick={() => selectView("Projects")}>
+              <FiFolder /> Projects
             </button>
             <button className="new-meeting-button" onClick={() => setShowUpload(true)}>
               <FiUploadCloud /> Upload media
             </button>
-            <button className="new-meeting-button" onClick={() => setShowNewMeeting(true)}>
+            <button className="new-meeting-button" onClick={() => openNewMeetingModal()}>
               <FiPlus /> New meeting
             </button>
-            <span className="avatar avatar-indigo" title={workspace?.user?.emailId || ""}>
-              {initials(workspace?.user?.emailId)}
+            <span
+              className="avatar avatar-indigo"
+              title={`${signedInName} (${workspace?.user?.emailId || ""})`}
+              style={{ cursor: "pointer" }}
+              onClick={() => {
+                setDisplayNameDraft(workspace?.user?.displayName || signedInName);
+                setShowEditProfile(true);
+              }}
+            >
+              {initials(signedInName)}
             </span>
           </div>
         </header>
+
+        {activeProject && activeView !== "Projects" && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              marginBottom: 18,
+              padding: "10px 16px",
+              borderRadius: 10,
+              background: "#eef0ff",
+              border: "1px solid #d6dcff",
+              fontSize: 12,
+              color: "#2b3a67",
+            }}
+          >
+            <span>
+              <strong style={{ color: "#485bd5" }}>Active project filter:</strong> {activeProject.name} ·{" "}
+              {(activeProject.members || []).length} team member{(activeProject.members || []).length === 1 ? "" : "s"}
+            </span>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => selectView("Projects")}
+                style={{ border: 0, background: "none", color: "#485bd5", fontWeight: 700, cursor: "pointer", fontSize: 12 }}
+              >
+                Edit roster
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectProject("")}
+                style={{ border: 0, background: "none", color: "#64748b", fontWeight: 600, cursor: "pointer", fontSize: 12 }}
+              >
+                Show all projects ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {error && <div className="workspace-error" role="alert">{error}</div>}
 
@@ -417,13 +731,29 @@ function Workspace() {
           <section className="empty-state-panel">
             <div className="empty-icon"><FiRefreshCw /></div>
             <h2>Loading workspace</h2>
-            <p>Fetching your tasks, schedule, uploads, and meetings from MongoDB.</p>
+            <p>Fetching your projects, tasks, calendar, uploads, and meetings from MongoDB.</p>
           </section>
-        ) : activeView === "Transcript lab" ? (
-          <TranscriptLabPanel
+        ) : activeView === "Projects" ? (
+          <ProjectsPanel
+            projects={projects}
             tasks={tasks}
             events={events}
-            runs={transcriptRuns}
+            uploads={uploads}
+            meetings={meetings}
+            currentUser={workspace?.user}
+            selectedProjectId={selectedProjectId}
+            onSelectProject={handleSelectProject}
+            onProjectsChanged={loadWorkspace}
+            onStartProjectMeeting={(projId) => openNewMeetingModal(projId)}
+            notify={notify}
+          />
+        ) : activeView === "Transcript lab" ? (
+          <TranscriptLabPanel
+            tasks={scopedTasks}
+            events={scopedEvents}
+            runs={scopedRuns}
+            projects={projects}
+            selectedProjectId={selectedProjectId}
             onStateChanged={loadActions}
           />
         ) : activeView === "Tasks & deadlines" ? (
@@ -439,86 +769,120 @@ function Workspace() {
               <div className="status-metric"><span>OPEN</span><strong>{openTasksCount}</strong></div>
               <div className="status-metric">
                 <span>COMPLETED</span>
-                <strong>{tasks.filter((t) => t.status === "completed").length}</strong>
+                <strong>{scopedTasks.filter((t) => t.status === "completed").length}</strong>
               </div>
-              <button className="open-meeting" onClick={() => setShowNewTask(true)}><FiPlus /> Add task</button>
+              <button className="open-meeting" onClick={() => openNewTaskModal()}><FiPlus /> Add task</button>
             </section>
 
             <div className="content-toolbar">
               <div>
-                <h2>Project tasks & deadlines</h2>
+                <h2>Project tasks &amp; deadlines</h2>
                 <span className="section-count">{filteredTasks.length} records</span>
               </div>
               <div className="toolbar-controls">
                 <label className="search-field">
                   <FiSearch />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks or owners" />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks, owners, projects" />
                 </label>
-                <button className="approve-button" onClick={() => setShowNewTask(true)}>
+                <button className="approve-button" onClick={() => openNewTaskModal()}>
                   <FiPlus /> New task
                 </button>
               </div>
             </div>
 
             <div className="proposal-grid">
-              {filteredTasks.map((task) => (
-                <article className={`proposal-card ${task.status === "completed" ? "approved" : ""}`} key={task.id}>
-                  <div className="proposal-topline">
-                    <span className={`type-pill ${task.status === "completed" ? "blue" : task.status === "cancelled" ? "orange" : "purple"}`}>
-                      {(task.status || "open").toUpperCase()}
-                    </span>
-                    <span className="proposal-id">v{task.version || 1}</span>
-                  </div>
-                  <h3>{task.title}</h3>
-                  <p className="proposal-detail">
-                    {task.description || "Approved workspace deliverable."}
-                  </p>
-                  <div className="evidence">
-                    <FiClock />
-                    <div>
-                      <q>Deadline: {task.deadline ? formatDate(task.deadline) : "No deadline specified"}</q>
-                      <small>Assignee: {task.owner || "Unassigned"}</small>
+              {filteredTasks.map((task) => {
+                const proj = task.projectId ? projectsById[task.projectId] : null;
+                return (
+                  <article className={`proposal-card ${task.status === "completed" ? "approved" : ""}`} key={task.id}>
+                    <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <span className={`type-pill ${task.status === "completed" ? "blue" : task.status === "cancelled" ? "orange" : "purple"}`}>
+                          {(task.status || "open").toUpperCase()}
+                        </span>
+                        {proj && (
+                          <span className="type-pill blue" title={`Project: ${proj.name}`}>
+                            📁 {proj.name}
+                          </span>
+                        )}
+                      </div>
+                      <span className="proposal-id">v{task.version || 1}</span>
                     </div>
-                  </div>
-                  <div className="proposal-meta">
-                    <span>{task.sourceMediaId ? "Source: Media upload" : task.sourceRunId ? "Source: Transcript lab" : "Source: Manual"}</span>
-                    <span>Updated {formatDate(task.updatedAt)}</span>
-                  </div>
-                  <div className="card-actions">
-                    {task.sourceMediaId && (
-                      <button className="cancel-button" onClick={() => navigate(`/media/${task.sourceMediaId}?tab=analysis`)}>
-                        Open recording
+                    <h3>{task.title}</h3>
+                    <p className="proposal-detail">
+                      {task.description || "Approved workspace deliverable."}
+                    </p>
+                    <div className="evidence">
+                      <FiClock />
+                      <div>
+                        <q>Deadline: {task.deadline ? formatDate(task.deadline) : "No deadline specified"}</q>
+                        <small>
+                          Assignee: {task.owner || "Unassigned"} · Approved: {formatDate(task.createdAt || task.updatedAt)}
+                        </small>
+                      </div>
+                    </div>
+                    <div className="proposal-meta" style={{ flexWrap: "wrap", gap: 8 }}>
+                      <span>{task.sourceMediaId ? "Source: Recording" : task.sourceRunId ? "Source: Transcript lab" : "Source: Manual"}</span>
+                      {projects.length > 0 && (
+                        <select
+                          aria-label="Assign task project"
+                          value={task.projectId || ""}
+                          onChange={(e) => handleAssignTaskProject(task, e.target.value)}
+                          style={{
+                            border: "1px solid #dfe4ed",
+                            borderRadius: 5,
+                            padding: "2px 6px",
+                            fontSize: 10,
+                            background: "#f8fafc",
+                            color: "#334155",
+                          }}
+                        >
+                          <option value="">Personal (no project)</option>
+                          {projects.map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    <div className="card-actions">
+                      {task.sourceMediaId && (
+                        <button className="cancel-button" onClick={() => navigate(`/media/${task.sourceMediaId}?tab=analysis`)}>
+                          Open recording
+                        </button>
+                      )}
+                      <button className="cancel-button" onClick={() => selectView("Schedule")}>
+                        View on calendar
                       </button>
-                    )}
-                    {task.status !== "cancelled" && (
-                      <button className="cancel-button" onClick={() => handleToggleTaskStatus(task, "cancelled")}>
-                        Cancel
-                      </button>
-                    )}
-                    {task.status !== "completed" ? (
-                      <button className="approve-button" onClick={() => handleToggleTaskStatus(task, "completed")}>
-                        Mark done
-                      </button>
-                    ) : (
-                      <button className="approve-button" onClick={() => handleToggleTaskStatus(task, "open")}>
-                        Reopen
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
+                      {task.status !== "cancelled" && (
+                        <button className="cancel-button" onClick={() => handleToggleTaskStatus(task, "cancelled")}>
+                          Cancel
+                        </button>
+                      )}
+                      {task.status !== "completed" ? (
+                        <button className="approve-button" onClick={() => handleToggleTaskStatus(task, "completed")}>
+                          Mark done
+                        </button>
+                      ) : (
+                        <button className="approve-button" onClick={() => handleToggleTaskStatus(task, "open")}>
+                          Reopen
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
             {!filteredTasks.length && (
               <section className="empty-state-panel">
                 <div className="empty-icon"><FiCheckCircle /></div>
                 <h2>No tasks or deadlines yet</h2>
-                <p>Run Gemini analysis on an uploaded recording or in the Transcript Lab, then click Approve & save to populate your project board.</p>
+                <p>Run Gemini analysis on an uploaded recording or in the Transcript Lab, then click Approve &amp; save to populate your project board and calendar.</p>
                 <div style={{ display: "inline-flex", gap: 10 }}>
-                  <button className="new-meeting-button" onClick={() => selectView("Transcript lab")}>
-                    <FiCpu /> Try Transcript Lab
+                  <button className="new-meeting-button" onClick={() => selectView("Projects")}>
+                    <FiFolder /> Configure Project
                   </button>
-                  <button className="new-meeting-button" onClick={() => setShowNewTask(true)}>
+                  <button className="new-meeting-button" onClick={() => openNewTaskModal()}>
                     <FiPlus /> Create task manually
                   </button>
                 </div>
@@ -526,102 +890,18 @@ function Workspace() {
             )}
           </>
         ) : activeView === "Schedule" ? (
-          <>
-            <section className="status-strip">
-              <div className="status-intro">
-                <span className={`live-pulse ${scheduledEventsCount ? "" : "offline"}`} />
-                <div>
-                  <strong>{scheduledEventsCount ? `${scheduledEventsCount} upcoming scheduled events` : "No scheduled events"}</strong>
-                  <span>Validated calendar intervals approved from Gemini proposals or added directly</span>
-                </div>
-              </div>
-              <div className="status-metric"><span>SCHEDULED</span><strong>{scheduledEventsCount}</strong></div>
-              <div className="status-metric">
-                <span>CANCELLED</span>
-                <strong>{events.filter((e) => e.status === "cancelled").length}</strong>
-              </div>
-              <button className="open-meeting" onClick={() => setShowNewEvent(true)}><FiPlus /> Schedule event</button>
-            </section>
-
-            <div className="content-toolbar">
-              <div>
-                <h2>Project schedule & calendar</h2>
-                <span className="section-count">{filteredEvents.length} records</span>
-              </div>
-              <div className="toolbar-controls">
-                <label className="search-field">
-                  <FiSearch />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search schedule" />
-                </label>
-                <button className="approve-button" onClick={() => setShowNewEvent(true)}>
-                  <FiPlus /> Schedule event
-                </button>
-              </div>
-            </div>
-
-            <div className="proposal-grid">
-              {filteredEvents.map((ev) => (
-                <article className={`proposal-card ${ev.status === "scheduled" ? "approved" : ""}`} key={ev.id}>
-                  <div className="proposal-topline">
-                    <span className={`type-pill ${ev.status === "cancelled" ? "orange" : "blue"}`}>
-                      {(ev.status || "scheduled").toUpperCase()}
-                    </span>
-                    <span className="proposal-id">v{ev.version || 1}</span>
-                  </div>
-                  <h3>{ev.title}</h3>
-                  <p className="proposal-detail">
-                    {ev.description || (ev.location ? `Location: ${ev.location}` : "Scheduled team session.")}
-                  </p>
-                  <div className="evidence">
-                    <FiCalendar />
-                    <div>
-                      <q>{formatDate(ev.start)} → {formatDate(ev.end)}</q>
-                      <small>
-                        Participants: {ev.participants?.length ? ev.participants.join(", ") : "All team members"}
-                        {ev.location ? ` · ${ev.location}` : ""}
-                      </small>
-                    </div>
-                  </div>
-                  <div className="proposal-meta">
-                    <span>{ev.sourceMediaId ? "From recording" : ev.sourceRunId ? "From Transcript Lab" : "Manual"}</span>
-                    <span>Updated {formatDate(ev.updatedAt)}</span>
-                  </div>
-                  <div className="card-actions">
-                    {ev.sourceMediaId && (
-                      <button className="cancel-button" onClick={() => navigate(`/media/${ev.sourceMediaId}?tab=analysis`)}>
-                        Open recording
-                      </button>
-                    )}
-                    {ev.status === "scheduled" ? (
-                      <button className="cancel-button" onClick={() => handleToggleEventStatus(ev, "cancelled")}>
-                        Cancel event
-                      </button>
-                    ) : (
-                      <button className="approve-button" onClick={() => handleToggleEventStatus(ev, "scheduled")}>
-                        Restore event
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-
-            {!filteredEvents.length && (
-              <section className="empty-state-panel">
-                <div className="empty-icon"><FiCalendar /></div>
-                <h2>No calendar events scheduled yet</h2>
-                <p>Approve a SCHEDULE EVENT proposal from Gemini or add a meeting slot directly.</p>
-                <div style={{ display: "inline-flex", gap: 10 }}>
-                  <button className="new-meeting-button" onClick={() => selectView("Transcript lab")}>
-                    <FiCpu /> Try Transcript Lab
-                  </button>
-                  <button className="new-meeting-button" onClick={() => setShowNewEvent(true)}>
-                    <FiPlus /> Schedule event
-                  </button>
-                </div>
-              </section>
-            )}
-          </>
+          <ScheduleCalendar
+            events={scopedEvents}
+            tasks={scopedTasks}
+            projectsById={projectsById}
+            query={query}
+            onQueryChange={setQuery}
+            onOpenNewEvent={openNewEventModal}
+            onOpenNewTask={openNewTaskModal}
+            onToggleEventStatus={handleToggleEventStatus}
+            onToggleTaskStatus={handleToggleTaskStatus}
+            onOpenRecording={(mediaId) => navigate(`/media/${mediaId}?tab=analysis`)}
+          />
         ) : activeView === "Uploaded media" ? (
           <>
             <section className="status-strip">
@@ -632,23 +912,23 @@ function Workspace() {
                   <span>{hasBusyUploads ? "Auto-refreshing status every 3 seconds" : "Upload an audio or video file to transcribe and analyze"}</span>
                 </div>
               </div>
-              <div className="status-metric"><span>UPLOADS</span><strong>{uploads.length}</strong></div>
+              <div className="status-metric"><span>UPLOADS</span><strong>{scopedUploads.length}</strong></div>
               <div className="status-metric">
                 <span>AI ANALYZED</span>
-                <strong>{uploads.filter((u) => u.assistantStatus === "completed").length}</strong>
+                <strong>{scopedUploads.filter((u) => u.assistantStatus === "completed").length}</strong>
               </div>
               <button className="open-meeting" onClick={() => loadUploads(false)}><FiRefreshCw /> Refresh</button>
             </section>
 
             <div className="content-toolbar">
               <div>
-                <h2>Your uploaded recordings</h2>
+                <h2>Recorded &amp; uploaded meetings</h2>
                 <span className="section-count">{filteredUploads.length} records</span>
               </div>
               <div className="toolbar-controls">
                 <label className="search-field">
                   <FiSearch />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search uploads" />
+                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search uploads or projects" />
                 </label>
                 <button className={`view-toggle ${!isList ? "selected" : ""}`} aria-label="Grid view" onClick={() => setIsList(false)}><FiGrid /></button>
                 <button className={`view-toggle ${isList ? "selected" : ""}`} aria-label="List view" onClick={() => setIsList(true)}><FiList /></button>
@@ -656,54 +936,62 @@ function Workspace() {
             </div>
 
             <div className={`proposal-grid ${isList ? "list-view" : ""}`}>
-              {filteredUploads.map((item) => (
-                <article className={`proposal-card ${item.status === "ready" ? "approved" : ""}`} key={item.id}>
-                  <div className="proposal-topline">
-                    <span className={`type-pill ${item.kind === "video" ? "purple" : "blue"}`}>
-                      {(item.kind || "media").toUpperCase()}
-                    </span>
-                    <StatusBadge status={item.status} size="xs" />
-                  </div>
-                  <h3>{item.title || "Untitled recording"}</h3>
-                  <p className="proposal-detail">
-                    Duration: {formatClock(item.durationSec)} · Size: {formatFileSize(item.sizeBytes)}
-                    {item.segmentCount ? ` · ${item.segmentCount} ASR segments` : ""}
-                    {item.proposalCount ? ` · ${item.proposalCount} proposals` : ""}
-                  </p>
-                  <div className="evidence">
-                    <FiCalendar />
-                    <div>
-                      <q>
-                        {item.status === "failed" && item.errorMessage
-                          ? item.errorMessage
-                          : item.assistantStatus === "completed"
-                            ? `Gemini (${item.profile || "fast"}) ready${item.proposalCount ? ` · ${item.proposalCount} action proposals` : ""}.`
-                            : item.assistantStatus === "failed"
-                              ? "Gemini analysis failed; ASR transcript is preserved."
-                              : "Open the player to inspect the transcript or run Gemini analysis."}
-                      </q>
-                      <small>Uploaded {formatDate(item.uploadedAt)}</small>
+              {filteredUploads.map((item) => {
+                const proj = item.projectId ? projectsById[item.projectId] : null;
+                return (
+                  <article className={`proposal-card ${item.status === "ready" ? "approved" : ""}`} key={item.id}>
+                    <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <span className={`type-pill ${item.kind === "video" ? "purple" : "blue"}`}>
+                          {(item.kind || "media").toUpperCase()}
+                        </span>
+                        {proj && (
+                          <span className="type-pill orange">📁 {proj.name}</span>
+                        )}
+                      </div>
+                      <StatusBadge status={item.status} size="xs" />
                     </div>
-                  </div>
-                  <div className="proposal-meta">
-                    <span>Profile: {(item.profile || "fast").toUpperCase()}</span>
-                    <span>AI: {item.assistantStatus === "completed" ? "Ready" : item.assistantStatus === "failed" ? "Error" : "Not run"}</span>
-                  </div>
-                  <div className="card-actions">
-                    {item.status === "failed" && (
-                      <button className="cancel-button" onClick={() => handleRetryUpload(item)}>
-                        <FiRefreshCw /> Retry
+                    <h3>{item.title || "Untitled recording"}</h3>
+                    <p className="proposal-detail">
+                      Duration: {formatClock(item.durationSec)} · Size: {formatFileSize(item.sizeBytes)}
+                      {item.segmentCount ? ` · ${item.segmentCount} ASR segments` : ""}
+                      {item.proposalCount ? ` · ${item.proposalCount} proposals` : ""}
+                    </p>
+                    <div className="evidence">
+                      <FiCalendar />
+                      <div>
+                        <q>
+                          {item.status === "failed" && item.errorMessage
+                            ? item.errorMessage
+                            : item.assistantStatus === "completed"
+                              ? `Gemini 3.8 Flash HIGH ready${item.proposalCount ? ` · ${item.proposalCount} action proposals` : ""}.`
+                              : item.assistantStatus === "failed"
+                                ? "Gemini analysis failed; ASR transcript is preserved."
+                                : "Open the player to inspect the transcript or run Gemini analysis."}
+                        </q>
+                        <small>Uploaded {formatDate(item.uploadedAt)}</small>
+                      </div>
+                    </div>
+                    <div className="proposal-meta">
+                      <span>Model: Gemini 3.8 Flash · HIGH</span>
+                      <span>AI: {item.assistantStatus === "completed" ? "Ready" : item.assistantStatus === "failed" ? "Error" : "Pending"}</span>
+                    </div>
+                    <div className="card-actions">
+                      {item.status === "failed" && (
+                        <button className="cancel-button" onClick={() => handleRetryUpload(item)}>
+                          <FiRefreshCw /> Retry
+                        </button>
+                      )}
+                      <button className="approve-button" onClick={() => navigate(`/media/${item.id}`)}>
+                        Open player
                       </button>
-                    )}
-                    <button className="approve-button" onClick={() => navigate(`/media/${item.id}`)}>
-                      Open player
-                    </button>
-                    <button className="approve-button" onClick={() => navigate(`/media/${item.id}?tab=analysis`)}>
-                      AI Analysis
-                    </button>
-                  </div>
-                </article>
-              ))}
+                      <button className="approve-button" onClick={() => navigate(`/media/${item.id}?tab=analysis`)}>
+                        AI Analysis
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
             {!filteredUploads.length && (
@@ -713,7 +1001,7 @@ function Workspace() {
                 <p>
                   {query.trim()
                     ? `No uploaded recording matched "${query.trim()}".`
-                    : "Upload a meeting video or WAV/MP3 audio file to run ASR transcription and Gemini analysis."}
+                    : "Upload a meeting video or WAV/MP3 audio file to run ASR transcription and Gemini 3.8 Flash HIGH analysis."}
                 </p>
                 <button className="new-meeting-button" onClick={() => setShowUpload(true)}>
                   <FiUploadCloud /> Upload video / audio
@@ -728,10 +1016,10 @@ function Workspace() {
                 <span className={`live-pulse ${workspace?.currentMeeting ? "" : "offline"}`} />
                 <div>
                   <strong>{workspace?.currentMeeting?.name || "No active meeting"}</strong>
-                  <span>{workspace?.currentMeeting ? "Meeting available (up to 6 participants)" : "Create or join a meeting to begin"}</span>
+                  <span>{workspace?.currentMeeting ? "Meeting available (up to 6 participants · Lobby Cam/Mic OFF by default)" : "Create or join a meeting to begin"}</span>
                 </div>
               </div>
-              <div className="status-metric"><span>MEETINGS</span><strong>{meetings.length}</strong></div>
+              <div className="status-metric"><span>MEETINGS</span><strong>{scopedMeetings.length}</strong></div>
               <div className="status-metric"><span>MAX CAPACITY</span><strong>6 peers</strong></div>
               <button className="open-meeting" onClick={loadWorkspace}><FiRefreshCw /> Refresh</button>
             </section>
@@ -740,10 +1028,13 @@ function Workspace() {
               <div className="toolbar-controls">
                 <label className="search-field">
                   <FiSearch />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search meetings" />
+                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search meetings or projects" />
                 </label>
-                <button className="approve-button" onClick={() => setShowJoinMeeting(true)}>
+                <button className="cancel-button" onClick={() => setShowJoinMeeting(true)}>
                   Join by ID
+                </button>
+                <button className="approve-button" onClick={() => openNewMeetingModal()}>
+                  <FiPlus /> New meeting
                 </button>
               </div>
             </div>
@@ -752,28 +1043,37 @@ function Workspace() {
                 const count = Array.isArray(meeting.participants) && meeting.participants.length
                   ? meeting.participants.length
                   : (meeting.user?.emailId ? 2 : 1);
+                const proj = meeting.projectId ? projectsById[meeting.projectId] : null;
+                const ownerLabel = resolveEmailLabel(meeting.owner?.emailId);
                 return (
                   <article className="proposal-card" key={meeting.meetId}>
-                    <div className="proposal-topline">
-                      <span className="type-pill purple">{meeting.name || "Meeting"}</span>
+                    <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <span className="type-pill purple">{meeting.name || "Meeting"}</span>
+                        {proj && <span className="type-pill blue">📁 {proj.name}</span>}
+                      </div>
                       <span className="proposal-id">{meeting.meetId}</span>
                     </div>
-                    <h3>{meeting.owner?.emailId === workspace?.user?.emailId ? "Owned meeting" : "Joined meeting"}</h3>
-                    <p className="proposal-detail">Created by {meeting.owner?.emailId || "unknown user"}.</p>
+                    <h3>{meeting.owner?.emailId === workspace?.user?.emailId ? "Owned meeting" : "Project / Joined meeting"}</h3>
+                    <p className="proposal-detail">Created by {ownerLabel}.</p>
                     <div className="evidence">
                       <FiCalendar />
                       <div>
-                        <q>WebRTC room with automatic post-meeting AI synthesis.</q>
+                        <q>
+                          {proj
+                            ? `Linked to "${proj.name}" — team roster & Gmail mapping auto-loaded for AI.`
+                            : "WebRTC room with pre-join lobby and automatic post-meeting AI synthesis."}
+                        </q>
                         <small>{formatDate(meeting.createdAt)}</small>
                       </div>
                     </div>
                     <div className="proposal-meta">
-                      <span><span className="avatar avatar-violet">{initials(meeting.owner?.emailId)}</span>{meeting.owner?.emailId || "Unknown owner"}</span>
+                      <span><span className="avatar avatar-violet">{initials(ownerLabel)}</span>{ownerLabel}</span>
                       <span><FiUsers />{count} / 6 participants</span>
                     </div>
                     <div className="card-actions">
                       <button className="approve-button" onClick={() => navigate(`/meet/${meeting.meetId}`)}>Join video meeting</button>
-                      <button className="approve-button" onClick={() => { navigator.clipboard?.writeText(meeting.meetId); notify("Copied meeting ID."); }}>Copy ID</button>
+                      <button className="cancel-button" onClick={() => { navigator.clipboard?.writeText(meeting.meetId); notify("Copied meeting ID."); }}>Copy ID</button>
                     </div>
                   </article>
                 );
@@ -783,13 +1083,42 @@ function Workspace() {
               <section className="empty-state-panel">
                 <div className="empty-icon"><FiFileText /></div>
                 <h2>No meetings found</h2>
-                <p>Create or join a meeting to start video.</p>
-                <button className="new-meeting-button" onClick={() => setShowNewMeeting(true)}><FiPlus /> Create meeting</button>
+                <p>Create a project-linked meeting or join by ID to start collaborating.</p>
+                <button className="new-meeting-button" onClick={() => openNewMeetingModal()}><FiPlus /> Create meeting</button>
               </section>
             )}
           </>
         )}
       </main>
+
+      {showEditProfile && (
+        <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setShowEditProfile(false)}>
+          <form className="meeting-modal" onSubmit={handleSaveDisplayName}>
+            <button type="button" className="modal-close" onClick={() => setShowEditProfile(false)}><FiX /></button>
+            <div className="modal-icon"><FiEdit2 /></div>
+            <h2>Your Display Name</h2>
+            <p>
+              Map your account (<strong>{workspace?.user?.emailId}</strong>) to your real name so WebRTC video tiles, speaker tracks, and Gemini action items identify you accurately.
+            </p>
+            <label>
+              Display Name *
+              <input
+                required
+                autoFocus
+                minLength={2}
+                maxLength={80}
+                value={displayNameDraft}
+                onChange={(e) => setDisplayNameDraft(e.target.value)}
+                placeholder="e.g. Võ Minh Trí"
+              />
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="cancel-button" onClick={() => setShowEditProfile(false)}>Cancel</button>
+              <button className="approve-button" disabled={saving} type="submit">{saving ? "Saving..." : "Save name"}</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {showNewTask && (
         <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setShowNewTask(false)}>
@@ -797,9 +1126,33 @@ function Workspace() {
             <button type="button" className="modal-close" onClick={() => setShowNewTask(false)}><FiX /></button>
             <div className="modal-icon"><FiCheckCircle /></div>
             <h2>Add task / deadline</h2>
-            <p>Save a deliverable directly to your workspace MongoDB board.</p>
-            <label>Task title<input required autoFocus value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="e.g. Deploy Azure VM with Caddy HTTPS" /></label>
-            <label>Assignee / Owner<input value={taskOwner} onChange={(e) => setTaskOwner(e.target.value)} placeholder="e.g. Tri" /></label>
+            <p>Save a deliverable directly to your project board and interactive calendar.</p>
+            {projects.length > 0 && (
+              <label>
+                Project
+                <select value={modalProjectId} onChange={(e) => setModalProjectId(e.target.value)}>
+                  <option value="">Personal workspace (no shared project)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>Task title *<input required autoFocus value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder="e.g. Deploy Azure VM with Caddy HTTPS" /></label>
+            <label>
+              Assignee / Owner
+              <input
+                list="manual-task-owners"
+                value={taskOwner}
+                onChange={(e) => setTaskOwner(e.target.value)}
+                placeholder="e.g. Võ Minh Trí <vmtriz234@gmail.com>"
+              />
+              {modalProjectMembers.length > 0 && (
+                <datalist id="manual-task-owners">
+                  {modalProjectMembers.map((m) => <option key={m} value={m} />)}
+                </datalist>
+              )}
+            </label>
             <label>Deadline (optional)<input type="datetime-local" value={taskDeadlineLocal} onChange={(e) => setTaskDeadlineLocal(e.target.value)} /></label>
             <div className="modal-actions">
               <button type="button" className="cancel-button" onClick={() => setShowNewTask(false)}>Cancel</button>
@@ -815,8 +1168,31 @@ function Workspace() {
             <button type="button" className="modal-close" onClick={() => setShowNewEvent(false)}><FiX /></button>
             <div className="modal-icon"><FiCalendar /></div>
             <h2>Schedule calendar event</h2>
-            <p>Add a validated time slot (end time must be strictly after start time).</p>
-            <label>Event title<input required autoFocus value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="e.g. Sprint Demo Rehearsal" /></label>
+            <p>Add a validated time slot to your interactive schedule calendar.</p>
+            {projects.length > 0 && (
+              <label>
+                Project
+                <select
+                  value={modalProjectId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    setModalProjectId(pid);
+                    if (pid && projectsById[pid] && !eventParticipants.trim()) {
+                      const names = (projectsById[pid].members || [])
+                        .map((m) => (m.email ? `${m.name} <${m.email}>` : m.name))
+                        .filter(Boolean);
+                      setEventParticipants(names.join(", "));
+                    }
+                  }}
+                >
+                  <option value="">Personal workspace (no shared project)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>Event title *<input required autoFocus value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder="e.g. Sprint Demo Rehearsal" /></label>
             <label>Start time *<input required type="datetime-local" value={eventStartLocal} onChange={(e) => setEventStartLocal(e.target.value)} /></label>
             <label>End time *<input required type="datetime-local" value={eventEndLocal} onChange={(e) => setEventEndLocal(e.target.value)} /></label>
             <label>Participants (comma-separated)<input value={eventParticipants} onChange={(e) => setEventParticipants(e.target.value)} placeholder="e.g. Tri, Quan, Minh" /></label>
@@ -833,11 +1209,24 @@ function Workspace() {
         <div className="workspace-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowNewMeeting(false)}>
           <form className="meeting-modal" onSubmit={createMeeting}>
             <button type="button" className="modal-close" onClick={() => setShowNewMeeting(false)}><FiX /></button>
-            <div className="modal-icon"><FiUploadCloud /></div>
+            <div className="modal-icon"><FiUsers /></div>
             <h2>Create a meeting</h2>
-            <p>This creates a real WebRTC meeting room stored in MongoDB.</p>
-            <label>Meeting name<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder="Meeting name" /></label>
-            <label>Meeting password<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label>
+            <p>Link a Project so all team members can join and Gemini automatically knows every participant’s Gmail &amp; aliases.</p>
+            {projects.length > 0 && (
+              <label>
+                Project context (recommended)
+                <select value={modalProjectId} onChange={(e) => setModalProjectId(e.target.value)}>
+                  <option value="">Standalone meeting (no project)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({(p.members || []).length} members)
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>Meeting name *<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder="e.g. Weekly Architecture Sync" /></label>
+            <label>Meeting password *<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label>
             <div className="modal-actions">
               <button type="button" className="cancel-button" onClick={() => setShowNewMeeting(false)}>Cancel</button>
               <button className="approve-button" disabled={saving} type="submit">{saving ? "Creating..." : "Create meeting"} <FiChevronRight /></button>
@@ -852,7 +1241,7 @@ function Workspace() {
             <button type="button" className="modal-close" onClick={() => setShowJoinMeeting(false)}><FiX /></button>
             <div className="modal-icon"><FiChevronRight /></div>
             <h2>Join a meeting</h2>
-            <p>Enter the meeting ID and password shared by the host.</p>
+            <p>Enter the meeting ID and 6-character password shared by the host.</p>
             <label>Meeting ID<input required autoFocus value={meetingId} onChange={(event) => setMeetingId(event.target.value)} placeholder="Meeting ID" /></label>
             <label>Meeting password<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Exactly 6 characters" /></label>
             <div className="modal-actions">

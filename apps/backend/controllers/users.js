@@ -1,4 +1,4 @@
-import {getUser, addUser} from "../data/users.js"
+import { getUser, addUser, updateUserProfile, cleanDisplayName } from "../data/users.js";
 import hash from "../utils/encryption.js";
 import { validEmail, validPassword } from "../utils/validatiton.js";
 
@@ -34,14 +34,21 @@ export const postLogin = async(req, res)=>{
     }
 
     // set session
-    req.session.user = {emailId:user.emailId, id: user._id};
+    req.session.user = {
+        emailId: user.emailId,
+        id: user._id,
+        displayName: user.displayName || "",
+    };
     //send login success.
-   return res.status(200).json({status: "login successful"});
+   return res.status(200).json({
+       status: "login successful",
+       user: { emailId: user.emailId, displayName: user.displayName || "" },
+   });
 }
 
 export const postSignup = async(req, res)=>{
     //validate the input
-    let {emaildId: email, password} = req.body;
+    let {emaildId: email, password, displayName} = req.body;
     try {
         email = validEmail(email);
         password = validPassword(password);  
@@ -63,7 +70,7 @@ export const postSignup = async(req, res)=>{
     
     //Create user
     try {
-        await addUser(email, password);
+        await addUser(email, password, cleanDisplayName(displayName));
     } catch (error) {
        console.error("Signup database write failed:", error);
        return res.status(503).json({msg:"The database is unavailable. Start MongoDB and try again."});
@@ -71,6 +78,39 @@ export const postSignup = async(req, res)=>{
 
     return res.status(201).json({msg: "sign up successful"});
 }
+
+export const getProfile = async (req, res) => {
+    if (!req.session?.user?.emailId) {
+        return res.status(403).json({ msg: "Please sign in." });
+    }
+    try {
+        const user = await getUser(req.session.user.emailId);
+        return res.status(200).json({
+            user: { emailId: user.emailId, displayName: user.displayName || "" },
+        });
+    } catch {
+        return res.status(500).json({ msg: "Unable to load profile." });
+    }
+};
+
+export const patchProfile = async (req, res) => {
+    if (!req.session?.user?.emailId) {
+        return res.status(403).json({ msg: "Please sign in." });
+    }
+    const displayName = cleanDisplayName(req.body?.displayName);
+    if (!displayName) {
+        return res.status(400).json({ msg: "Display name cannot be empty." });
+    }
+    try {
+        const updated = await updateUserProfile(req.session.user.emailId, { displayName });
+        req.session.user.displayName = updated.displayName || "";
+        return res.status(200).json({
+            user: { emailId: updated.emailId, displayName: updated.displayName || "" },
+        });
+    } catch {
+        return res.status(500).json({ msg: "Unable to update display name." });
+    }
+};
 
 export const getLogout = (req, res) => {
     req.session.destroy((error) => {

@@ -108,6 +108,7 @@ export class MediaJobs {
       durationSec: state.durationSec || document.durationSec || 0,
       status: state.status, errorMessage: state.errorMessage,
       src: `/media/${document.id}/content`, profile: document.profile,
+      projectId: document.projectId || null,
       meetingStartedAt: document.meetingStartedAt || null,
       expectedSpeakers: result?.expected_speakers ?? document.expectedSpeakers ?? null,
       speakerAttributionMode: result?.speaker_attribution_mode || document.speakerAttributionMode || "unspecified",

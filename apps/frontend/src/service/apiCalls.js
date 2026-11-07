@@ -40,6 +40,16 @@ const logoutApiCall = async () => {
   return response;
 };
 
+const getProfileApiCall = async () => {
+  let response = await backend.get("/user/profile");
+  return response.data;
+};
+
+const updateProfileApiCall = async (data) => {
+  let response = await backend.patch("/user/profile", data);
+  return response.data;
+};
+
 export {
   loginApiCall,
   signUpApiCall,
@@ -48,4 +58,6 @@ export {
   joinMeetApiCall,
   ping,
   logoutApiCall,
+  getProfileApiCall,
+  updateProfileApiCall,
 };

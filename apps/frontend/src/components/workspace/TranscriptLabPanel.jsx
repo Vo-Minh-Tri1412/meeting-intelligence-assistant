@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { Brain, FileUp, Play, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Brain, FileUp, FolderKanban, Play, Sparkles } from "lucide-react";
 import ProposalReviewList from "../media/ProposalReviewList";
 import {
   actionsError, analyzeTranscriptRun, localInputToIsoWithOffset,
@@ -64,17 +64,23 @@ export default function TranscriptLabPanel({
   tasks = [],
   events = [],
   runs = [],
+  projects = [],
+  selectedProjectId = "",
   onStateChanged,
 }) {
   const fileRef = useRef(null);
   const [title, setTitle] = useState(PRESETS[0].title);
-  const [profile, setProfile] = useState("deep");
+  const [runProjectId, setRunProjectId] = useState(selectedProjectId || "");
   const [startedLocal, setStartedLocal] = useState(PRESETS[0].startedLocal);
   const [rawText, setRawText] = useState(PRESETS[0].text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [activeRun, setActiveRun] = useState(() => runs[0] || null);
   const [highlightedSegment, setHighlightedSegment] = useState("");
+
+  useEffect(() => {
+    setRunProjectId(selectedProjectId || "");
+  }, [selectedProjectId]);
 
   const applyPreset = (preset) => {
     setTitle(preset.title);
@@ -106,7 +112,8 @@ export default function TranscriptLabPanel({
     try {
       const created = await analyzeTranscriptRun({
         title: title.trim() || "Transcript lab analysis",
-        profile,
+        profile: "deep",
+        projectId: runProjectId || undefined,
         meetingStartedAt: localInputToIsoWithOffset(startedLocal),
         rawText,
       });
@@ -177,15 +184,21 @@ export default function TranscriptLabPanel({
             />
           </label>
           <label className="block text-xs font-semibold text-slate-700">
-            Gemini profile
+            <span className="inline-flex items-center gap-1">
+              <FolderKanban size={12} className="text-indigo-600" /> Project context
+            </span>
             <select
-              value={profile}
+              value={runProjectId}
               disabled={busy}
-              onChange={(e) => setProfile(e.target.value)}
+              onChange={(e) => setRunProjectId(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
             >
-              <option value="fast">Fast (Flash-Lite · Low)</option>
-              <option value="deep">Deep (Flash 3.8 · High)</option>
+              <option value="">Personal workspace</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({(p.members || []).length})
+                </option>
+              ))}
             </select>
           </label>
           <label className="block text-xs font-semibold text-slate-700">
@@ -198,6 +211,17 @@ export default function TranscriptLabPanel({
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
             />
           </label>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <Brain size={14} className="text-indigo-700" /> Gemini 3.8 Flash · HIGH Thinking (non-lite locked)
+          </span>
+          {runProjectId && (
+            <span className="font-medium text-indigo-700">
+              Injecting project roster &amp; prior summaries
+            </span>
+          )}
         </div>
 
         <label className="block text-xs font-semibold text-slate-700">
@@ -290,7 +314,7 @@ export default function TranscriptLabPanel({
             )}
 
             <ProposalReviewList
-              profile={activeRun.profile}
+              profile="deep"
               thoughtSummary={activeRun.thoughtSummary}
               proposalBatch={activeRun.proposalBatch}
               proposals={activeRun.proposals || []}
@@ -298,6 +322,8 @@ export default function TranscriptLabPanel({
               assistantResponse={activeRun.assistantResponse}
               existingTasks={tasks}
               existingEvents={events}
+              projects={projects}
+              defaultProjectId={activeRun.projectId || runProjectId}
               sourceRunId={activeRun.id}
               onSeekSegment={(segmentId) => setHighlightedSegment(segmentId)}
               onStateChanged={onStateChanged}

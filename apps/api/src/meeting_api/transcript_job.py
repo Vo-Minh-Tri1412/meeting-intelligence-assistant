@@ -110,7 +110,7 @@ def parse_transcript_input(
 
 def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> AudioAnalysisResult:
     meeting_id = str(payload.get("meetingId") or "transcript-lab").strip() or "transcript-lab"
-    profile = payload.get("profile") if payload.get("profile") in {"fast", "deep"} else "fast"
+    profile = payload.get("profile") if payload.get("profile") in {"fast", "deep"} else "deep"
     meeting_started_at = parse_started_at(payload.get("meetingStartedAt"))
     transcripts = parse_transcript_input(
         meeting_id,
