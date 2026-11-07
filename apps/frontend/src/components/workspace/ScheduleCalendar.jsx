@@ -537,22 +537,24 @@ export default function ScheduleCalendar({
                         </button>
                       )}
                       {item.kind === "event" ? (
-                        item.status === "scheduled" ? (
-                          <button
-                            type="button"
-                            onClick={() => onToggleEventStatus?.(item.raw, "cancelled")}
-                            className="rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
-                          >
-                            Cancel
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onToggleEventStatus?.(item.raw, "scheduled")}
-                            className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white"
-                          >
-                            Restore
-                          </button>
+                        item.raw.canManage !== false && (
+                          item.status === "scheduled" ? (
+                            <button
+                              type="button"
+                              onClick={() => onToggleEventStatus?.(item.raw, "cancelled")}
+                              className="rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+                            >
+                              Cancel
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onToggleEventStatus?.(item.raw, "scheduled")}
+                              className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white"
+                            >
+                              Restore
+                            </button>
+                          )
                         )
                       ) : item.status !== "completed" ? (
                         <button

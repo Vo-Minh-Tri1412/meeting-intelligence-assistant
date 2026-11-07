@@ -165,6 +165,25 @@ export function registerMeetingHandlers(
     });
   });
 
+  socket.on("meeting:ended-by-host", async (payload) => {
+    const meetingId = payload?.meetingId;
+    const mediaId = payload?.mediaId;
+    const room = currentRoom();
+    if (!room || typeof meetingId !== "string" || room !== `meeting:${meetingId}`) return;
+    try {
+      const meeting = await getMeeting(meetingId);
+      const hostEmail = meeting?.owner?.emailId || "";
+      if (hostEmail && hostEmail !== socket.data.meetingName) return;
+      socket.to(room).emit("meeting:ended-by-host", {
+        meetingId,
+        mediaId: typeof mediaId === "string" ? mediaId : null,
+        hostEmail: socket.data.meetingName,
+      });
+    } catch {
+      /* Ignore lookup error on room teardown */
+    }
+  });
+
   socket.on("meeting:leave", (meetingId) => {
     if (socket.data.meetingRoom === `meeting:${meetingId}`) leave();
   });

@@ -68,7 +68,18 @@ export default function MediaPlayerPage() {
         variant="room"
         title={media?.title || "Uploaded recording"}
         onBack={() => navigate("/workspace?view=uploads")}
-        meta={media && <StatusBadge status={media.status} />}
+        meta={
+          media && (
+            <div className="flex items-center gap-2">
+              <StatusBadge status={media.status} />
+              {media.isHost === false && (
+                <span className="hidden rounded-full border border-primary/25 bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary-200 sm:inline-block">
+                  Shared by {media.hostLabel || "Host"} · View-only
+                </span>
+              )}
+            </div>
+          )
+        }
         actions={<PanelToggleButton open={panelOpen} onClick={() => setPanelOpen(true)} />}
       />
       {error && (

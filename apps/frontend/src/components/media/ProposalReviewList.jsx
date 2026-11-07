@@ -22,6 +22,7 @@ function ProposalCard({
   existingEvents = [],
   projects = [],
   defaultProjectId = "",
+  canApprove = true,
   appliedIds,
   sourceMediaId,
   sourceRunId,
@@ -33,6 +34,7 @@ function ProposalCard({
   const needsTarget = proposal.operation.startsWith("update_") || proposal.operation.startsWith("cancel_");
   const isCancel = proposal.operation.startsWith("cancel_");
   const alreadySaved = appliedIds.has(proposal.proposal_id);
+  const readOnly = !canApprove;
 
   const [title, setTitle] = useState(proposal.title || "");
   const [owner, setOwner] = useState(proposal.owner || "");
@@ -159,7 +161,12 @@ function ProposalCard({
           )}
           {isApproved && (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-              <CheckCircle2 size={12} /> Saved to workspace
+              <CheckCircle2 size={12} /> {readOnly ? "Approved by host · Synced" : "Saved to workspace"}
+            </span>
+          )}
+          {!isApproved && readOnly && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+              <Clock size={12} /> Awaiting host approval
             </span>
           )}
         </div>
@@ -177,7 +184,7 @@ function ProposalCard({
           <label className="block text-xs font-medium text-slate-700">
             Target {isEvent ? "scheduled event" : "workspace task"}
             <select
-              disabled={isApproved || submitting}
+              disabled={isApproved || submitting || readOnly}
               value={targetId}
               onChange={(e) => setTargetId(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -195,7 +202,7 @@ function ProposalCard({
         <label className="block text-xs font-medium text-slate-700">
           Title
           <input
-            disabled={isApproved || submitting || isCancel}
+            disabled={isApproved || submitting || isCancel || readOnly}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
@@ -208,7 +215,7 @@ function ProposalCard({
               <FolderKanban size={12} className="text-indigo-600" /> Project scope
             </span>
             <select
-              disabled={isApproved || submitting}
+              disabled={isApproved || submitting || readOnly}
               value={projectId}
               onChange={(e) => setProjectId(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -229,7 +236,7 @@ function ProposalCard({
               Assignee / Owner
               <input
                 list={`owner-suggestions-${proposal.proposal_id}`}
-                disabled={isApproved || submitting}
+                disabled={isApproved || submitting || readOnly}
                 value={owner}
                 placeholder="e.g. Minh Tri <vmtriz234@gmail.com>"
                 onChange={(e) => setOwner(e.target.value)}
@@ -247,7 +254,7 @@ function ProposalCard({
               Deadline (optional)
               <input
                 type="datetime-local"
-                disabled={isApproved || submitting}
+                disabled={isApproved || submitting || readOnly}
                 value={deadlineLocal}
                 onChange={(e) => setDeadlineLocal(e.target.value)}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -263,7 +270,7 @@ function ProposalCard({
                 Start time *
                 <input
                   type="datetime-local"
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={startLocal}
                   onChange={(e) => setStartLocal(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -273,7 +280,7 @@ function ProposalCard({
                 End time *
                 <input
                   type="datetime-local"
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={endLocal}
                   onChange={(e) => setEndLocal(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
@@ -284,7 +291,7 @@ function ProposalCard({
               <label className="block text-xs font-medium text-slate-700">
                 Participants (comma-separated)
                 <input
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={participantsText}
                   placeholder="e.g. Tri, Quan"
                   onChange={(e) => setParticipantsText(e.target.value)}
@@ -294,7 +301,7 @@ function ProposalCard({
               <label className="block text-xs font-medium text-slate-700">
                 Location / Meeting link
                 <input
-                  disabled={isApproved || submitting}
+                  disabled={isApproved || submitting || readOnly}
                   value={location}
                   placeholder="e.g. Connect Room / Google Meet"
                   onChange={(e) => setLocation(e.target.value)}
@@ -310,7 +317,7 @@ function ProposalCard({
             Notes / Acceptance criteria
             <textarea
               rows={2}
-              disabled={isApproved || submitting}
+              disabled={isApproved || submitting || readOnly}
               value={description}
               placeholder="Optional context grounded in the transcript"
               onChange={(e) => setDescription(e.target.value)}
@@ -376,7 +383,7 @@ function ProposalCard({
         </div>
       )}
 
-      {!isApproved && (
+      {!isApproved && !readOnly && (
         <div className="mt-3 flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
           <button
             type="button"
@@ -412,6 +419,8 @@ export default function ProposalReviewList({
   existingEvents = [],
   projects = [],
   defaultProjectId = "",
+  canApprove = true,
+  hostLabel = "Meeting Host",
   sourceMediaId = null,
   sourceRunId = null,
   onSeekSegment,
@@ -495,11 +504,20 @@ export default function ProposalReviewList({
       )}
 
       <section className="space-y-3">
+        {!canApprove && (
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-950">
+            <strong>Participant view (Host-governed approval):</strong> Proposals are reviewed and approved by{" "}
+            <strong>{hostLabel}</strong>. Every task or calendar event approved by the host syncs automatically to your{" "}
+            <strong>Tasks &amp; deadlines</strong> and <strong>Schedule</strong> calendar.
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
             Action Proposals ({effectiveProposals.length})
           </h3>
-          <span className="text-[11px] text-slate-400">Human approval required</span>
+          <span className="text-[11px] text-slate-400">
+            {canApprove ? "Host approval required" : `Managed by ${hostLabel}`}
+          </span>
         </div>
 
         {effectiveProposals.length > 0 ? (
@@ -511,6 +529,7 @@ export default function ProposalReviewList({
               existingEvents={existingEvents}
               projects={projects}
               defaultProjectId={defaultProjectId}
+              canApprove={canApprove}
               appliedIds={appliedIds}
               sourceMediaId={sourceMediaId}
               sourceRunId={sourceRunId}

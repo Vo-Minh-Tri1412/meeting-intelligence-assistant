@@ -578,6 +578,24 @@ function MeetingRoom() {
       setMessages((current) => [...current, message]);
     });
 
+    socket.on("meeting:ended-by-host", ({ mediaId: sharedMediaId }) => {
+      if (endingRef.current) return;
+      endingRef.current = true;
+      capture.abort();
+      for (const entry of peersRef.current.values()) {
+        entry.pc.close();
+      }
+      peersRef.current.clear();
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      socket.emit("meeting:leave", meetingId);
+      socket.disconnect();
+      if (sharedMediaId) {
+        navigate(`/media/${sharedMediaId}?tab=analysis`, { replace: true });
+      } else {
+        navigate("/workspace?view=meetings", { replace: true });
+      }
+    });
+
     socket.on("disconnect", () => {
       for (const entry of peersRef.current.values()) {
         entry.pc.close();
@@ -633,8 +651,6 @@ function MeetingRoom() {
 
     const captured = await capture.finalize();
 
-    socketRef.current?.emit("meeting:leave", meetingId);
-    socketRef.current?.disconnect();
     for (const entry of peersRef.current.values()) {
       entry.pc.close();
     }
@@ -649,6 +665,8 @@ function MeetingRoom() {
       captured.tracks.length > 0;
 
     if (!shouldSynthesize) {
+      socketRef.current?.emit("meeting:leave", meetingId);
+      socketRef.current?.disconnect();
       navigate("/workspace?view=meetings");
       return;
     }
@@ -683,12 +701,23 @@ function MeetingRoom() {
         invokeLlm: true,
         profile: "deep",
         projectId: projectIdRef.current || undefined,
+        meetId: meetingId,
         meetingStartedAt: captured.startedAtIso,
         participants,
         onProgress: setUploadPct,
       });
+      if (isHostRef.current && socketRef.current?.connected) {
+        socketRef.current.emit("meeting:ended-by-host", {
+          meetingId,
+          mediaId: uploaded.id,
+        });
+      }
+      socketRef.current?.emit("meeting:leave", meetingId);
+      socketRef.current?.disconnect();
       navigate(`/media/${uploaded.id}?tab=analysis`, { replace: true });
     } catch (uploadErr) {
+      socketRef.current?.emit("meeting:leave", meetingId);
+      socketRef.current?.disconnect();
       endingRef.current = false;
       setFinishing(false);
       setError(mediaError(uploadErr));

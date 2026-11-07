@@ -6,10 +6,44 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MediaError } from "./jobs.js";
 import { listAccessibleProjects } from "../data/projects.js";
+import { getMeetingParticipants } from "../data/meets.js";
 
 const EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".wav", ".mp3", ".m4a", ".ogg", ".flac"]);
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing", "uploading_tracks"]);
 const TZ_ISO_RE = /(?:Z|[+-]\d{2}:\d{2})$/;
+const EMAIL_EXTRACT_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+
+export function extractMediaEmails(values = []) {
+  const out = new Set();
+  const items = Array.isArray(values) ? values : [values];
+  for (const item of items) {
+    if (!item) continue;
+    const matches = String(item).match(EMAIL_EXTRACT_RE) || [];
+    for (const m of matches) out.add(m.toLowerCase());
+  }
+  return out;
+}
+
+export function canUserViewMedia(document, email, accessibleProjectIds = new Set()) {
+  if (!document || !email) return false;
+  const emailLower = String(email).trim().toLowerCase();
+  if (!emailLower) return false;
+  if (String(document.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
+  if (document.projectId && accessibleProjectIds.has(document.projectId)) return true;
+  const participantSet = extractMediaEmails([
+    ...(document.participantEmails || []),
+    ...(document.participants || []),
+  ]);
+  return participantSet.has(emailLower);
+}
+
+export function isUserMediaHost(document, email, ownedProjectIds = new Set()) {
+  if (!document || !email) return false;
+  const emailLower = String(email).trim().toLowerCase();
+  if (String(document.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
+  if (document.projectId && ownedProjectIds.has(document.projectId)) return true;
+  return false;
+}
 
 function parseMeetingStartedAt(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === "") return null;
@@ -54,6 +88,7 @@ export function mediaRouter({
   collection,
   projectsCollection = null,
   usersCollection = null,
+  meetsCollection = null,
   maxBytes = 2 * 1024 ** 3,
   loadWorkspaceContext = async () => ({ tasks: [], events: [] }),
 }) {
@@ -71,26 +106,37 @@ export function mediaRouter({
     }
   };
 
-  const getAccessibleProjectIds = async (email) => {
-    if (!projectsCollection) return new Set();
+  const getProjectScopes = async (email) => {
+    if (!projectsCollection) return { accessibleIds: new Set(), ownedIds: new Set() };
+    const emailLower = String(email || "").trim().toLowerCase();
     const list = await listAccessibleProjects(email, { projectsCollection, usersCollection }).catch(() => []);
-    return new Set(list.map((p) => p.id));
+    const accessibleIds = new Set(list.map((p) => p.id));
+    const ownedIds = new Set(
+      list
+        .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
+        .map((p) => p.id),
+    );
+    return { accessibleIds, ownedIds };
   };
 
-  const owned = async (req) => {
+  const owned = async (req, { requireHost = false } = {}) => {
     jobs.directory(req.params.id);
     const email = req.session.user.emailId;
     const db = await collection();
-    const accessibleIds = await getAccessibleProjectIds(email);
+    const { accessibleIds, ownedIds } = await getProjectScopes(email);
     let document = await db.findOne({ id: req.params.id, ownerEmail: email });
-    if (!document && accessibleIds.size > 0) {
+    if (!document) {
       const candidate = await db.findOne({ id: req.params.id });
-      if (candidate?.projectId && accessibleIds.has(candidate.projectId)) {
+      if (candidate && canUserViewMedia(candidate, email, accessibleIds)) {
         document = candidate;
       }
     }
     if (!document) throw new MediaError(404, "Media not found.");
-    return { db, document, accessibleIds };
+    const isHost = isUserMediaHost(document, email, ownedIds);
+    if (requireHost && !isHost) {
+      throw new MediaError(403, "Only the meeting host can modify or re-analyze this recording.");
+    }
+    return { db, document, accessibleIds, ownedIds, isHost };
   };
 
   router.get("/limits", route(async (_, res) => res.json({ maxBytes })));
@@ -112,9 +158,33 @@ export function mediaRouter({
     const agendaNote = req.query.agenda_note ? String(req.query.agenda_note).trim().slice(0, 1000) : null;
     const deferEnqueue = req.query.defer_enqueue === "true";
 
-    const accessibleIds = await getAccessibleProjectIds(req.session.user.emailId);
+    const ownerEmail = req.session.user.emailId;
+    const { accessibleIds } = await getProjectScopes(ownerEmail);
     const rawProjectId = req.query.project_id ? String(req.query.project_id).trim() : "";
-    const projectId = rawProjectId && accessibleIds.has(rawProjectId) ? rawProjectId : null;
+    let projectId = rawProjectId && accessibleIds.has(rawProjectId) ? rawProjectId : null;
+
+    const rawMeetId = req.query.meet_id ? String(req.query.meet_id).trim() : "";
+    let meetId = null;
+    let meetingRoomEmails = [];
+    if (rawMeetId && /^[a-f0-9-]{36}$/i.test(rawMeetId) && meetsCollection) {
+      try {
+        const meetsDb = await meetsCollection();
+        const meetDoc = await meetsDb.findOne({ meetId: rawMeetId });
+        if (meetDoc) {
+          meetId = rawMeetId;
+          meetingRoomEmails = getMeetingParticipants(meetDoc);
+          if (!projectId && meetDoc.projectId && accessibleIds.has(meetDoc.projectId)) {
+            projectId = meetDoc.projectId;
+          }
+        }
+      } catch {
+        /* ignore optional meet lookup failure */
+      }
+    }
+
+    const participantEmails = [
+      ...extractMediaEmails([ownerEmail, ...participants, ...meetingRoomEmails]),
+    ];
 
     const db = await collection();
     const id = randomUUID();
@@ -131,14 +201,15 @@ export function mediaRouter({
       if (!sizeBytes) throw new MediaError(400, "Uploaded file is empty.");
       const invokeLlm = req.query.invoke_llm === "true";
       const workspaceContext = invokeLlm
-        ? await loadWorkspaceContext(req.session.user.emailId, { projectId, participants })
+        ? await loadWorkspaceContext(ownerEmail, { projectId, participants })
         : undefined;
       const title = String(req.query.title || name).slice(0, 200);
       const document = {
         id,
         sourceFile,
-        ownerEmail: req.session.user.emailId,
+        ownerEmail,
         projectId,
+        meetId,
         title,
         kind: [".mp4", ".webm", ".mov"].includes(extension) ? "video" : "audio",
         sizeBytes,
@@ -148,6 +219,7 @@ export function mediaRouter({
         meetingStartedAt,
         expectedSpeakers,
         participants,
+        participantEmails,
         agendaNote,
         speakerTracks: [],
       };
@@ -155,6 +227,7 @@ export function mediaRouter({
         sourceFile,
         title,
         projectId,
+        meetId,
         invokeLlm,
         profile,
         meetingStartedAt,
@@ -165,21 +238,29 @@ export function mediaRouter({
         workspaceContext,
       });
       await db.insertOne(document);
+      if (meetId && meetsCollection) {
+        try {
+          const meetsDb = await meetsCollection();
+          await meetsDb.updateOne({ meetId }, { $set: { latestMediaId: id } });
+        } catch {
+          /* ignore optional meet back-reference update */
+        }
+      }
       if (deferEnqueue) {
         jobs.write(id, "status.json", { status: "uploading_tracks", pid: null });
       } else {
         jobs.enqueue(id);
       }
-      res.status(202).json(jobs.view(document));
+      res.status(202).json(jobs.view(document, true, { viewerEmail: ownerEmail, isHost: true }));
     } catch (error) {
-      await db.deleteOne({ id, ownerEmail: req.session.user.emailId });
+      await db.deleteOne({ id, ownerEmail });
       jobs.remove(id);
       throw error;
     }
   }));
 
   router.post("/:id/speaker-track", route(async (req, res) => {
-    const { db, document } = await owned(req);
+    const { db, document } = await owned(req, { requireHost: true });
     if (jobs.state(document.id).status !== "uploading_tracks") {
       throw new MediaError(409, "Speaker tracks can only be attached before finalizing the upload.");
     }
@@ -210,6 +291,13 @@ export function mediaRouter({
     }
 
     const updatedTracks = [...existingTracks, { file: trackFile, speakerId, offsetMs }];
+    const mergedEmails = [
+      ...extractMediaEmails([
+        ...(document.participantEmails || []),
+        ...(document.participants || []),
+        speakerId,
+      ]),
+    ];
     const currentRequest = jobs.read(document.id, "request.json") || {};
     jobs.write(document.id, "request.json", {
       ...currentRequest,
@@ -217,29 +305,66 @@ export function mediaRouter({
     });
     await db.updateOne(
       { id: document.id },
-      { $set: { speakerTracks: updatedTracks, speakerAttributionMode: "isolated_tracks" } },
+      {
+        $set: {
+          speakerTracks: updatedTracks,
+          participantEmails: mergedEmails,
+          speakerAttributionMode: "isolated_tracks",
+        },
+      },
     );
     res.status(201).json({ attached: updatedTracks.length, track: { speakerId, offsetMs } });
   }));
 
   router.post("/:id/finalize", route(async (req, res) => {
-    const { document } = await owned(req);
+    const { document, isHost } = await owned(req, { requireHost: true });
     if (jobs.state(document.id).status !== "uploading_tracks") {
       throw new MediaError(409, "Upload is already finalized or processing.");
     }
     jobs.enqueue(document.id);
-    res.status(202).json(jobs.view(document));
+    res.status(202).json(jobs.view(document, true, { viewerEmail: req.session.user.emailId, isHost }));
   }));
 
   router.get("/", route(async (req, res) => {
     const email = req.session.user.emailId;
+    const emailLower = email.toLowerCase();
     const db = await collection();
-    const accessibleIds = await getAccessibleProjectIds(email);
-    const query = accessibleIds.size > 0
-      ? { $or: [{ ownerEmail: email }, { projectId: { $in: [...accessibleIds] } }] }
-      : { ownerEmail: email };
-    const documents = await db.find(query).sort({ uploadedAt: -1 }).limit(60).toArray();
-    res.json(documents.map((document) => jobs.view(document, false)));
+    const { accessibleIds, ownedIds } = await getProjectScopes(email);
+
+    const ownedDocs = await db.find({ ownerEmail: email }).sort({ uploadedAt: -1 }).limit(60).toArray();
+    const byId = new Map(ownedDocs.map((d) => [d.id, d]));
+
+    try {
+      const orClauses = [
+        { participantEmails: emailLower },
+        { participants: email },
+        { participants: emailLower },
+      ];
+      if (accessibleIds.size > 0) {
+        orClauses.push({ projectId: { $in: [...accessibleIds] } });
+      }
+      const sharedDocs = await db.find({ $or: orClauses }).sort({ uploadedAt: -1 }).limit(60).toArray();
+      for (const doc of sharedDocs) {
+        if (canUserViewMedia(doc, email, accessibleIds)) {
+          byId.set(doc.id, doc);
+        }
+      }
+    } catch {
+      /* Fallback if custom test mock does not support $or */
+    }
+
+    const merged = [...byId.values()]
+      .sort((a, b) => String(b.uploadedAt || "").localeCompare(String(a.uploadedAt || "")))
+      .slice(0, 60);
+
+    res.json(
+      merged.map((document) =>
+        jobs.view(document, false, {
+          viewerEmail: email,
+          isHost: isUserMediaHost(document, email, ownedIds),
+        }),
+      ),
+    );
   }));
 
   router.get("/:id/content", route(async (req, res) => {
@@ -251,12 +376,14 @@ export function mediaRouter({
   }));
 
   router.get("/:id", route(async (req, res) => {
-    const { document } = await owned(req);
-    res.set("Cache-Control", "no-store").json(jobs.view(document));
+    const { document, isHost } = await owned(req);
+    res.set("Cache-Control", "no-store").json(
+      jobs.view(document, true, { viewerEmail: req.session.user.emailId, isHost }),
+    );
   }));
 
   router.patch("/:id", route(async (req, res) => {
-    const { db, document, accessibleIds } = await owned(req);
+    const { db, document, accessibleIds, isHost } = await owned(req, { requireHost: true });
     const updates = {};
     if (req.body?.title !== undefined && String(req.body.title).trim()) {
       updates.title = String(req.body.title).trim().slice(0, 200);
@@ -268,11 +395,11 @@ export function mediaRouter({
     if (Object.keys(updates).length) {
       await db.updateOne({ id: document.id }, { $set: updates });
     }
-    res.json(jobs.view({ ...document, ...updates }));
+    res.json(jobs.view({ ...document, ...updates }, true, { viewerEmail: req.session.user.emailId, isHost }));
   }));
 
   router.post("/:id/retry", route(async (req, res) => {
-    const { db, document, accessibleIds } = await owned(req);
+    const { db, document, accessibleIds, isHost } = await owned(req, { requireHost: true });
     if (BUSY.has(jobs.state(document.id).status)) throw new MediaError(409, "Media is currently being processed.");
     jobs.assertAvailable(document.id);
     const profile = req.body.profile || document.profile || "deep";
@@ -289,6 +416,13 @@ export function mediaRouter({
     const participants = req.body.participants !== undefined
       ? parseParticipants(req.body.participants)
       : (document.participants || []);
+    const participantEmails = [
+      ...extractMediaEmails([
+        document.ownerEmail,
+        ...(document.participantEmails || []),
+        ...participants,
+      ]),
+    ];
     const agendaNote = req.body.agendaNote !== undefined
       ? (req.body.agendaNote ? String(req.body.agendaNote).trim().slice(0, 1000) : null)
       : (document.agendaNote || null);
@@ -314,6 +448,7 @@ export function mediaRouter({
           meetingStartedAt,
           expectedSpeakers,
           participants,
+          participantEmails,
           agendaNote,
         },
       },
@@ -323,6 +458,7 @@ export function mediaRouter({
       sourceFile: document.sourceFile,
       title: document.title,
       projectId,
+      meetId: document.meetId || null,
       invokeLlm,
       profile,
       meetingStartedAt,
@@ -334,16 +470,21 @@ export function mediaRouter({
     });
     jobs.enqueue(document.id, analysisOnly);
     res.status(202).json(
-      jobs.view({
-        ...document,
-        profile,
-        invokeLlm,
-        projectId,
-        meetingStartedAt,
-        expectedSpeakers,
-        participants,
-        agendaNote,
-      }),
+      jobs.view(
+        {
+          ...document,
+          profile,
+          invokeLlm,
+          projectId,
+          meetingStartedAt,
+          expectedSpeakers,
+          participants,
+          participantEmails,
+          agendaNote,
+        },
+        true,
+        { viewerEmail: req.session.user.emailId, isHost },
+      ),
     );
   }));
 

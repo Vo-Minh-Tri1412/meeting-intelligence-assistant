@@ -225,6 +225,18 @@ function Workspace() {
     return () => window.clearInterval(timer);
   }, [loggedIn, hasBusyUploads, loadUploads]);
 
+  // Periodic live sync so non-host members automatically receive host-approved tasks, events, and shared recordings
+  useEffect(() => {
+    if (!loggedIn) return undefined;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadActions();
+        loadUploads(true);
+      }
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [loggedIn, loadActions, loadUploads]);
+
   const projectsById = useMemo(() => {
     const map = {};
     for (const p of projects) map[p.id] = p;
@@ -793,6 +805,7 @@ function Workspace() {
             <div className="proposal-grid">
               {filteredTasks.map((task) => {
                 const proj = task.projectId ? projectsById[task.projectId] : null;
+                const canManageTask = task.canManage !== false;
                 return (
                   <article className={`proposal-card ${task.status === "completed" ? "approved" : ""}`} key={task.id}>
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -803,6 +816,11 @@ function Workspace() {
                         {proj && (
                           <span className="type-pill blue" title={`Project: ${proj.name}`}>
                             📁 {proj.name}
+                          </span>
+                        )}
+                        {task.isShared && (
+                          <span className="type-pill orange" title="Approved by meeting host and synced to you">
+                            SYNCED FROM HOST
                           </span>
                         )}
                       </div>
@@ -823,7 +841,7 @@ function Workspace() {
                     </div>
                     <div className="proposal-meta" style={{ flexWrap: "wrap", gap: 8 }}>
                       <span>{task.sourceMediaId ? "Source: Recording" : task.sourceRunId ? "Source: Transcript lab" : "Source: Manual"}</span>
-                      {projects.length > 0 && (
+                      {canManageTask && projects.length > 0 && (
                         <select
                           aria-label="Assign task project"
                           value={task.projectId || ""}
@@ -844,7 +862,7 @@ function Workspace() {
                         </select>
                       )}
                     </div>
-                    <div className="card-actions">
+                    <div className="card-actions" style={{ flexWrap: "wrap" }}>
                       {task.sourceMediaId && (
                         <button className="cancel-button" onClick={() => navigate(`/media/${task.sourceMediaId}?tab=analysis`)}>
                           Open recording
@@ -853,7 +871,7 @@ function Workspace() {
                       <button className="cancel-button" onClick={() => selectView("Schedule")}>
                         View on calendar
                       </button>
-                      {task.status !== "cancelled" && (
+                      {canManageTask && task.status !== "cancelled" && (
                         <button className="cancel-button" onClick={() => handleToggleTaskStatus(task, "cancelled")}>
                           Cancel
                         </button>
@@ -938,6 +956,7 @@ function Workspace() {
             <div className={`proposal-grid ${isList ? "list-view" : ""}`}>
               {filteredUploads.map((item) => {
                 const proj = item.projectId ? projectsById[item.projectId] : null;
+                const isHost = item.isHost !== false;
                 return (
                   <article className={`proposal-card ${item.status === "ready" ? "approved" : ""}`} key={item.id}>
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -947,6 +966,11 @@ function Workspace() {
                         </span>
                         {proj && (
                           <span className="type-pill orange">📁 {proj.name}</span>
+                        )}
+                        {!isHost && (
+                          <span className="type-pill blue" title={`Host: ${item.hostLabel || "Meeting Host"}`}>
+                            SHARED MEETING
+                          </span>
                         )}
                       </div>
                       <StatusBadge status={item.status} size="xs" />
@@ -967,17 +991,20 @@ function Workspace() {
                               ? `Gemini 3.8 Flash HIGH ready${item.proposalCount ? ` · ${item.proposalCount} action proposals` : ""}.`
                               : item.assistantStatus === "failed"
                                 ? "Gemini analysis failed; ASR transcript is preserved."
-                                : "Open the player to inspect the transcript or run Gemini analysis."}
+                                : "Open the player to inspect the transcript or AI summary."}
                         </q>
-                        <small>Uploaded {formatDate(item.uploadedAt)}</small>
+                        <small>
+                          Uploaded {formatDate(item.uploadedAt)}
+                          {!isHost && item.hostLabel ? ` · Host: ${resolveEmailLabel(item.hostLabel)}` : ""}
+                        </small>
                       </div>
                     </div>
                     <div className="proposal-meta">
-                      <span>Model: Gemini 3.8 Flash · HIGH</span>
+                      <span>{isHost ? "Role: Host (Can approve)" : "Role: Member (View & sync)"}</span>
                       <span>AI: {item.assistantStatus === "completed" ? "Ready" : item.assistantStatus === "failed" ? "Error" : "Pending"}</span>
                     </div>
                     <div className="card-actions">
-                      {item.status === "failed" && (
+                      {isHost && item.status === "failed" && (
                         <button className="cancel-button" onClick={() => handleRetryUpload(item)}>
                           <FiRefreshCw /> Retry
                         </button>
@@ -986,7 +1013,7 @@ function Workspace() {
                         Open player
                       </button>
                       <button className="approve-button" onClick={() => navigate(`/media/${item.id}?tab=analysis`)}>
-                        AI Analysis
+                        {isHost ? "AI Analysis" : "View summary & tasks"}
                       </button>
                     </div>
                   </article>
@@ -1045,24 +1072,31 @@ function Workspace() {
                   : (meeting.user?.emailId ? 2 : 1);
                 const proj = meeting.projectId ? projectsById[meeting.projectId] : null;
                 const ownerLabel = resolveEmailLabel(meeting.owner?.emailId);
+                const linkedRecording =
+                  (meeting.latestMediaId && uploads.find((u) => u.id === meeting.latestMediaId)) ||
+                  uploads.find((u) => u.meetId === meeting.meetId) ||
+                  (meeting.latestMediaId ? { id: meeting.latestMediaId } : null);
                 return (
                   <article className="proposal-card" key={meeting.meetId}>
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                         <span className="type-pill purple">{meeting.name || "Meeting"}</span>
                         {proj && <span className="type-pill blue">📁 {proj.name}</span>}
+                        {linkedRecording && <span className="type-pill orange">🎥 RECORDED</span>}
                       </div>
                       <span className="proposal-id">{meeting.meetId}</span>
                     </div>
-                    <h3>{meeting.owner?.emailId === workspace?.user?.emailId ? "Owned meeting" : "Project / Joined meeting"}</h3>
-                    <p className="proposal-detail">Created by {ownerLabel}.</p>
+                    <h3>{meeting.owner?.emailId === workspace?.user?.emailId ? "Owned meeting (Host)" : "Shared / Joined meeting"}</h3>
+                    <p className="proposal-detail">Host: {ownerLabel}.</p>
                     <div className="evidence">
                       <FiCalendar />
                       <div>
                         <q>
-                          {proj
-                            ? `Linked to "${proj.name}" — team roster & Gmail mapping auto-loaded for AI.`
-                            : "WebRTC room with pre-join lobby and automatic post-meeting AI synthesis."}
+                          {linkedRecording
+                            ? "Recording & AI summary available — all participants can replay and view approved actions."
+                            : proj
+                              ? `Linked to "${proj.name}" — team roster & Gmail mapping auto-loaded for AI.`
+                              : "WebRTC room with pre-join lobby and automatic post-meeting AI synthesis."}
                         </q>
                         <small>{formatDate(meeting.createdAt)}</small>
                       </div>
@@ -1071,8 +1105,17 @@ function Workspace() {
                       <span><span className="avatar avatar-violet">{initials(ownerLabel)}</span>{ownerLabel}</span>
                       <span><FiUsers />{count} / 6 participants</span>
                     </div>
-                    <div className="card-actions">
-                      <button className="approve-button" onClick={() => navigate(`/meet/${meeting.meetId}`)}>Join video meeting</button>
+                    <div className="card-actions" style={{ flexWrap: "wrap" }}>
+                      {linkedRecording && (
+                        <button
+                          className="approve-button"
+                          style={{ background: "#059669" }}
+                          onClick={() => navigate(`/media/${linkedRecording.id}?tab=analysis`)}
+                        >
+                          <FiFilm /> Review recording &amp; AI
+                        </button>
+                      )}
+                      <button className="approve-button" onClick={() => navigate(`/meet/${meeting.meetId}`)}>Join room</button>
                       <button className="cancel-button" onClick={() => { navigator.clipboard?.writeText(meeting.meetId); notify("Copied meeting ID."); }}>Copy ID</button>
                     </div>
                   </article>
