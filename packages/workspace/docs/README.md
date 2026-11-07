@@ -13,4 +13,4 @@ Validate membership/targets, source revisions, dates, state versions, duplicate 
 Require explicit acceptance of overlapping schedules. Guard undo against later modifications.
 
 Use [shared state ownership](../../../docs/architecture/STATE.md) rather than duplicating it here.
-The database adapter, application commands and history engine are not implemented yet.
+In the integrated Node/React web MVP, `apps/backend/actions/routes.js` implements human-approved proposal application, owner isolation, `proposalId` idempotency, monotonic version increments, mutation history, and overlapping-event checks over MongoDB (`tasks`, `events`, `meetings`, `media`, `transcript_runs`). The Python `packages/workspace` SQLite adapter and guarded undo engine remain reserved for standalone Python deployment.

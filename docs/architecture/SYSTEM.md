@@ -21,12 +21,10 @@ and [technology stack](TECH_STACK.md). Ownership/extension points below include 
 | `scripts/` | Environment and generation utilities |
 | `docs/` | Shared decisions, contracts, architecture and report source |
 
-A standalone Gemini terminal conversation starter is implemented in `packages/intelligence`.
-An untrained PyTorch router baseline and DVC corpus tooling are also implemented. Live
-ML routing, live microphone, retrieval/tool/workspace integration remains pending.
-The WAV VAD/ASR-to-Gemini flow is composed in `apps/api`; see the
-[audio runbook](../../packages/audio/docs/RUNBOOK.md). See the
-[starter scope and commands](../../packages/intelligence/README.md).
+A standalone Gemini terminal conversation starter, structured `ProposalBatch` v0.1 synthesis (`GeminiProposalAnalyzer`), deterministic proposal validation (`validator.py`), an untrained PyTorch router baseline, and DVC corpus tooling are implemented in `packages/intelligence`. Live mid-meeting ML routing, trained GPU router execution, neural single-track diarization, and historical RAG remain pending post-MVP work.
+The WAV and uploaded-media VAD/ASR-to-Gemini flows are composed in `apps/api`; see the
+[audio runbook](../../packages/audio/docs/RUNBOOK.md) and
+[intelligence package guide](../../packages/intelligence/README.md).
 
 ## Package layers
 
@@ -52,13 +50,10 @@ Team 2 returns proposals with source references. Team 3 resolves and checks IDs,
 
 ## Web organization
 
-`apps/frontend` contains the React/JSX workspace and two-party meeting prototype.
-`apps/backend` contains Express authentication, MongoDB meeting records and Socket.IO signaling.
-The backend-connected `/meet/:id` route uses `MeetingRoom`. AI panels are mounted in the
-separate `/meeting/:id` and `/media/:id` visual previews and use mocks; calendar/history
-pages also use mock records. These preview routes display a notice and link to `/workspace`.
-Generated transcript types live under `apps/frontend/src/shared`; future feature-oriented
-reorganization should preserve those shared boundaries.
+`apps/frontend` contains the unified 100% English React/JSX workspace, up to 6-participant WebRTC Mesh `MeetingRoom` (`/meet/:id`), synced `MediaPlayerPage` (`/media/:id`), and `TranscriptLabPanel`.
+`apps/backend` runs single-port Express (`:8000`) serving the built SPA, authentication, MongoDB workspace/meeting/media/task/event records, media/transcript worker queues, and Socket.IO 6-peer mesh signaling.
+During online meetings, `useMeetingCapture` records isolated per-participant audio tracks in the background and uploads them automatically when the call ends for post-meeting ASR + Gemini synthesis (`1000ms` audio-chunk hooks are reserved for future live mid-meeting ML routing). Legacy mock preview routes and 1-on-1 call screens have been removed.
+Generated contract types live under `apps/frontend/src/shared`; future feature-oriented reorganization should preserve those shared boundaries.
 
 ## Independence
 
@@ -71,9 +66,7 @@ environment and, when deployed, an isolated GPU worker process. Keep API, web an
 independent of GPU-specific imports. The initial Windows/Linux wheel profile is CUDA 12.8;
 deployment hardware and batching are configuration choices.
 
-The web prototype persists users/meeting/call records in MongoDB. SQLite WAL is implemented
-for annotation data. Task/calendar persistence is still pending: the earlier SQLite proposal
-and the report's PostgreSQL suggestion are design history, not implemented workspace adapters.
+The integrated web MVP persists users, meetings, uploaded media, tasks, calendar events, and transcript runs in MongoDB (with `proposalId` idempotency, version increments, history, and overlap checks). SQLite WAL is implemented for annotation data in `apps/labeler`.
 Shared state ownership is defined in [State](STATE.md); output is defined in
 [Proposals](../contracts/PROPOSALS.md).
 

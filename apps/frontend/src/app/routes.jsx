@@ -1,8 +1,4 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import AppShell from "../layouts/AppShell";
-import CalendarPage from "../pages/CalendarPage";
-import HistoryPage from "../pages/HistoryPage";
-import MeetingPage from "../pages/MeetingPage";
 import MediaPlayerPage from "../pages/MediaPlayerPage";
 import LoginScreen from "../components/authentication/LoginScreen";
 import SignupScreen from "../components/authentication/SignupScreen";
@@ -11,29 +7,26 @@ import MeetingRoom from "../components/meeting/MeetingRoom";
 import { NotFound } from "../NotFound";
 
 /**
- * Bảng route:
- *   /                    → /calendar
- *   /calendar            → Menu · Lịch / Events
- *   /history             → Menu · Lịch sử họp (?tab=online | uploads)
- *   /meeting/:meetingId  → Cuộc họp online + AI Panel
- *   /media/:mediaId      → Trang phát video/audio + AI Panel
- *   /meet/:meetingId     → Phòng họp video WebRTC (MeetingRoom)
+ * Application routes (real backend-connected pages only):
+ *   /                    -> /workspace
+ *   /workspace           -> Meeting workspace & uploaded media library
+ *   /media/:mediaId      -> Uploaded video/audio player + ASR transcript + Gemini AI analysis
+ *   /meet/:meetingId     -> Up to 6-participant WebRTC mesh meeting room
+ *   /login, /signup      -> Account authentication
  */
 export default function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/calendar" replace />} />
+      <Route path="/" element={<Navigate to="/workspace" replace />} />
+      <Route path="/calendar" element={<Navigate to="/workspace?view=schedule" replace />} />
+      <Route path="/tasks" element={<Navigate to="/workspace?view=tasks" replace />} />
+      <Route path="/lab" element={<Navigate to="/workspace?view=lab" replace />} />
+      <Route path="/history" element={<Navigate to="/workspace?view=uploads" replace />} />
+      <Route path="/uploads" element={<Navigate to="/workspace?view=uploads" replace />} />
 
-      <Route element={<AppShell />}>
-        <Route path="/calendar" element={<CalendarPage />} />
-        <Route path="/history" element={<HistoryPage />} />
-      </Route>
-
-      <Route path="/meeting/:meetingId" element={<MeetingPage />} />
       <Route path="/media/:mediaId" element={<MediaPlayerPage />} />
       <Route path="/meet/:meetingId" element={<MeetingRoom />} />
 
-      {/* Màn hình cũ, giữ nguyên */}
       <Route path="/login" element={<div className="App h-full overflow-auto"><LoginScreen /></div>} />
       <Route path="/signup" element={<div className="App h-full overflow-auto"><SignupScreen /></div>} />
       <Route path="/workspace" element={<div className="h-full overflow-auto"><Workspace /></div>} />

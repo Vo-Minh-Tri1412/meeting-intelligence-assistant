@@ -62,5 +62,19 @@ def test_real_video_conversion_and_rejection_of_video_without_audio(tmp_path):
         assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
     silent = tmp_path / "silent.mp4"
     subprocess.run(["ffmpeg", "-v", "error", "-i", str(source), "-an", "-c:v", "copy", str(silent)], check=True)
-    with pytest.raises(ValueError, match="không có luồng âm thanh"):
+    with pytest.raises(ValueError, match="no audio stream"):
         normalize_media(silent, tmp_path / "unused.wav", AudioSettings())
+
+    # Simulate live browser MediaRecorder WebM stream where container header omits duration
+    streamed_webm = tmp_path / "live_recording.webm"
+    proc = subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000",
+            "-t", "1", "-c:a", "libopus", "-f", "webm", "pipe:1",
+        ],
+        capture_output=True,
+        check=True,
+    )
+    streamed_webm.write_bytes(proc.stdout)
+    webm_meta = normalize_media(streamed_webm, tmp_path / "webm_audio.wav", AudioSettings())
+    assert webm_meta["kind"] == "audio" and 0.85 <= webm_meta["durationSec"] <= 1.25

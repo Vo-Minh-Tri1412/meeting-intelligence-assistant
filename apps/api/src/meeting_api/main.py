@@ -3,11 +3,9 @@
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from functools import partial
-from pathlib import Path
 from typing import DefaultDict
 
 from fastapi import FastAPI, WebSocket
-from fastapi.responses import FileResponse
 from starlette.websockets import WebSocketDisconnect
 
 from meeting_api.orchestration.audio_analysis import AudioAnalysisService
@@ -67,10 +65,6 @@ def create_app(settings: Settings | None = None, *, audio_service: AudioAnalysis
 
         app.state.attach_completed_audio = partial(attach_completed_audio, app, rooms)
     app.include_router(audio_router(audio_service or AudioAnalysisService()))
-
-    @app.get("/audio-demo", include_in_schema=False)
-    def audio_demo():
-        return FileResponse(Path(__file__).parent / "static/audio_demo.html")
 
     @app.get("/api/health")
     def health() -> dict[str, str | bool]:

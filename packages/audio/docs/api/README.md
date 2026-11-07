@@ -1,9 +1,7 @@
-# Meeting Intelligence Assistant (MIA) — API Documentation Index
+# Meeting Intelligence Assistant (MIA) — Audio API Documentation Index
 
-**Phase:** 7C.6 — Public API Documentation & Developer Handoff  
-**Repository:** Meeting Intelligence Assistant
+**Repository:** Meeting Intelligence Assistant  
 **Status:** Component interface guide. Start with the [current WAV runbook](../RUNBOOK.md).
-Historical phase reports describe the original development environment.
 
 ---
 
@@ -17,7 +15,6 @@ Welcome to the developer-facing API documentation for the Voice Activity Detecti
 | [**ASR API Reference Guide**](ASR_API_GUIDE.md) | Comprehensive API reference for the Three-Track ASR Subsystem (S01 Streaming, S02 Transducer, S06B Refinement). | `DualTrackASRCoordinator`, `create_canonical_coordinator`, `SherpaZipformerStreamingBackend`, `SherpaZipformerOfflineBackend`, `PhoWhisperOfflineBackend`, `ASRTranscriptionService` |
 | [**Module Integration Guide**](MODULE_INTEGRATION_GUIDE.md) | Architecture and integration guide for standalone VAD, standalone ASR, or unified VAD+ASR pipelines. | Timestamp projection rules ($t_{\text{session}} = \text{crop\_start} + t_{\text{rel}}$), threading model, lifecycle management, error handling |
 | [**API Gaps & Architectural Recommendations**](API_GAPS_AND_RECOMMENDATIONS.md) | Usability analysis of existing interfaces, package import ergonomics, and proposed non-breaking improvements. | Interface design notes, import fragmentation review, proposed future facades |
-| [**Phase 7C.6 Documentation Report**](PHASE_7C_6_API_DOCUMENTATION_REPORT.md) | Pre-release verification handoff report, audited symbol inventory, and runnable example verification logs. | Verification sign-off, test matrix, evidence labels |
 
 ---
 

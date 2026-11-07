@@ -82,3 +82,41 @@ test('media worker queue is bounded and runs only one process at a time', () => 
     assert.throws(()=>jobs.directory('../outside'),error=>error.status===404);
   } finally { cleanup(root); }
 });
+
+test('multi-track deferred upload attaches isolated speaker tracks before enqueueing worker', async () => {
+  const { root, jobs, workers, app } = fixture();
+  const server = app.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `http://127.0.0.1:${server.address().port}/media`;
+  const owner = { 'x-user': 'tri@example.test' };
+  try {
+    const initRes = await fetch(
+      `${base}/uploads?invoke_llm=true&defer_enqueue=true&expected_speakers=2&participants=${encodeURIComponent('tri@example.test,quan@example.test')}`,
+      { method: 'POST', headers: { ...owner, 'x-file-name': 'master.webm' }, body: 'master-bytes' },
+    );
+    assert.equal(initRes.status, 202);
+    const created = await initRes.json();
+    assert.equal(created.status, 'uploading_tracks');
+    assert.equal(workers.length, 0);
+
+    const t0 = await fetch(`${base}/${created.id}/speaker-track?speaker_id=tri@example.test&offset_ms=0`, {
+      method: 'POST', headers: { ...owner, 'x-file-name': 'tri.webm' }, body: 'tri-audio',
+    });
+    assert.equal(t0.status, 201);
+    const t1 = await fetch(`${base}/${created.id}/speaker-track?speaker_id=quan@example.test&offset_ms=1400`, {
+      method: 'POST', headers: { ...owner, 'x-file-name': 'quan.webm' }, body: 'quan-audio',
+    });
+    assert.equal(t1.status, 201);
+
+    const fin = await fetch(`${base}/${created.id}/finalize`, { method: 'POST', headers: owner });
+    assert.equal(fin.status, 202);
+    assert.equal(workers.length, 1);
+
+    const reqJson = jobs.read(created.id, 'request.json');
+    assert.equal(reqJson.expectedSpeakers, 2);
+    assert.deepEqual(reqJson.participants, ['tri@example.test', 'quan@example.test']);
+    assert.equal(reqJson.speakerTracks.length, 2);
+    assert.equal(reqJson.speakerTracks[1].speakerId, 'quan@example.test');
+    assert.equal(reqJson.speakerTracks[1].offsetMs, 1400);
+    workers[0].emit('close', 0);
+  } finally { await new Promise((resolve) => server.close(resolve)); cleanup(root); }
+});

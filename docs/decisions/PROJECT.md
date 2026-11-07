@@ -4,12 +4,10 @@ Updated: 2026-10-14. The project owner selected PyTorch and authorized resolutio
 architecture choices. The choices below form the current baseline. Feature implementation remains
 a separate task.
 
-Runtime clarification, 2026-11-06: the integrated web prototype uses React/JSX, Express,
-MongoDB and optional Redis for accounts/meeting records; annotation uses SQLite. Generated
-TypeScript contracts do not make the UI a full TS implementation. The task/calendar store
-and execution lifecycle remain pending. Use the [current stack](../architecture/TECH_STACK.md)
-and [implementation status](../architecture/IMPLEMENTATION_STATUS.md) for executable scope;
-the October choices below retain their historical decision context.
+Runtime & MVP update, 2026-11-07:
+- **Two primary web flows (100% English UI/API):** (1) **Online Meeting (`/meet/:id`)** supports up to **6 WebRTC Mesh participants** (`MAX_MEETING_PARTICIPANTS = 6`) with automatic background per-speaker mic capture (`useMeetingCapture`) and **post-meeting AI synthesis** in MVP (`1000ms` `onAudioChunk` hooks and `TranscriptSegment` revisions are reserved for the future live in-meeting ML router); (2) **Media Upload (`/workspace` → `/media/:id`)** assigns speaker differentiation strictly to Module 1 (ASR) with baseline voice clustering today and full neural diarization planned, keeping Module 2 (`GeminiProposalAnalyzer`) decoupled from mic/diarization metadata.
+- **Persistence & proposals:** Canonical `ProposalBatch` v0.1 validation and all 6 human-approved operations (`create/update/cancel` task & event) are implemented in the integrated web MVP over **MongoDB** (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), while `apps/labeler` uses SQLite WAL. Single-port Express (`:8000`) serves the built SPA + API + Socket.IO alongside `scripts/start_public_host.ps1` (Cloudflare HTTPS tunnel). Legacy mock preview screens, 1-on-1 call routes, and the `/audio-demo` HTML test page have been removed.
+- Use [current stack](../architecture/TECH_STACK.md) and [implementation status](../architecture/IMPLEMENTATION_STATUS.md) for executable MVP scope; all target-product architectural decisions below (including **GPU requirement / CUDA 12.8 ML worker**, live mid-meeting ML routing, cursors/checkpoints, and RAG) remain active design specifications for post-MVP milestones.
 
 ## Scope and ownership
 

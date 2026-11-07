@@ -1,4 +1,4 @@
-import {getUser, addUser, newAddUser} from "../data/users.js"
+import {getUser, addUser} from "../data/users.js"
 import hash from "../utils/encryption.js";
 import { validEmail, validPassword } from "../utils/validatiton.js";
 
@@ -62,9 +62,8 @@ export const postSignup = async(req, res)=>{
     }
     
     //Create user
-    let createUser;
     try {
-        createUser = await newAddUser(email, password); 
+        await addUser(email, password);
     } catch (error) {
        console.error("Signup database write failed:", error);
        return res.status(503).json({msg:"The database is unavailable. Start MongoDB and try again."});

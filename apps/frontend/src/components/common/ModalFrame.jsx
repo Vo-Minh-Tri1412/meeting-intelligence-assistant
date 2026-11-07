@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 
 /**
- * ModalFrame — khung hộp thoại dùng <dialog> + class `modal` của DaisyUI.
- * Đóng bằng Esc, nút X hoặc bấm nền; trả focus về phần tử đã mở hộp thoại.
+ * ModalFrame — accessible dialog wrapper using DaisyUI modal styling.
+ * Closes via Esc, close button, or backdrop click, and restores focus on close.
  *
  * @param {{ open: boolean, onClose: () => void, title: string, titleId: string, children: React.ReactNode, closeDisabled?: boolean }} props
  */
@@ -35,7 +35,6 @@ export default function ModalFrame({ open, onClose, title, titleId, children, cl
     return () => dialog.removeEventListener("close", handleClose);
   }, []);
 
-  // Chặn Esc khi đang xử lý (vd đang tải lên)
   const handleCancel = (e) => {
     if (closeDisabled) e.preventDefault();
   };
@@ -51,7 +50,7 @@ export default function ModalFrame({ open, onClose, title, titleId, children, cl
             type="button"
             onClick={onClose}
             disabled={closeDisabled}
-            aria-label="Đóng hộp thoại"
+            aria-label="Close dialog"
             className="btn btn-ghost btn-circle btn-sm"
           >
             <X size={18} aria-hidden />
@@ -60,7 +59,7 @@ export default function ModalFrame({ open, onClose, title, titleId, children, cl
         <div className="px-5 py-4">{open && children}</div>
       </div>
       <form method="dialog" className="modal-backdrop">
-        <button type="submit" aria-label="Đóng hộp thoại" disabled={closeDisabled} tabIndex={-1}>
+        <button type="submit" aria-label="Close dialog" disabled={closeDisabled} tabIndex={-1}>
           close
         </button>
       </form>
