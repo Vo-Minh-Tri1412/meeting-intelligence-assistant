@@ -120,3 +120,15 @@ def test_configured_upload_budget_rejects_before_asr():
     response = client.post("/api/meetings/long/analyze-audio", content=b"x" * 65,
                            headers={"Content-Type": "audio/wav"})
     assert response.status_code == 413
+
+
+def test_audio_limits_do_not_publish_internal_executable_paths():
+    settings = AudioSettings(
+        ffmpeg_executable="C:/server/private/ffmpeg.exe",
+        ffprobe_executable="C:/server/private/ffprobe.exe",
+    )
+    client = TestClient(create_app(audio_service=AudioAnalysisService(audio_settings=settings)))
+    limits = client.get("/api/audio-limits").json()
+    assert set(limits) == {
+        "max_upload_bytes", "max_duration_seconds", "read_block_seconds", "upload_memory_bytes",
+    }

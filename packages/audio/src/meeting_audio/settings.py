@@ -14,6 +14,8 @@ class AudioSettings(BaseSettings):
     max_duration_seconds: float | None = Field(default=None, gt=0)
     read_block_seconds: float = Field(default=10, ge=0.1, le=60)
     upload_memory_bytes: int = Field(default=8 * 1024**2, gt=0)
+    ffmpeg_executable: str | None = Field(default=None, exclude=True)
+    ffprobe_executable: str | None = Field(default=None, exclude=True)
 
     @field_validator("max_duration_seconds", mode="before")
     @classmethod

@@ -38,3 +38,7 @@ Install FFmpeg/FFprobe on PATH, run `uv sync --locked --all-packages --extra asr
 and acquire the ASR artifacts before starting the backend. The worker uses the root .venv;
 MEDIA_PYTHON_EXECUTABLE can override it. MIA_ASR_MODELS_DIR can select an existing model
 cache. Gemini remains opt-in and uses root .env credentials. Raw media/results stay outside Git.
+
+The media worker also detects user-local WinGet FFmpeg installs on Windows, including
+when its launcher still has an older PATH. Set `MEETING_AUDIO_FFMPEG_EXECUTABLE` and
+`MEETING_AUDIO_FFPROBE_EXECUTABLE` in root `.env` to use explicit executable paths.

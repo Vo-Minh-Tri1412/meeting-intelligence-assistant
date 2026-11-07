@@ -6,8 +6,10 @@ import math
 import os
 import shutil
 import subprocess
+import time
 import uuid
 import wave
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,16 +26,65 @@ from meeting_audio.settings import AudioSettings
 FORMATS = "mov,matroska,wav,mp3,aac,ogg,flac"
 
 
+class MediaDependencyError(ValueError):
+    """A missing media tool that can be reported without exposing provider internals."""
+
+
+def _replace_file(temporary: Path, destination: Path) -> None:
+    for attempt in range(8):
+        try:
+            os.replace(temporary, destination)
+            return
+        except PermissionError as exc:
+            # Keep the previous complete file while a Windows reader/scanner
+            # briefly denies the atomic replacement.
+            if getattr(exc, "winerror", None) not in {5, 32, 33} or attempt == 7:
+                raise
+            time.sleep(min(0.02 * 2**attempt, 0.25))
+
+
 def atomic_json(path: Path, value: dict) -> None:
     temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
-    temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+        _replace_file(temporary, path)
+    finally:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+def resolve_media_executable(name: str, configured: str | None = None) -> str | None:
+    if configured:
+        executable = shutil.which(str(Path(configured).expanduser()))
+        if not executable:
+            raise MediaDependencyError(
+                f"Configured {name} was not found. Check MEETING_AUDIO_{name.upper()}_EXECUTABLE."
+            )
+        return executable
+    if executable := shutil.which(name):
+        return executable
+
+    # A long-running launcher may still have the PATH from before WinGet installed
+    # FFmpeg. Resolve installed binaries directly instead of relying on a restart.
+    binary = f"{name}.exe" if os.name == "nt" else name
+    candidates = [project_root() / "runtime/tools/ffmpeg/bin" / binary]
+    if local_app_data := os.environ.get("LOCALAPPDATA"):
+        winget = Path(local_app_data) / "Microsoft/WinGet"
+        candidates.append(winget / "Links" / f"{name}.exe")
+        candidates.extend(sorted(
+            (winget / "Packages").glob(f"Gyan.FFmpeg*/*/bin/{name}.exe"), reverse=True,
+        ))
+    return next((str(candidate.resolve()) for candidate in candidates if candidate.is_file()), None)
 
 
 def normalize_media(source: Path, destination: Path, settings: AudioSettings) -> dict:
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    ffmpeg = resolve_media_executable("ffmpeg", settings.ffmpeg_executable)
+    ffprobe = resolve_media_executable("ffprobe", settings.ffprobe_executable)
     if not ffmpeg or not ffprobe:
-        raise ValueError("FFmpeg and FFprobe are required on the server to decode audio and video.")
+        raise MediaDependencyError(
+            "FFmpeg or FFprobe was not found. Install both tools or set "
+            "MEETING_AUDIO_FFMPEG_EXECUTABLE and MEETING_AUDIO_FFPROBE_EXECUTABLE on the server."
+        )
     options = ["-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS]
     probe = subprocess.run(
         [ffprobe, "-v", "error", *options, "-show_format", "-show_streams", "-of", "json", str(source)],
@@ -227,11 +278,14 @@ def process_job(
         )
         atomic_json(directory / "result.json", result.model_dump(mode="json"))
         stage("ready")
-    except Exception:
+    except Exception as exc:
         # Keep any prior transcript and source. Do not expose credentials or provider internals.
         stage(
             "failed",
-            errorMessage="Processing did not complete. Check FFmpeg, ASR models, and server logs before retrying.",
+            errorMessage=(
+                str(exc) if isinstance(exc, MediaDependencyError) else
+                "Processing did not complete. Check FFmpeg, ASR models, and server logs before retrying."
+            ),
         )
         raise
 
