@@ -151,7 +151,7 @@ export default function MediaAnalysisPanel({
             {!hasAnalysisOutput && !media.assistantError && (
               <div className="rounded-xl border border-base-300 bg-base-200/40 p-4 text-sm text-base-content/70">
                 {["queued", "preparing", "transcribing", "analyzing"].includes(media.status)
-                  ? "Synthesizing your post-meeting plan with Gemini 3.8 Flash (HIGH Thinking)…"
+                  ? "Synthesizing your post-meeting plan with Gemini 3.5 Flash (HIGH Thinking)…"
                   : "No AI plan has been generated for this recording yet."}
               </div>
             )}
@@ -180,14 +180,14 @@ export default function MediaAnalysisPanel({
               hasAnalysisOutput ? (
                 <details className="rounded-xl border border-base-300 bg-base-200/30 text-xs">
                   <summary className="cursor-pointer px-3 py-2 font-medium text-base-content/70">
-                    Re-run synthesis options (Gemini 3.8 Flash · HIGH)
+                    Re-run synthesis options (Gemini 3.5 Flash · HIGH)
                   </summary>
                   <div className="space-y-2.5 border-t border-base-300 p-3">
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div className="font-medium">
                         Model &amp; Reasoning
                         <div className="mt-1 inline-flex w-full items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary">
-                          <Brain size={13} /> Gemini 3.8 Flash · HIGH
+                          <Brain size={13} /> Gemini 3.5 Flash · HIGH
                         </div>
                       </div>
                       <label className="font-medium">
@@ -226,7 +226,7 @@ export default function MediaAnalysisPanel({
                   }
                   className="btn btn-primary btn-sm w-full"
                 >
-                  Generate meeting plan &amp; actions (Gemini 3.8 Flash · HIGH)
+                  Generate meeting plan &amp; actions (Gemini 3.5 Flash · HIGH)
                 </button>
               )
             )}

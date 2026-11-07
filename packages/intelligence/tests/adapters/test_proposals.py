@@ -254,7 +254,7 @@ def test_deep_profile_retries_non_lite_flash_with_high_thinking_and_never_falls_
         ],
         profile="deep",
         retry_delays=(0.0, 0.0),
-        deep_llm_model="gemini-3.1-flash-lite",  # Even if misconfigured to lite, deep upgrades to gemini-3.8-flash!
+        deep_llm_model="gemini-3.1-flash-lite",  # Misconfigured lite profiles use the non-lite deep default.
     )
     segments = parse_transcript_input("m-proj", raw_text="[00:10] vmtriz234@gmail.com: Video demo Com Rang lam di ha.")
     try:
@@ -278,7 +278,7 @@ def test_deep_profile_retries_non_lite_flash_with_high_thinking_and_never_falls_
             },
         )
         assert len(requests) == 2
-        assert all("gemini-3.8-flash" in url and "lite" not in url for url in analyzer._test_urls)
+        assert all("gemini-3.5-flash" in url and "lite" not in url for url in analyzer._test_urls)
         assert requests[1]["generationConfig"]["thinkingConfig"]["thinking_level"] == "HIGH"
         assert "Cơm Rang" in requests[1]["contents"][0]["parts"][0]["text"]
         assert out.proposal_batch.proposals[0].owner == "Hải Hiên <cmm@gmail.com>"

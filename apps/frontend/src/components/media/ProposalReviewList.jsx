@@ -456,7 +456,7 @@ export default function ProposalReviewList({
           >
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-900">
               <Brain size={15} className="text-violet-700" />
-              Gemini 3.8 Flash Reasoning · HIGH Thinking
+              Gemini 3.5 Flash Reasoning · HIGH Thinking
             </span>
             {showThoughts ? <ChevronDown size={15} className="text-violet-700" /> : <ChevronRight size={15} className="text-violet-700" />}
           </button>

@@ -664,11 +664,11 @@ function Workspace() {
             </p>
             <h1>{activeView}</h1>
             <p className="header-subtitle">
-              {activeView === "Projects" && "Maintain persistent project rosters, Gmail mappings, spoken nicknames, and cross-meeting context for Gemini 3.8 Flash."}
+              {activeView === "Projects" && "Maintain persistent project rosters, Gmail mappings, spoken nicknames, and cross-meeting context for Gemini 3.5 Flash."}
               {activeView === "Tasks & deadlines" && "Approved action items, assignees, approval timestamps, and due deadlines across your projects."}
               {activeView === "Schedule" && "Visual month calendar unifying scheduled events, task deadlines, and exact approval dates."}
-              {activeView === "Transcript lab" && "Test Gemini 3.8 Flash HIGH reasoning and 6-operation action proposals directly on clean transcripts."}
-              {activeView === "Uploaded media" && "Real recordings processed by isolated-speaker ASR and Gemini 3.8 Flash HIGH thinking."}
+              {activeView === "Transcript lab" && "Test Gemini 3.5 Flash HIGH reasoning and 6-operation action proposals directly on clean transcripts."}
+              {activeView === "Uploaded media" && "Real recordings processed by isolated-speaker ASR and Gemini 3.5 Flash HIGH thinking."}
               {activeView === "Meetings" && "Create or join up to 6-participant WebRTC rooms with pre-join lobby and automatic AI synthesis."}
             </p>
           </div>
@@ -990,7 +990,7 @@ function Workspace() {
                           {item.status === "failed" && item.errorMessage
                             ? item.errorMessage
                             : item.assistantStatus === "completed"
-                              ? `Gemini 3.8 Flash HIGH ready${item.proposalCount ? ` · ${item.proposalCount} action proposals` : ""}.`
+                              ? `Gemini 3.5 Flash HIGH ready${item.proposalCount ? ` · ${item.proposalCount} action proposals` : ""}.`
                               : item.assistantStatus === "failed"
                                 ? "Gemini analysis failed; ASR transcript is preserved."
                                 : "Open the player to inspect the transcript or AI summary."}
@@ -1030,7 +1030,7 @@ function Workspace() {
                 <p>
                   {query.trim()
                     ? `No uploaded recording matched "${query.trim()}".`
-                    : "Upload a meeting video or WAV/MP3 audio file to run ASR transcription and Gemini 3.8 Flash HIGH analysis."}
+                    : "Upload a meeting video or WAV/MP3 audio file to run ASR transcription and Gemini 3.5 Flash HIGH analysis."}
                 </p>
                 <button className="new-meeting-button" onClick={() => setShowUpload(true)}>
                   <FiUploadCloud /> Upload video / audio

@@ -152,7 +152,7 @@ export default function ProjectsPanel({
                 : "No project configured yet"}
             </strong>
             <span>
-              Define team members, Gmail addresses, spoken nicknames, and project context so Gemini 3.8 Flash resolves every owner accurately
+              Define team members, Gmail addresses, spoken nicknames, and project context so Gemini 3.5 Flash resolves every owner accurately
             </span>
           </div>
         </div>
@@ -373,7 +373,7 @@ export default function ProjectsPanel({
                   rows={3}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="e.g. 4-member team building a WebRTC + Vietnamese ASR + Gemini 3.8 Flash post-meeting assistant. Report has 3 modules: Audio ASR, LLM Intelligence, and Web App."
+                  placeholder="e.g. 4-member team building a WebRTC + Vietnamese ASR + Gemini 3.5 Flash post-meeting assistant. Report has 3 modules: Audio ASR, LLM Intelligence, and Web App."
                   className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-xs leading-relaxed text-slate-900"
                 />
               </label>

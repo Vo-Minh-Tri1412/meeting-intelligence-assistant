@@ -48,7 +48,7 @@ without raw provider payloads.
 | Setting | Starter value |
 |---|---|
 | `FAST_LLM_MODEL` / `FAST_LLM_EFFORT` | `gemini-3.5-flash-lite` / `low` |
-| `DEEP_LLM_MODEL` / `DEEP_LLM_EFFORT` | `gemini-3.8-flash` / `high` |
+| `DEEP_LLM_MODEL` / `DEEP_LLM_EFFORT` | `gemini-3.5-flash` / `high` |
 | `MEETING_TIMEZONE` | `Asia/Ho_Chi_Minh` |
 | `GEMINI_TIMEOUT_MS` | `60000` |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `4096` |

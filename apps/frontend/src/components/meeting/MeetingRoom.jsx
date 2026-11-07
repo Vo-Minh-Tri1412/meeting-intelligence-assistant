@@ -781,7 +781,7 @@ function MeetingRoom() {
     return (
       <div className="meeting-room meeting-ending-screen">
         <div className="meeting-ending-card">
-          <h2>Saving recording &amp; running Gemini 3.8 Flash (HIGH thinking)…</h2>
+          <h2>Saving recording &amp; running Gemini 3.5 Flash (HIGH thinking)…</h2>
           <p>
             Uploading isolated speaker audio tracks ({uploadPct}%), transcribing with local ASR,
             and synthesizing your project tasks &amp; schedule.
@@ -1027,7 +1027,7 @@ function MeetingRoom() {
           aria-label={canSynthesizeOnExit ? "End and analyze meeting" : "Leave meeting"}
           title={
             canSynthesizeOnExit
-              ? "Save multi-track recording and run Gemini 3.8 Flash HIGH analysis"
+              ? "Save multi-track recording and run Gemini 3.5 Flash HIGH analysis"
               : "Leave meeting (Host saves the room recording)"
           }
         >

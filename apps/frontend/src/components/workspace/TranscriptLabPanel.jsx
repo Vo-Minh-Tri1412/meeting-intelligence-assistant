@@ -215,7 +215,7 @@ export default function TranscriptLabPanel({
 
         <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
           <span className="inline-flex items-center gap-1.5 font-semibold">
-            <Brain size={14} className="text-indigo-700" /> Gemini 3.8 Flash · HIGH Thinking (non-lite locked)
+            <Brain size={14} className="text-indigo-700" /> Gemini 3.5 Flash · HIGH Thinking (non-lite locked)
           </span>
           {runProjectId && (
             <span className="font-medium text-indigo-700">

@@ -38,7 +38,7 @@ class AgentSettings(BaseSettings):
     fast_llm_effort: Literal["low"] = "low"
     fast_llm_api_key: SecretStr | None = None
     deep_llm_provider: Literal["gemini"] = "gemini"
-    deep_llm_model: str = Field(default="gemini-3.8-flash", min_length=1)
+    deep_llm_model: str = Field(default="gemini-3.5-flash", min_length=1)
     deep_llm_effort: Literal["high"] = "high"
     deep_llm_api_key: SecretStr | None = None
 

@@ -204,7 +204,7 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
 
               {invokeLlm && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-                  <Brain size={13} /> Gemini 3.8 Flash · HIGH Thinking
+                  <Brain size={13} /> Gemini 3.5 Flash · HIGH Thinking
                 </span>
               )}
             </div>

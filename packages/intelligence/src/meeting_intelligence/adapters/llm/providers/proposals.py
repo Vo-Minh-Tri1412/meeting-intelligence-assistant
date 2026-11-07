@@ -23,7 +23,7 @@ from meeting_intelligence.tools.handlers.validator import (
     render_batch_markdown,
 )
 
-DEFAULT_POST_MEETING_MODEL = "gemini-3.8-flash"
+DEFAULT_POST_MEETING_MODEL = "gemini-3.5-flash"
 
 
 @dataclass(frozen=True)
