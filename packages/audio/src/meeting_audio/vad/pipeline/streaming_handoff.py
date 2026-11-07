@@ -9,6 +9,7 @@ SpeechSegmentAudio instances in real time.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Any, List, Optional
 
 import numpy as np
@@ -118,7 +119,6 @@ class StreamingAudioHandoffBuffer:
         self._buffer_start_index: int = 0
         self._buffer_end_index: int = 0
         self._pending_spans: List[SpeechSpan] = []
-        self._emitted_segments: List[SpeechSegmentAudio] = []
         self._next_segment_id: int = 0
 
     def feed(
@@ -165,26 +165,8 @@ class StreamingAudioHandoffBuffer:
         self._pending_spans.extend(tail_spans)
 
         ready = self._harvest_ready_segments(is_flushing=True)
-        if ready and self._emitted_segments:
-            # Mark is_last on the final segment
-            last_seg = self._emitted_segments[-1]
-            if not last_seg.is_last:
-                updated_last = SpeechSegmentAudio(
-                    segment_id=last_seg.segment_id,
-                    segment=last_seg.segment,
-                    crop_start_sample=last_seg.crop_start_sample,
-                    crop_end_sample=last_seg.crop_end_sample,
-                    crop_start_time_s=last_seg.crop_start_time_s,
-                    crop_end_time_s=last_seg.crop_end_time_s,
-                    sample_rate=last_seg.sample_rate,
-                    waveform=last_seg.waveform,
-                    is_last=True,
-                )
-                self._emitted_segments[-1] = updated_last
-                # Replace in ready list if present
-                for idx, r in enumerate(ready):
-                    if r.segment_id == last_seg.segment_id:
-                        ready[idx] = updated_last
+        if ready:
+            ready[-1] = replace(ready[-1], is_last=True)
 
         self._prune_history()
         return ready
@@ -213,7 +195,6 @@ class StreamingAudioHandoffBuffer:
             if is_flushing or (self._buffer_end_index >= needed_end):
                 seg = self._build_speech_segment_audio(span, is_flushing=is_flushing)
                 ready_segments.append(seg)
-                self._emitted_segments.append(seg)
                 self._next_segment_id += 1
             else:
                 remaining_spans.append(span)

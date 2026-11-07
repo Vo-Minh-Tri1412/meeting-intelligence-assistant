@@ -52,7 +52,8 @@ def test_shared_contract_uses_speech_times_revision_and_unknown_speaker():
     assert segment.speaker_id is None
     assert segment.is_final
     record.offline_state = OfflineState.FAILED
-    with pytest.raises(RuntimeError, match="S02"):
+    record.offline_error = "Failed to allocate memory for requested buffer"
+    with pytest.raises(RuntimeError, match="Not enough memory for S02 transcription at 1.25–3.75"):
         transcript_segments([record], "meeting-a")
 
 

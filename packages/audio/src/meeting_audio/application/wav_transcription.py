@@ -19,6 +19,19 @@ class DecodedAudio:
     duration_s: float
 
 
+class ASRSegmentError(RuntimeError):
+    """A file could not produce a final S02 result for a known source interval."""
+
+    def __init__(self, start: float, end: float, detail: str | None = None):
+        interval = f"{start:.2f}–{end:.2f} seconds"
+        reason = (detail or "").lower()
+        if any(marker in reason for marker in ("allocate memory", "out of memory", "bad_alloc")):
+            message = f"Not enough memory for S02 transcription at {interval}."
+        else:
+            message = f"S02 could not complete transcription at {interval}."
+        super().__init__(message)
+
+
 def decode_wav(payload: bytes, settings: AudioSettings | None = None) -> DecodedAudio:
     """Compatibility helper for callers explicitly requesting an in-memory waveform."""
     settings = settings or AudioSettings()
@@ -35,7 +48,10 @@ def transcript_segments(records, meeting_id: str) -> list[TranscriptSegment]:
         if audio is None:
             continue
         if record.offline_state != OfflineState.COMPLETED:
-            raise RuntimeError("S02 chưa hoàn tất; không gửi transcript tạm sang LLM.")
+            raise ASRSegmentError(
+                audio.segment.start_time_s, audio.segment.end_time_s,
+                getattr(record, "offline_error", None),
+            )
         if not record.effective_text.strip():
             continue
         revision = record.effective_revision
@@ -55,7 +71,10 @@ def transcribe_wav(source: AudioSource, meeting_id: str,
     settings = settings or AudioSettings()
     segments = []
     with open_wav(source, settings) as (reader, info):
-        config = CanonicalASRConfig(sample_rate=info.sample_rate)
+        config = CanonicalASRConfig(
+            sample_rate=info.sample_rate,
+            max_segment_seconds=settings.max_asr_segment_seconds,
+        )
         # Keep one session across file blocks; synchronous S02 avoids burst-upload queue drops.
         with create_canonical_coordinator(config, session_id=meeting_id,
                                           enable_s06b_refinement=False, async_offline=False) as coordinator:

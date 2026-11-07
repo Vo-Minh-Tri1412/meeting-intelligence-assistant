@@ -118,6 +118,8 @@ class StateMachineConfig:
     hangover_ms: float = 150.0       # Thời gian ngân HANGOVER trước khi tắt (150 ms = 30 frame @ 5 ms)
     min_speech_ms: float = 100.0     # Thời lượng bằng chứng tiếng nói tối thiểu (100 ms = 20 frame @ 5 ms, không tính hangover)
     min_silence_ms: float = 100.0    # Khoảng lặng ngắn tối đa giữa 2 đoạn được nối liền (100 ms = 20 frame @ 5 ms)
+    max_speech_ms: float | None = None
+    split_search_ms: float = 0.0
 
     def validate(self) -> None:
         if not (np.isfinite(self.onset_thresh) and np.isfinite(self.offset_thresh)):
@@ -143,6 +145,17 @@ class StateMachineConfig:
             raise ValueError("min_speech_ms phải >= 0")
         if self.min_silence_ms < 0.0:
             raise ValueError("min_silence_ms phải >= 0")
+        if self.max_speech_ms is not None and (
+            not np.isfinite(self.max_speech_ms)
+            or self.max_speech_ms < max(self.onset_ms, self.min_speech_ms)
+        ):
+            raise ValueError("max_speech_ms must cover the onset and minimum speech durations")
+        if (
+            not np.isfinite(self.split_search_ms)
+            or self.split_search_ms < 0
+            or (self.max_speech_ms is not None and self.split_search_ms >= self.max_speech_ms)
+        ):
+            raise ValueError("split_search_ms must be non-negative and shorter than max_speech_ms")
 
     def to_frames(self, hop_seconds: float) -> Tuple[int, int, int, int]:
         """
@@ -203,6 +216,16 @@ class VADStateMachine:
             self.min_speech_frames,
             self.min_silence_frames,
         ) = self.config.to_frames(self.hop_seconds)
+        hop_ms = self.hop_seconds * 1000
+        self._max_speech_frames = (
+            int(self.config.max_speech_ms / hop_ms + 1e-9)
+            if self.config.max_speech_ms is not None else None
+        )
+        if self._max_speech_frames is not None and self._max_speech_frames < max(
+            self.onset_frames, self.min_speech_frames
+        ):
+            raise ValueError("The speech cap must fit the onset and minimum speech frames")
+        self._split_search_frames = int(self.config.split_search_ms / hop_ms)
         self.debug = bool(debug)
         self.reset()
 
@@ -215,6 +238,8 @@ class VADStateMachine:
         self._cand_start: Optional[int] = None
         self._active_start: Optional[int] = None
         self._active_speech_frames: int = 0
+        self._active_continues = False
+        self._split_hint: tuple[int, float, int] | None = None
         # _pending_seg lưu (start_frame, end_frame, speech_evidence_frames)
         self._pending_seg: Optional[Tuple[int, int, int]] = None
         return None
@@ -249,12 +274,69 @@ class VADStateMachine:
 
         p_start, p_end, p_speech = self._pending_seg
         gap = start_f - p_end
-        if gap <= self.min_silence_frames:
+        fits = self._max_speech_frames is None or end_f - p_start <= self._max_speech_frames
+        if gap <= self.min_silence_frames and fits:
             self._pending_seg = (p_start, end_f, p_speech + speech_f)
         else:
             if p_speech >= self.min_speech_frames:
                 emitted.append((p_start * self.hop_seconds, p_end * self.hop_seconds))
             self._pending_seg = (start_f, end_f, speech_f)
+
+    def _finish_active(self, end_f: int, emitted: List[Tuple[float, float]]) -> None:
+        assert self._active_start is not None
+        evidence = self._active_speech_frames
+        if self._active_continues and evidence:
+            # A short voiced tail after a forced cut is part of confirmed speech.
+            evidence = max(evidence, self.min_speech_frames)
+        if end_f > self._active_start:
+            self._close_candidate_segment(self._active_start, end_f, evidence, emitted)
+        self._active_start = None
+        self._active_speech_frames = 0
+        self._active_continues = False
+        self._split_hint = None
+
+    def _emit_pending(self, emitted: List[Tuple[float, float]]) -> None:
+        if self._pending_seg is not None:
+            start, end, evidence = self._pending_seg
+            if evidence >= self.min_speech_frames:
+                emitted.append((start * self.hop_seconds, end * self.hop_seconds))
+            self._pending_seg = None
+
+    def _bound_active_speech(
+        self, frame: int, score: float, emitted: List[Tuple[float, float]],
+    ) -> None:
+        cap, start = self._max_speech_frames, self._active_start
+        if cap is None or start is None:
+            return
+        merged_start = start
+        if self._pending_seg is not None:
+            previous_start, previous_end, _ = self._pending_seg
+            if start - previous_end <= self.min_silence_frames:
+                if frame - previous_start > cap and frame - start < cap:
+                    # Confirming an onset can straddle the cap of the pending span.
+                    # Keep the new onset intact when those spans no longer fit together.
+                    self._emit_pending(emitted)
+                else:
+                    merged_start = previous_start
+        remaining = cap - (frame - merged_start)
+        if remaining > 0:
+            if (
+                remaining <= self._split_search_frames
+                and frame - start >= self.min_speech_frames
+                and score < self.config.offset_thresh
+                and (self._split_hint is None or score < self._split_hint[1])
+            ):
+                self._split_hint = (frame, score, self._active_speech_frames)
+            return
+
+        cut, _, head_evidence = self._split_hint or (frame, score, self._active_speech_frames)
+        tail_evidence = self._active_speech_frames - head_evidence
+        self._active_speech_frames = head_evidence
+        self._finish_active(cut, emitted)
+        self._emit_pending(emitted)  # A forced boundary must survive short-gap merging.
+        self._active_start = cut
+        self._active_speech_frames = tail_evidence
+        self._active_continues = True
 
     def _maybe_release_pending_at_frame(
         self, current_frame_idx: int, emitted: List[Tuple[float, float]]
@@ -268,15 +350,13 @@ class VADStateMachine:
         """
         if self._pending_seg is None:
             return
-        p_start, p_end, p_speech = self._pending_seg
+        p_end = self._pending_seg[1]
         earliest_next_start = (
             self._cand_start if self._state == VADState.ONSET else (current_frame_idx + 1)
         )
         assert earliest_next_start is not None
         if (earliest_next_start - p_end) > self.min_silence_frames:
-            if p_speech >= self.min_speech_frames:
-                emitted.append((p_start * self.hop_seconds, p_end * self.hop_seconds))
-            self._pending_seg = None
+            self._emit_pending(emitted)
 
     def process_scores(
         self,
@@ -337,12 +417,7 @@ class VADStateMachine:
             # 1. Hợp đồng Warm-up: khóa chặt ở SILENCE, không tăng onset_count
             if warm_arr[t]:
                 if self._state in (VADState.SPEECH, VADState.HANGOVER):
-                    assert self._active_start is not None
-                    self._close_candidate_segment(
-                        self._active_start, g, self._active_speech_frames, emitted
-                    )
-                    self._active_start = None
-                    self._active_speech_frames = 0
+                    self._finish_active(g, emitted)
                 self._state = VADState.SILENCE
                 self._onset_count = 0
                 self._hangover_count = 0
@@ -356,6 +431,8 @@ class VADStateMachine:
             # đều được ép về p = 0.0 để +Inf không kích hoạt nhầm SPEECH và NaN không làm kẹt SPEECH.
             if not np.isfinite(p):
                 p = 0.0
+            if self._max_speech_frames is not None:
+                self._bound_active_speech(g, p, emitted)
 
             if self._state == VADState.SILENCE:
                 if p >= onset_th:
@@ -397,12 +474,7 @@ class VADStateMachine:
                     out_states[t] = int(VADState.SPEECH)
                 else:
                     if hangover_f <= 0:
-                        assert self._active_start is not None
-                        self._close_candidate_segment(
-                            self._active_start, g, self._active_speech_frames, emitted
-                        )
-                        self._active_start = None
-                        self._active_speech_frames = 0
+                        self._finish_active(g, emitted)
                         self._state = VADState.SILENCE
                         out_states[t] = int(VADState.SILENCE)
                         self._maybe_release_pending_at_frame(g, emitted)
@@ -411,12 +483,7 @@ class VADStateMachine:
                         out_states[t] = int(VADState.HANGOVER)
                         if hangover_f == 1:
                             # Hết ngay 1 frame hangover tại hết frame g (exclusive end = g + 1)
-                            assert self._active_start is not None
-                            self._close_candidate_segment(
-                                self._active_start, g + 1, self._active_speech_frames, emitted
-                            )
-                            self._active_start = None
-                            self._active_speech_frames = 0
+                            self._finish_active(g + 1, emitted)
                             self._state = VADState.SILENCE
                             self._hangover_count = 0
                             self._maybe_release_pending_at_frame(g, emitted)
@@ -439,12 +506,7 @@ class VADStateMachine:
                     if self._hangover_count >= hangover_f:
                         # Đã hoàn tất đúng hangover_f frame HANGOVER tại hết frame g (exclusive end = g + 1)
                         # Đóng đoạn ứng viên và đưa trạng thái nội bộ về SILENCE để frame g + 1 bắt đầu mới
-                        assert self._active_start is not None
-                        self._close_candidate_segment(
-                            self._active_start, g + 1, self._active_speech_frames, emitted
-                        )
-                        self._active_start = None
-                        self._active_speech_frames = 0
+                        self._finish_active(g + 1, emitted)
                         self._state = VADState.SILENCE
                         self._hangover_count = 0
                         self._maybe_release_pending_at_frame(g, emitted)
@@ -481,24 +543,14 @@ class VADStateMachine:
         """
         emitted: List[Tuple[float, float]] = []
         if self._state in (VADState.SPEECH, VADState.HANGOVER):
-            assert self._active_start is not None
-            self._close_candidate_segment(
-                self._active_start, self._frame_idx, self._active_speech_frames, emitted
-            )
-            self._active_start = None
-            self._active_speech_frames = 0
+            self._finish_active(self._frame_idx, emitted)
 
         self._state = VADState.SILENCE
         self._onset_count = 0
         self._hangover_count = 0
         self._cand_start = None
 
-        if self._pending_seg is not None:
-            p_start, p_end, p_speech = self._pending_seg
-            if p_speech >= self.min_speech_frames:
-                emitted.append((p_start * self.hop_seconds, p_end * self.hop_seconds))
-            self._pending_seg = None
-
+        self._emit_pending(emitted)
         return emitted
 
     def __repr__(self) -> str:

@@ -21,6 +21,8 @@ provenance, and every pointer sets `push: false`. Downloads never start training
 
 The optional `refinement` extra installs the PhoWhisper runtime. Its converted weights
 are a separate artifact; the WAV MVP uses S01/S02 and does not require them.
+Uploaded audio/video also needs FFmpeg and FFprobe. Put both executables on `PATH`,
+or set `MEETING_AUDIO_FFMPEG_DIR` in `.env` to their containing directory for a local runtime.
 `MIA_ASR_MODELS_DIR` overrides the model root; `MIA_PROJECT_ROOT` locates repository data
 when launching from another directory. Model loading is explicit and local-only.
 
@@ -62,6 +64,18 @@ the source timeline; aligned filter halos avoid zero-padding artifacts at block 
 One coordinator session spans the entire recording. Completed S02 waveforms are released,
 while the ordered transcript and its source references remain available for final analysis.
 Uploads use synchronous S02 so burst ingestion cannot saturate the live bounded queue.
+
+`MEETING_AUDIO_MAX_ASR_SEGMENT_SECONDS` defaults to 20 seconds, including the two
+80 ms padding regions. This is a model input limit. VAD keeps ordinary speech boundaries
+and, when a span reaches the limit, prefers a low speech score near the end before forcing
+a cut. S01 and S02 use the same cuts on the original sample timeline. Short gaps cannot
+merge spans past the cap. A failure at S02 reports the affected source interval.
+
+On the 8 GiB Windows development machine, two S02 sweeps on the same 90-second
+continuous span measured about 598 MiB peak working set at 20 seconds, compared with
+786–787 MiB at 30 seconds and 471–472 MiB at 10 seconds. The 20-second cap preserved
+the original short recording's transcript and boundaries. These are local resource and
+regression checks. Measuring recognition accuracy requires human reference transcripts.
 One analysis runs at a time in each API process; concurrent requests receive HTTP 429.
 
 The response contains validated `TranscriptSegment` records and an optional assistant

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import weakref
+
 import numpy as np
 import pytest
 
 from meeting_audio.vad.pipeline.asr_contracts import SpeechSegmentAudio, make_speech_segment_audio
 from meeting_audio.vad.pipeline.contracts import VADSegment
 from meeting_audio.vad.pipeline.ingest import SampleDiscontinuityError, VADIngestAdapter
+from meeting_audio.vad.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
+from meeting_audio.vad.state_machine import StateMachineConfig
 
 SR_16K = 16000
 SR_8K = 8000
@@ -59,6 +63,35 @@ def test_real_vad_offline_handoff() -> None:
     assert audio_segment.absolute_time(0.0) == pytest.approx(expected_start / sr)
     rel_speech_start = (span.start_sample - expected_start) / sr
     assert audio_segment.absolute_time(rel_speech_start) == pytest.approx(span.start_sample / sr)
+
+
+@pytest.mark.parametrize("sr", [SR_8K, SR_16K])
+def test_bounded_handoff_limits_padded_audio_and_releases_emitted_segments(sr):
+    audio = synth_audio(seconds=3.0, bursts=((0.5, 2.9),), sr=sr)[:-3]
+    handoff = StreamingAudioHandoffBuffer(
+        sample_rate=sr,
+        state_machine_config=StateMachineConfig(max_speech_ms=840, split_search_ms=150),
+    )
+    references = []
+
+    def check(segments):
+        for segment in segments:
+            assert len(segment.waveform) <= sr
+            assert segment.crop_end_sample <= len(audio)
+            np.testing.assert_array_equal(
+                segment.waveform, audio[segment.crop_start_sample : segment.crop_end_sample],
+            )
+            references.append(weakref.ref(segment))
+
+    packet = sr // 10
+    for start in range(0, len(audio), packet):
+        check(handoff.feed(audio[start : start + packet], first_sample_index=start))
+    tail = handoff.flush()
+    assert tail[-1].is_last
+    check(tail)
+    del tail
+    assert len(references) >= 3
+    assert all(reference() is None for reference in references)
 
 
 def test_real_vad_streaming_handoff() -> None:

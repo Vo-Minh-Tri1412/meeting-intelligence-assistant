@@ -9,7 +9,7 @@ Provides:
 from __future__ import annotations
 
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 
 from meeting_audio.asr.backends.pho_whisper import PhoWhisperConfig, PhoWhisperOfflineBackend
@@ -88,6 +88,7 @@ class CanonicalASRConfig:
             min_silence_ms=100.0,
         )
     )
+    max_segment_seconds: float = 20.0
 
 
 def create_canonical_coordinator(
@@ -112,6 +113,15 @@ def create_canonical_coordinator(
     cfg = config or CanonicalASRConfig()
     sr = cfg.sample_rate
     chunk_samples = int(round(cfg.streaming_chunk_ms * 1e-3 * sr))
+    if not 1.0 <= cfg.max_segment_seconds <= 60.0:
+        raise ValueError("max_segment_seconds must be between 1 and 60")
+    padding_ms = 80.0
+    speech_limit_ms = cfg.max_segment_seconds * 1000 - 2 * padding_ms
+    bounded_vad = replace(
+        cfg.state_machine_config,
+        max_speech_ms=speech_limit_ms,
+        split_search_ms=min(2000.0, speech_limit_ms / 4),
+    )
 
     with ExitStack() as cleanup:
         s01_backend = SherpaZipformerStreamingBackend(cfg.s01_config)
@@ -123,7 +133,8 @@ def create_canonical_coordinator(
             s06b_backend = PhoWhisperOfflineBackend(cfg.s06b_config)
             cleanup.callback(s06b_backend.close)
         handoff = StreamingAudioHandoffBuffer(
-            sample_rate=sr, state_machine_config=cfg.state_machine_config,
+            sample_rate=sr, state_machine_config=bounded_vad,
+            pre_roll_ms=padding_ms, post_roll_ms=padding_ms,
         )
         coordinator = DualTrackASRCoordinator(
             streaming_backend=s01_backend, offline_service=s02_backend,
