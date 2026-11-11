@@ -3,6 +3,10 @@ import {
   Calendar as CalendarIcon, CheckCircle2, ChevronLeft, ChevronRight,
   Clock, ExternalLink, FolderKanban, List, Plus, Grid,
 } from "lucide-react";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
+import { uiLocale } from "../../i18n/locale.js";
+import { tn } from "../../i18n/I18nProvider";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -18,14 +22,14 @@ function formatTimeShort(isoString) {
   if (!isoString) return "";
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return d.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 function formatFullDateTime(isoString) {
-  if (!isoString) return "Not set";
+  if (!isoString) return i18nT("Not set");
   const d = new Date(isoString);
-  if (Number.isNaN(d.getTime())) return "Invalid date";
-  return d.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+  if (Number.isNaN(d.getTime())) return i18nT("Invalid date");
+  return d.toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 function buildMonthGrid(year, monthIndex) {
@@ -60,6 +64,7 @@ export default function ScheduleCalendar({
   onToggleTaskStatus,
   onOpenRecording,
 }) {
+  const t = useT();
   const todayKey = useMemo(() => toLocalDateKey(new Date().toISOString()), []);
   const now = new Date();
   const [cursor, setCursor] = useState({ year: now.getFullYear(), month: now.getMonth() });
@@ -181,7 +186,7 @@ export default function ScheduleCalendar({
     [cursor.year, cursor.month],
   );
 
-  const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleString("en-US", {
+  const monthLabel = new Date(cursor.year, cursor.month, 1).toLocaleString(uiLocale(), {
     month: "long",
     year: "numeric",
   });
@@ -210,19 +215,19 @@ export default function ScheduleCalendar({
           <span className={`live-pulse ${scheduledEventsCount || activeTasksOnCalendar ? "" : "offline"}`} />
           <div>
             <strong>
-              {scheduledEventsCount} scheduled event{scheduledEventsCount === 1 ? "" : "s"} · {activeTasksOnCalendar} approved task{activeTasksOnCalendar === 1 ? "" : "s"}
+              {tn(scheduledEventsCount, "{count} scheduled event", "{count} scheduled events")} · {tn(activeTasksOnCalendar, "{count} approved task", "{count} approved tasks")}
             </strong>
             <span>
-              Interactive calendar unifying meeting events, task deadlines, and approval dates across your projects
+              {t("Interactive calendar unifying meeting events, task deadlines, and approval dates across your projects")}
             </span>
           </div>
         </div>
         <div className="status-metric">
-          <span>EVENTS</span>
+          <span>{t("EVENTS")}</span>
           <strong>{scheduledEventsCount}</strong>
         </div>
         <div className="status-metric">
-          <span>TASKS ON CALENDAR</span>
+          <span>{t("TASKS ON CALENDAR")}</span>
           <strong>{activeTasksOnCalendar}</strong>
         </div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
@@ -231,14 +236,14 @@ export default function ScheduleCalendar({
             className="cancel-button"
             onClick={() => onOpenNewTask?.(selectedDateKey)}
           >
-            <Plus size={13} /> Add task
+            <Plus size={13} /> {t("Add task")}
           </button>
           <button
             type="button"
             className="approve-button"
             onClick={() => onOpenNewEvent?.(selectedDateKey)}
           >
-            <Plus size={13} /> Schedule event
+            <Plus size={13} /> {t("Schedule event")}
           </button>
         </div>
       </section>
@@ -250,7 +255,7 @@ export default function ScheduleCalendar({
             type="button"
             onClick={() => stepMonth(-1)}
             className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
-            aria-label="Previous month"
+            aria-label={t("Previous month")}
           >
             <ChevronLeft size={16} />
           </button>
@@ -261,7 +266,7 @@ export default function ScheduleCalendar({
             type="button"
             onClick={() => stepMonth(1)}
             className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
-            aria-label="Next month"
+            aria-label={t("Next month")}
           >
             <ChevronRight size={16} />
           </button>
@@ -270,7 +275,7 @@ export default function ScheduleCalendar({
             onClick={jumpToday}
             className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
           >
-            Today
+            {t("Today")}
           </button>
         </div>
 
@@ -282,7 +287,7 @@ export default function ScheduleCalendar({
               onChange={(e) => setShowEvents(e.target.checked)}
               className="rounded border-slate-300"
             />
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-sky-500" /> Events
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-sky-500" /> {t("Events")}
           </label>
           <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
             <input
@@ -291,7 +296,7 @@ export default function ScheduleCalendar({
               onChange={(e) => setShowTasks(e.target.checked)}
               className="rounded border-slate-300"
             />
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-indigo-500" /> Task deadlines
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-indigo-500" /> {t("Task deadlines")}
           </label>
           <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
             <input
@@ -300,13 +305,13 @@ export default function ScheduleCalendar({
               onChange={(e) => setShowApprovedMarkers(e.target.checked)}
               className="rounded border-slate-300"
             />
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" /> Approved-on date
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" /> {t("Approved-on date")}
           </label>
 
           <input
             value={query}
             onChange={(e) => onQueryChange?.(e.target.value)}
-            placeholder="Filter calendar…"
+            placeholder={t("Filter calendar…")}
             className="h-8 rounded-lg border border-slate-200 px-2.5 text-xs text-slate-800"
           />
 
@@ -318,7 +323,7 @@ export default function ScheduleCalendar({
                 viewMode === "calendar" ? "bg-indigo-600 text-white" : "text-slate-600"
               }`}
             >
-              <Grid size={13} /> Calendar
+              <Grid size={13} /> {t("Calendar")}
             </button>
             <button
               type="button"
@@ -327,7 +332,7 @@ export default function ScheduleCalendar({
                 viewMode === "list" ? "bg-indigo-600 text-white" : "text-slate-600"
               }`}
             >
-              <List size={13} /> Agenda
+              <List size={13} /> {t("Agenda")}
             </button>
           </div>
         </div>
@@ -343,7 +348,7 @@ export default function ScheduleCalendar({
                   key={day}
                   className="py-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500"
                 >
-                  {day}
+                  {i18nT(day)}
                 </div>
               ))}
             </div>
@@ -410,7 +415,7 @@ export default function ScheduleCalendar({
                       })}
                       {dayItems.length > 3 && (
                         <div className="px-1 text-[10px] font-semibold text-indigo-600">
-                          +{dayItems.length - 3} more
+                          +{dayItems.length - 3} {t("more")}
                         </div>
                       )}
                     </div>
@@ -425,10 +430,10 @@ export default function ScheduleCalendar({
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
-                  Selected Date
+                  {t("Selected Date")}
                 </span>
                 <h3 className="text-base font-bold text-slate-900">
-                  {new Date(`${selectedDateKey}T00:00:00`).toLocaleDateString("en-US", {
+                  {new Date(`${selectedDateKey}T00:00:00`).toLocaleDateString(uiLocale(), {
                     weekday: "long",
                     month: "short",
                     day: "numeric",
@@ -441,17 +446,17 @@ export default function ScheduleCalendar({
                   type="button"
                   onClick={() => onOpenNewTask?.(selectedDateKey)}
                   className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                  title="Add task due on this date"
+                  title={t("Add task due on this date")}
                 >
-                  + Task
+                  {t("+ Task")}
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenNewEvent?.(selectedDateKey)}
                   className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
-                  title="Schedule event on this date"
+                  title={t("Schedule event on this date")}
                 >
-                  + Event
+                  {t("+ Event")}
                 </button>
               </div>
             </div>
@@ -476,12 +481,12 @@ export default function ScheduleCalendar({
                         }`}
                       >
                         {item.kind === "event"
-                          ? `EVENT · ${item.status}`
+                          ? i18nT("EVENT · {status}", { status: item.status })
                           : item.kind === "task_due"
-                            ? `TASK DUE · ${item.status}`
+                            ? i18nT("TASK DUE · {status}", { status: item.status })
                             : item.deadline
-                              ? "APPROVED ON THIS DAY"
-                              : `APPROVED TASK · ${item.status}`}
+                              ? i18nT("APPROVED ON THIS DAY")
+                              : i18nT("APPROVED TASK · {status}", { status: item.status })}
                       </span>
                       {item.projectName && (
                         <span className="inline-flex items-center gap-1 rounded bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">
@@ -501,26 +506,26 @@ export default function ScheduleCalendar({
                           </span>
                         </div>
                         {item.raw.participants?.length > 0 && (
-                          <div>Participants: {item.raw.participants.join(", ")}</div>
+                          <div>{t("Participants:")} {item.raw.participants.join(", ")}</div>
                         )}
                         {item.approvedAt && (
                           <div className="text-slate-400">
-                            Approved: {formatFullDateTime(item.approvedAt)}
+                            {t("Approved:")} {formatFullDateTime(item.approvedAt)}
                           </div>
                         )}
                       </div>
                     ) : (
                       <div className="mt-1.5 space-y-1 text-[11px] text-slate-600">
                         <div>
-                          <strong>Assignee:</strong> {item.owner || "Unassigned"}
+                          <strong>{t("Assignee:")}</strong> {item.owner || i18nT("Unassigned")}
                         </div>
                         <div>
-                          <strong>Due deadline:</strong>{" "}
-                          {item.deadline ? formatFullDateTime(item.deadline) : "No deadline set"}
+                          <strong>{t("Due deadline:")}</strong>{" "}
+                          {item.deadline ? formatFullDateTime(item.deadline) : i18nT("No deadline set")}
                         </div>
                         {item.approvedAt && (
                           <div className="text-slate-500">
-                            <strong>Approved on:</strong> {formatFullDateTime(item.approvedAt)}
+                            <strong>{t("Approved on:")}</strong> {formatFullDateTime(item.approvedAt)}
                           </div>
                         )}
                       </div>
@@ -533,7 +538,7 @@ export default function ScheduleCalendar({
                           onClick={() => onOpenRecording?.(item.raw.sourceMediaId)}
                           className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                         >
-                          <ExternalLink size={11} /> Recording
+                          <ExternalLink size={11} /> {t("Recording")}
                         </button>
                       )}
                       {item.kind === "event" ? (
@@ -544,7 +549,7 @@ export default function ScheduleCalendar({
                               onClick={() => onToggleEventStatus?.(item.raw, "cancelled")}
                               className="rounded border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
                             >
-                              Cancel
+                              {t("Cancel")}
                             </button>
                           ) : (
                             <button
@@ -552,7 +557,7 @@ export default function ScheduleCalendar({
                               onClick={() => onToggleEventStatus?.(item.raw, "scheduled")}
                               className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white"
                             >
-                              Restore
+                              {t("Restore")}
                             </button>
                           )
                         )
@@ -562,7 +567,7 @@ export default function ScheduleCalendar({
                           onClick={() => onToggleTaskStatus?.(item.raw, "completed")}
                           className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                         >
-                          <CheckCircle2 size={11} /> Mark done
+                          <CheckCircle2 size={11} /> {t("Mark done")}
                         </button>
                       ) : (
                         <button
@@ -570,7 +575,7 @@ export default function ScheduleCalendar({
                           onClick={() => onToggleTaskStatus?.(item.raw, "open")}
                           className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
                         >
-                          Reopen
+                          {t("Reopen")}
                         </button>
                       )}
                     </div>
@@ -581,10 +586,10 @@ export default function ScheduleCalendar({
               <div className="mt-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center">
                 <CalendarIcon size={24} className="mx-auto text-slate-400" />
                 <p className="mt-2 text-xs font-semibold text-slate-700">
-                  No events or tasks on this date
+                  {t("No events or tasks on this date")}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Click another highlighted day on the calendar or schedule a new item directly for {selectedDateKey}.
+                  {t("Click another highlighted day on the calendar or schedule a new item directly for")} {selectedDateKey}.
                 </p>
               </div>
             )}
@@ -597,7 +602,7 @@ export default function ScheduleCalendar({
             <article key={item.uid} className="proposal-card approved">
               <div className="proposal-topline">
                 <span className={`type-pill ${item.kind === "event" ? "blue" : "purple"}`}>
-                  {item.kind === "event" ? "SCHEDULED EVENT" : `TASK · ${(item.status || "open").toUpperCase()}`}
+                  {item.kind === "event" ? i18nT("SCHEDULED EVENT") : i18nT("TASK · {value}", { value: (item.status || "open").toUpperCase() })}
                 </span>
                 {item.projectName && (
                   <span className="type-pill orange">{item.projectName}</span>
@@ -607,10 +612,10 @@ export default function ScheduleCalendar({
               <p className="proposal-detail">
                 {item.kind === "event"
                   ? `${formatFullDateTime(item.raw.start)} → ${formatFullDateTime(item.raw.end)}`
-                  : `Due: ${item.deadline ? formatFullDateTime(item.deadline) : "No deadline"} · Assignee: ${item.owner || "Unassigned"}`}
+                  : i18nT("Due: {value} · Assignee: {value2}", { value: item.deadline ? formatFullDateTime(item.deadline) : i18nT("No deadline"), value2: item.owner || i18nT("Unassigned") })}
               </p>
               <div className="proposal-meta">
-                <span>Approved: {formatFullDateTime(item.approvedAt)}</span>
+                <span>{t("Approved:")} {formatFullDateTime(item.approvedAt)}</span>
               </div>
             </article>
           ))}

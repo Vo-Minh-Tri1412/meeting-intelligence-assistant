@@ -202,7 +202,7 @@ export function useLiveAudio(socketRef, streamRef, meetingId, enabled = true) {
       try {
         ledger.current = acceptTranscript(ledger.current, meetingId, event);
       } catch (e) {
-        console.warn("Bỏ qua transcript không hợp lệ", e.message);
+        console.warn("Skipping an invalid transcript event", e.message);
         return;
       }
       scheduleFlush(flushRef, () => setRows(transcriptRows(ledger.current, meetingId)));

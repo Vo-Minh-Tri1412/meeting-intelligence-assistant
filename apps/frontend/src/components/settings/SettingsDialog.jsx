@@ -6,11 +6,13 @@ import { usePreferences } from "../../preferences/PreferencesProvider";
 import {
   ACCENTS, LAYOUT_PRESETS, MODES, MOTION, TRANSCRIPT_SIZES,
 } from "../../preferences/prefsModel.js";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 const TABS = [
-  { id: "web", label: "Giao diện web" },
-  { id: "meeting", label: "Phòng họp" },
-  { id: "other", label: "Thông báo & chuyển động" },
+  { id: "web", label: "Web appearance" },
+  { id: "meeting", label: "Meeting room" },
+  { id: "other", label: "Notifications & motion" },
 ];
 
 function Segmented({ value, options, onChange, label }) {
@@ -20,7 +22,7 @@ function Segmented({ value, options, onChange, label }) {
         <button key={key} type="button" role="radio" aria-checked={value === key}
           className={`btn join-item btn-sm ${value === key ? "btn-primary" : "btn-ghost border-base-300"}`}
           onClick={() => onChange(key)}>
-          {text}
+          {i18nT(text)}
         </button>
       ))}
     </div>
@@ -31,7 +33,7 @@ function AccentPicker({ value, onChange, label }) {
   return (
     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
       {Object.entries(ACCENTS).map(([key, { label: name, hex }]) => (
-        <button key={key} type="button" role="radio" aria-checked={value === key} title={name} aria-label={name}
+        <button key={key} type="button" role="radio" aria-checked={value === key} title={i18nT(name)} aria-label={i18nT(name)}
           onClick={() => onChange(key)}
           className="grid h-8 w-8 place-items-center rounded-full ring-offset-2 ring-offset-base-100 hover:scale-110"
           style={{ background: hex, boxShadow: value === key ? `0 0 0 2px ${hex}` : "none" }}>
@@ -73,13 +75,15 @@ function Row({ title, hint, children }) {
 }
 
 function SaveBadge({ state }) {
-  if (state === "saving") return <span className="flex items-center gap-1 text-xs text-base-content/60"><Loader2 size={13} className="animate-spin" /> Đang lưu…</span>;
-  if (state === "error") return <span className="flex items-center gap-1 text-xs text-error"><CloudOff size={13} /> Chưa lưu được lên tài khoản</span>;
-  if (state === "saved") return <span className="flex items-center gap-1 text-xs text-success"><Cloud size={13} /> Đã lưu vào tài khoản</span>;
+  const t = useT();
+  if (state === "saving") return <span className="flex items-center gap-1 text-xs text-base-content/60"><Loader2 size={13} className="animate-spin" /> {t("Saving…")}</span>;
+  if (state === "error") return <span className="flex items-center gap-1 text-xs text-error"><CloudOff size={13} /> {t("Couldn't save to your account")}</span>;
+  if (state === "saved") return <span className="flex items-center gap-1 text-xs text-success"><Cloud size={13} /> {t("Saved to your account")}</span>;
   return null;
 }
 
 export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
+  const t = useT();
   const { prefs, update, reset, saveState } = usePreferences();
   const [tab, setTab] = useState(initialTab);
   const closeRef = useRef(null);
@@ -109,10 +113,10 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
             onClick={(e) => e.stopPropagation()}>
             <header className="flex items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
               <div>
-                <h2 id="settings-title" className="text-lg font-bold">Cài đặt cá nhân</h2>
+                <h2 id="settings-title" className="text-lg font-bold">{t("Personal settings")}</h2>
                 <SaveBadge state={saveState} />
               </div>
-              <button ref={closeRef} type="button" className="btn btn-circle btn-ghost btn-sm" onClick={onClose} aria-label="Đóng cài đặt">
+              <button ref={closeRef} type="button" className="btn btn-circle btn-ghost btn-sm" onClick={onClose} aria-label={t("Close settings")}>
                 <X size={18} />
               </button>
             </header>
@@ -120,7 +124,7 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
               {TABS.map((t) => (
                 <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
                   className={`relative whitespace-nowrap px-3 py-2 text-sm font-medium ${tab === t.id ? "text-primary" : "text-base-content/60 hover:text-base-content"}`}>
-                  {t.label}
+                  {i18nT(t.label)}
                   {tab === t.id && <motion.span layoutId="settings-tab" className="absolute inset-x-1 -bottom-px h-0.5 rounded-full bg-primary" />}
                 </button>
               ))}
@@ -130,56 +134,56 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
                 <motion.div key={tab} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.16 }}>
                   {tab === "web" && (
                     <>
-                      <Row title="Chế độ màu" hint="Áp dụng cho workspace, trang media, đăng nhập.">
-                        <Segmented label="Chế độ màu web" value={prefs.web.mode} options={MODES} onChange={(mode) => update({ web: { mode } })} />
+                      <Row title={t("Color mode")} hint={i18nT("Applies to the workspace, media pages and sign-in.")}>
+                        <Segmented label={t("Web color mode")} value={prefs.web.mode} options={MODES} onChange={(mode) => update({ web: { mode } })} />
                       </Row>
-                      <Row title="Màu nhấn" hint="Màu của nút, tab và điểm nhấn trên web.">
-                        <AccentPicker label="Màu nhấn web" value={prefs.web.accent} onChange={(accent) => update({ web: { accent } })} />
+                      <Row title={t("Accent color")} hint={i18nT("Color of buttons, tabs and highlights on the web.")}>
+                        <AccentPicker label={t("Web accent color")} value={prefs.web.accent} onChange={(accent) => update({ web: { accent } })} />
                       </Row>
                     </>
                   )}
                   {tab === "meeting" && (
                     <>
-                      <Row title="Chế độ màu phòng họp" hint="Tách riêng với phần còn lại của web.">
-                        <Segmented label="Chế độ màu phòng họp" value={meeting.mode} options={MODES} onChange={(mode) => update({ meeting: { mode } })} />
+                      <Row title={t("Meeting room color mode")} hint={i18nT("Separate from the rest of the web app.")}>
+                        <Segmented label={t("Meeting room color mode")} value={meeting.mode} options={MODES} onChange={(mode) => update({ meeting: { mode } })} />
                       </Row>
-                      <Row title="Màu nhấn phòng họp">
-                        <AccentPicker label="Màu nhấn phòng họp" value={meeting.accent} onChange={(accent) => update({ meeting: { accent } })} />
+                      <Row title={t("Meeting room accent color")}>
+                        <AccentPicker label={t("Meeting room accent color")} value={meeting.accent} onChange={(accent) => update({ meeting: { accent } })} />
                       </Row>
-                      <Row title="Bố cục" hint="Có thể kéo đường chia trong phòng họp để đổi kích thước.">
-                        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Bố cục phòng họp">
+                      <Row title={t("Layout")} hint={i18nT("Drag the dividers in the meeting room to resize.")}>
+                        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("Meeting layout")}>
                           {Object.entries(LAYOUT_PRESETS).map(([key, { label }]) => (
                             <button key={key} type="button" role="radio" aria-checked={layout.preset === key}
                               onClick={() => setLayout({ preset: key })}
                               className={`flex flex-col items-center gap-1 rounded-xl border-2 p-2 text-xs ${layout.preset === key ? "border-primary" : "border-transparent hover:border-base-300"}`}>
                               <LayoutThumb preset={key} />
-                              {label}
+                              {i18nT(label)}
                             </button>
                           ))}
                         </div>
                       </Row>
-                      <Row title="Gộp LLM và transcript thành 1 cột" hint="Có tab để chuyển qua lại (bố cục “Video trái, panel phải”).">
+                      <Row title={t("Merge LLM and transcript into one column")} hint={i18nT("Switch between them with tabs (“Video left, panel right” layout).")}>
                         <input type="checkbox" className="toggle toggle-primary" checked={layout.merged}
                           disabled={layout.preset !== "side"} onChange={(e) => setLayout({ merged: e.target.checked })} />
                       </Row>
-                      <Row title="Cỡ chữ transcript">
-                        <Segmented label="Cỡ chữ transcript" value={meeting.transcriptSize} options={TRANSCRIPT_SIZES}
+                      <Row title={t("Transcript font size")}>
+                        <Segmented label={t("Transcript font size")} value={meeting.transcriptSize} options={TRANSCRIPT_SIZES}
                           onChange={(transcriptSize) => update({ meeting: { transcriptSize } })} />
                       </Row>
                     </>
                   )}
                   {tab === "other" && (
                     <>
-                      <Row title="Âm báo khi LLM có đề xuất">
+                      <Row title={t("Chime when the LLM proposes something")}>
                         <input type="checkbox" className="toggle toggle-primary" checked={prefs.notifications.sound}
                           onChange={(e) => update({ notifications: { sound: e.target.checked } })} />
                       </Row>
-                      <Row title="Hiện popup thông báo" hint="Khi tắt, chỉ còn badge đếm trên nút ✨.">
+                      <Row title={t("Show pop-up notifications")} hint={i18nT("When off, only the counter badge on ✨ remains.")}>
                         <input type="checkbox" className="toggle toggle-primary" checked={prefs.notifications.toasts}
                           onChange={(e) => update({ notifications: { toasts: e.target.checked } })} />
                       </Row>
-                      <Row title="Chuyển động" hint="“Giảm chuyển động” tắt gần hết animation.">
-                        <Segmented label="Chuyển động" value={prefs.motion} options={MOTION} onChange={(value) => update({ motion: value })} />
+                      <Row title={t("Motion")} hint={i18nT("“Reduced motion” turns off most animations.")}>
+                        <Segmented label={t("Motion")} value={prefs.motion} options={MOTION} onChange={(value) => update({ motion: value })} />
                       </Row>
                     </>
                   )}
@@ -187,8 +191,8 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
               </AnimatePresence>
             </div>
             <footer className="flex items-center justify-between border-t border-base-300 px-5 py-3">
-              <button type="button" className="btn btn-ghost btn-sm" onClick={reset}><RotateCcw size={14} /> Khôi phục mặc định</button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>Xong</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={reset}><RotateCcw size={14} /> {t("Restore defaults")}</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>{t("Done")}</button>
             </footer>
           </motion.div>
         </motion.div>

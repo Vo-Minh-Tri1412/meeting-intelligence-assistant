@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Eye, Sparkles, X } from "lucide-react";
+import { useT } from "../../../i18n/I18nProvider";
+import { t as i18nT } from "../../../i18n/I18nProvider";
 
 const HIDE_AFTER_MS = 7000;
 
 function Toast({ note, card, isHost, onView, onApply, onClose }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hovered, setHovered] = useState(false);
@@ -21,7 +24,7 @@ function Toast({ note, card, isHost, onView, onApply, onClose }) {
     const res = await onApply(card);
     setBusy(false);
     if (res?.ok) onClose(note.key);
-    else setError(res?.conflicts?.length ? "Trùng lịch, mở panel để xem." : res?.message || "Không áp dụng được.");
+    else setError(res?.conflicts?.length ? i18nT("Schedule conflict — open the panel to review.") : (res?.message ? i18nT(res.message) : i18nT("Couldn't apply.")));
   };
 
   return (
@@ -38,21 +41,21 @@ function Toast({ note, card, isHost, onView, onApply, onClose }) {
     >
       <div className="live-toast-icon"><Sparkles size={16} /></div>
       <div className="live-toast-body">
-        <small>{note.change === "updated" ? "LLM cập nhật đề xuất" : "LLM có đề xuất mới"}</small>
+        <small>{note.change === "updated" ? i18nT("LLM updated a proposal") : i18nT("New LLM proposal")}</small>
         <strong>{note.title}</strong>
         {error && <span className="live-error">{error}</span>}
         <div className="live-toast-actions">
           <button type="button" className="live-btn" onClick={() => { onView(note.cardId); onClose(note.key); }}>
-            <Eye size={13} /> Xem
+            <Eye size={13} /> {t("View")}
           </button>
           {isHost && card?.status === "pending" && (
             <button type="button" className="live-btn live-btn--primary" disabled={busy} onClick={apply}>
-              <Check size={13} /> Áp dụng
+              <Check size={13} /> {t("Apply")}
             </button>
           )}
         </div>
       </div>
-      <button type="button" className="live-toast-close" onClick={() => onClose(note.key)} aria-label="Đóng thông báo">
+      <button type="button" className="live-toast-close" onClick={() => onClose(note.key)} aria-label={t("Dismiss notification")}>
         <X size={14} />
       </button>
     </motion.div>

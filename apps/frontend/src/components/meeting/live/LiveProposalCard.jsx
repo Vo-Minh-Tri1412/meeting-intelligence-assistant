@@ -4,14 +4,16 @@ import {
   Pencil, Quote, RotateCcw, User, Users, X,
 } from "lucide-react";
 import { ProposalCard } from "../../media/ProposalReviewList";
+import { useT } from "../../../i18n/I18nProvider";
+import { t as i18nT } from "../../../i18n/I18nProvider";
 
 const OPERATION_LABEL = {
-  create_task: "Tạo task",
-  update_task: "Cập nhật task",
-  cancel_task: "Hủy task",
-  create_event: "Đặt lịch hẹn",
-  update_event: "Dời lịch hẹn",
-  cancel_event: "Hủy lịch hẹn",
+  create_task: "Create task",
+  update_task: "Update task",
+  cancel_task: "Cancel task",
+  create_event: "Schedule event",
+  update_event: "Reschedule event",
+  cancel_event: "Cancel event",
 };
 
 const EMPTY_SET = new Set();
@@ -27,6 +29,7 @@ function formatWhen(iso) {
 export default function LiveProposalCard({
   card, meetingId, isHost, isNew, focused, actions, onSeekSegment,
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [overlap, setOverlap] = useState(null);
@@ -42,7 +45,7 @@ export default function LiveProposalCard({
     const res = await fn();
     setBusy(false);
     if (res?.conflicts?.length) setOverlap(res.conflicts);
-    else if (!res?.ok) setMessage(res?.message || "Không thực hiện được.");
+    else if (!res?.ok) setMessage(res?.message ? i18nT(res.message) : i18nT("That didn't work."));
     else setOverlap(null);
     return res;
   };
@@ -57,28 +60,28 @@ export default function LiveProposalCard({
       <header className="live-card-head">
         <span className={`live-op ${isEvent ? "live-op--event" : "live-op--task"}`}>
           {isEvent ? <Calendar size={12} /> : <ListTodo size={12} />}
-          {OPERATION_LABEL[p.operation] || p.operation}
+          {i18nT(OPERATION_LABEL[p.operation] || p.operation)}
         </span>
-        {isNew && card.status === "pending" && <span className="live-tag live-tag--new">Mới</span>}
+        {isNew && card.status === "pending" && <span className="live-tag live-tag--new">{t("New")}</span>}
         {card.version > 1 && (
           <button type="button" className="live-tag live-tag--updated" onClick={() => setShowHistory((v) => !v)}
-            title="Xem các phiên bản trước">
-            <History size={11} /> Đã cập nhật v{card.version}
+            title={t("View earlier versions")}>
+            <History size={11} /> {t("Updated v")}{card.version}
           </button>
         )}
-        {card.status === "applied" && <span className="live-tag live-tag--applied"><CheckCircle2 size={11} /> Đã áp dụng</span>}
-        {card.status === "dismissed" && <span className="live-tag">Đã bỏ qua</span>}
+        {card.status === "applied" && <span className="live-tag live-tag--applied"><CheckCircle2 size={11} /> {t("Applied")}</span>}
+        {card.status === "dismissed" && <span className="live-tag">{t("Dismissed")}</span>}
       </header>
 
       <button type="button" className="live-card-title" disabled={!refs.length}
         onClick={() => refs[0] && onSeekSegment(refs[0].segment_id)}
-        title={refs.length ? "Xem đoạn transcript làm căn cứ" : undefined}>
+        title={refs.length ? i18nT("Show the supporting transcript") : undefined}>
         {p.title}
       </button>
 
       <ul className="live-card-meta">
         {isEvent && p.start && <li><Clock size={12} /> {formatWhen(p.start)}{p.end ? ` → ${formatWhen(p.end).split(" ").pop()}` : ""}</li>}
-        {!isEvent && p.deadline && <li><Clock size={12} /> Hạn: {formatWhen(p.deadline)}</li>}
+        {!isEvent && p.deadline && <li><Clock size={12} /> {t("Due:")} {formatWhen(p.deadline)}</li>}
         {!isEvent && p.owner && <li><User size={12} /> {p.owner}</li>}
         {isEvent && p.participants?.length > 0 && <li><Users size={12} /> {p.participants.join(", ")}</li>}
         {isEvent && p.location && <li><MapPin size={12} /> {p.location}</li>}
@@ -86,11 +89,11 @@ export default function LiveProposalCard({
       {p.description && <p className="live-card-desc">{p.description}</p>}
 
       {p.status === "needs_clarification" && (
-        <p className="live-warn"><AlertTriangle size={12} /> Cần làm rõ: {(p.missing_fields || []).join(", ") || "thiếu thông tin"}</p>
+        <p className="live-warn"><AlertTriangle size={12} /> {t("Needs clarification:")} {(p.missing_fields || []).join(", ") || "missing information"}</p>
       )}
       {card.status === "pending" && (overlap || card.conflicts || []).length > 0 && (
         <div className="live-warn">
-          <AlertTriangle size={12} /> Trùng lịch với:
+          <AlertTriangle size={12} /> {t("Conflicts with:")}
           {(overlap || card.conflicts).map((c) => <span key={c.id}> “{c.title}” ({formatWhen(c.start)})</span>)}
         </div>
       )}
@@ -99,7 +102,7 @@ export default function LiveProposalCard({
         <div className="live-refs">
           {refs.slice(0, 3).map((r) => (
             <button type="button" key={`${r.segment_id}-${r.revision}`} onClick={() => onSeekSegment(r.segment_id)}>
-              <Quote size={10} /> {r.quote || "Xem trong transcript"}
+              <Quote size={10} /> {r.quote || i18nT("Show in transcript")}
             </button>
           ))}
         </div>
@@ -119,21 +122,21 @@ export default function LiveProposalCard({
         <div className="live-card-actions">
           <button type="button" className="live-btn live-btn--primary" disabled={busy}
             onClick={() => run(() => actions.quickApply(card, { allowOverlap: Boolean(overlap) }))}>
-            <Check size={13} /> {overlap ? "Vẫn áp dụng" : "Áp dụng"}
+            <Check size={13} /> {overlap ? i18nT("Apply anyway") : i18nT("Apply")}
           </button>
           <button type="button" className="live-btn" disabled={busy} onClick={() => setEditing(true)}>
-            <Pencil size={13} /> Chỉnh sửa
+            <Pencil size={13} /> {t("Edit")}
           </button>
           <button type="button" className="live-btn live-btn--ghost" disabled={busy}
             onClick={() => run(() => actions.dismiss(card.id))}>
-            <X size={13} /> Bỏ qua
+            <X size={13} /> {t("Dismiss")}
           </button>
         </div>
       )}
-      {card.status === "pending" && !isHost && <p className="live-note">Chờ host duyệt</p>}
+      {card.status === "pending" && !isHost && <p className="live-note">{t("Waiting for host approval")}</p>}
       {card.status === "dismissed" && isHost && (
         <button type="button" className="live-btn live-btn--ghost" disabled={busy} onClick={() => run(() => actions.restore(card.id))}>
-          <RotateCcw size={13} /> Hoàn tác
+          <RotateCcw size={13} /> {t("Undo")}
         </button>
       )}
 

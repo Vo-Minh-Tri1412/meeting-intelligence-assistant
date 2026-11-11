@@ -4,7 +4,7 @@ import { useAuth } from "../components/conextAPI/authContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { fetchPreferences, savePreferences } from "../service/preferencesApi";
 import {
-  DEFAULT_PREFS, accentVars, mergePrefs, normalizePrefs, resolveMode, resolveReducedMotion,
+  DEFAULT_PREFS, accentVars, mergePrefs, normalizePrefs, prefsForNewAccount, resolveMode, resolveReducedMotion,
 } from "./prefsModel.js";
 
 const CACHE_KEY = "mia.prefs";
@@ -62,7 +62,8 @@ export function PreferencesProvider({ children }) {
     saveTimer.current = window.setTimeout(flush, SAVE_DELAY_MS);
   }, [flush, loggedIn]);
 
-  // Account values win over the local cache. A brand-new account adopts the cache.
+  // Account values win over the local cache. A brand-new account adopts the cached look,
+  // but always starts in English (the language is a per-account choice).
   useEffect(() => {
     if (!loggedIn) {
       remoteLoaded.current = false;
@@ -78,7 +79,10 @@ export function PreferencesProvider({ children }) {
           setPrefs(next);
           writeCache(next);
         } else {
-          scheduleSave(readCache());
+          const next = prefsForNewAccount(readCache());
+          setPrefs(next);
+          writeCache(next);
+          scheduleSave(next);
         }
       })
       .catch(() => {});

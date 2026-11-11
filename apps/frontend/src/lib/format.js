@@ -1,3 +1,5 @@
+import { uiLocale } from "../i18n/locale.js";
+import { t } from "../i18n/translate.js";
 // Shared date, clock, and file-size formatting helpers.
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -28,13 +30,13 @@ export function parseISODate(iso) {
 /** -> "Nov 06" */
 export function formatDayMonth(value) {
   const date = typeof value === "string" && value.length === 10 ? parseISODate(value) : new Date(value);
-  return date.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+  return date.toLocaleDateString(uiLocale(), { month: "short", day: "2-digit" });
 }
 
 /** -> "Nov 06, 14:00" */
 export function formatDateTime(value) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Unknown date";
+  if (Number.isNaN(date.getTime())) return t("Unknown date");
   return `${formatDayMonth(date)}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 

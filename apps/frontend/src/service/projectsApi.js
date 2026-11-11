@@ -1,11 +1,12 @@
 import axios from "axios";
 import { resolveBackendOrigin } from "./backendOrigin";
+import { t, tServerNow } from "../i18n/translate.js";
 
 const origin = resolveBackendOrigin();
 const api = axios.create({ baseURL: origin, withCredentials: true, timeout: 15000 });
 
 export const projectsError = (error) =>
-  error.response?.data?.msg || "Unable to reach the project service. Please try again.";
+  error.response?.data?.msg ? tServerNow(error.response.data.msg) : t("Unable to reach the project service. Please try again.");
 
 export async function listProjects() {
   return (await api.get("/projects")).data.projects || [];

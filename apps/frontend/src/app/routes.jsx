@@ -44,7 +44,7 @@ export default function AppRoutes() {
 
       <Route path="/login" element={<div className="App h-full overflow-auto"><LoginScreen /></div>} />
       <Route path="/signup" element={<div className="App h-full overflow-auto"><SignupScreen /></div>} />
-      <Route path="/workspace" element={<div className="h-full overflow-auto"><Workspace /></div>} />
+      <Route path="/workspace" element={<div className="h-full overflow-hidden"><Workspace /></div>} />
 
       <Route path="*" element={<NotFound />} />
     </Routes>

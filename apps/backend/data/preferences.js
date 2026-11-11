@@ -49,6 +49,7 @@ export function sanitizePreferences(raw) {
     },
     notifications: { sound: bool(notifications.sound), toasts: bool(notifications.toasts) },
     motion: pick(p.motion, ["system", "reduce", "full"]),
+    language: pick(p.language, ["en", "vi"]),
   });
 }
 

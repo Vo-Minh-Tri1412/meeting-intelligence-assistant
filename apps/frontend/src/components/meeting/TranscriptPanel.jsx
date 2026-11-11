@@ -2,16 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Activity, Play, Square } from "lucide-react";
 import { friendlyAudioError } from "./audioErrors.js";
 import "./TranscriptPanel.css";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 const PHASE_LABEL = {
-  IDLE: "Chưa bật",
-  DISABLED: "ASR trực tiếp đang tắt trên máy chủ",
-  STARTING: "Đang khởi động…",
-  RUNNING: "Đang chép lời",
-  RECONNECTING: "Đang kết nối lại…",
-  STOPPING: "Đang dừng…",
-  STOPPED: "Đã dừng",
-  FAILED: "Lỗi",
+  IDLE: "Off",
+  DISABLED: "Live ASR is off on the server",
+  STARTING: "Starting…",
+  RUNNING: "Transcribing",
+  RECONNECTING: "Reconnecting…",
+  STOPPING: "Stopping…",
+  STOPPED: "Stopped",
+  FAILED: "Error",
 };
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`;
@@ -19,21 +21,22 @@ const triple = (x) => (x ? `${x.p50} / ${x.p95} / ${x.max}` : "–");
 
 /** Live ASR numbers for the participant who runs ASR (sent by the server every 2 s). */
 export function AudioStats({ stats, restarts = 0 }) {
+  const t = useT();
   if (!stats) return null;
   const rows = [
-    ["Máy chủ ASR xác nhận (ms, p50/p95/max)", triple(stats.ack_ms)],
-    ["Chữ xuất hiện sau lời nói (ms)", triple(stats.lag_ms)],
-    ["Chữ chốt sau lời nói (ms)", triple(stats.final_lag_ms)],
-    ["Âm thanh đang đệm (khung 100 ms)", `${stats.buffered + stats.in_flight} / ${stats.buffer_frames} (cao nhất ${stats.max_buffered})`],
-    ["Khung chờ ở trình duyệt", String(stats.browser_pending ?? 0)],
-    ["Đã gửi", `${stats.frames} khung · ${stats.uptime_s}s`],
-    ["Kết nối lại", String(Math.max(restarts, stats.resumes ?? 0))],
-    ["Giao diện xác nhận trễ", String(stats.ui_ack_late)],
+    ["ASR server ACK (ms, p50/p95/max)", triple(stats.ack_ms)],
+    ["Text appears after speech (ms)", triple(stats.lag_ms)],
+    ["Text finalized after speech (ms)", triple(stats.final_lag_ms)],
+    ["Buffered audio (100 ms frames)", t("{used} / {total} (max {max})", { used: stats.buffered + stats.in_flight, total: stats.buffer_frames, max: stats.max_buffered })],
+    ["Frames waiting in the browser", String(stats.browser_pending ?? 0)],
+    ["Sent", i18nT("{frames} frames · {seconds}s", { frames: stats.frames, seconds: stats.uptime_s })],
+    ["Reconnects", String(Math.max(restarts, stats.resumes ?? 0))],
+    ["Late UI acknowledgements", String(stats.ui_ack_late)],
   ];
   return (
-    <dl className="mt-asr-stats" aria-label="Số đo ASR trực tiếp">
+    <dl className="mt-asr-stats" aria-label={t("Live ASR metrics")}>
       {rows.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        <div key={label}><dt>{i18nT(label)}</dt><dd>{value}</dd></div>
       ))}
     </dl>
   );
@@ -41,6 +44,7 @@ export function AudioStats({ stats, restarts = 0 }) {
 
 /** Live ASR transcript: start/stop controls and rows (data-segment-id is used for jumps). */
 export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles = false }) {
+  const t = useT();
   const listRef = useRef(null);
   const stickToBottom = useRef(true);
   const [showStats, setShowStats] = useState(false);
@@ -60,26 +64,26 @@ export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles =
   const { phase, error } = liveAudio;
   const stoppable = phase === "RUNNING" || phase === "RECONNECTING";
   const message = phase === "RECONNECTING"
-    ? `${friendlyAudioError(error)} Đang thử lại (lần ${liveAudio.attempt})…`
+    ? `${friendlyAudioError(error)} ${t("Retrying (attempt {n})…", { n: liveAudio.attempt })}`
     : friendlyAudioError(error);
   return (
     <div className={`mt-transcript ${subtitles ? "mt-transcript--subtitles" : ""}`}>
       <div className="mt-transcript-bar">
         <span className={`mt-asr-phase mt-asr-phase--${String(phase).toLowerCase()}`} role="status">
-          <i /> {PHASE_LABEL[phase] || phase}
+          <i /> {i18nT(PHASE_LABEL[phase] || phase)}
         </span>
         {liveAudio.stats && (
           <button type="button" className="mt-asr-stats-toggle" aria-pressed={showStats}
-            onClick={() => setShowStats((v) => !v)} title="Số đo tốc độ ASR">
+            onClick={() => setShowStats((v) => !v)} title={t("ASR speed metrics")}>
             <Activity size={12} />
           </button>
         )}
         {stoppable ? (
-          <button type="button" onClick={liveAudio.stop}><Square size={12} /> Dừng ASR</button>
+          <button type="button" onClick={liveAudio.stop}><Square size={12} /> {t("Stop ASR")}</button>
         ) : (
           <button type="button" disabled={!audioAvailable || !["IDLE", "STOPPED", "FAILED"].includes(phase)}
-            onClick={liveAudio.start} title={audioAvailable ? "Bắt đầu chép lời trực tiếp" : "Bật micro trước"}>
-            <Play size={12} /> {phase === "FAILED" ? "Thử lại ASR" : "Start ASR"}
+            onClick={liveAudio.start} title={audioAvailable ? i18nT("Start live transcription") : i18nT("Turn on your microphone first")}>
+            <Play size={12} /> {phase === "FAILED" ? i18nT("Retry ASR") : i18nT("Start ASR")}
           </button>
         )}
       </div>
@@ -94,12 +98,12 @@ export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles =
           <p key={`${segment.meeting_id}:${segment.segment_id}`} data-segment-id={segment.segment_id}
             className={segment.is_final ? "" : "is-provisional"}>
             <time>{seconds(segment.start_ms)}</time>
-            <span><b>{segment.speaker_id || "Người nói"}:</b> {segment.text}</span>
+            <span><b>{segment.speaker_id || i18nT("Speaker")}:</b> {segment.text}</span>
           </p>
         ))}
         {!liveAudio.rows.length && (
           <p className="mt-transcript-empty">
-            {audioAvailable ? "Bấm “Start ASR” để bắt đầu chép lời cuộc họp." : "Bật micro để có thể chép lời."}
+            {audioAvailable ? i18nT("Press “Start ASR” to start transcribing the meeting.") : i18nT("Turn on your microphone to transcribe.")}
           </p>
         )}
       </div>

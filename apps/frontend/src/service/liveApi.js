@@ -1,10 +1,11 @@
 import axios from "axios";
 import { resolveBackendOrigin } from "./backendOrigin";
+import { t, tServerNow } from "../i18n/translate.js";
 
 const api = axios.create({ baseURL: resolveBackendOrigin(), withCredentials: true, timeout: 20000 });
 
 export const liveError = (error) =>
-  error?.response?.data?.msg || "Không kết nối được tới máy chủ. Vui lòng thử lại.";
+  error?.response?.data?.msg ? tServerNow(error.response.data.msg) : t("Couldn't reach the server. Please try again.");
 
 /** Live LLM proposals recorded during a meeting: { isHost, cards }. */
 export async function getMeetingLiveProposals(meetingId) {

@@ -3,6 +3,8 @@ import {
 } from "lucide-react";
 import { PLAYBACK_RATES } from "../../hooks/useMediaPlayer";
 import { formatClock } from "../../lib/format";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 const ROUND_BTN =
   "btn btn-circle h-11 w-11 min-h-0 border-0 text-white transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-primary-300";
@@ -18,6 +20,7 @@ const ACTIVE = "bg-primary text-primary-content hover:bg-primary-400";
  * }} props
  */
 export default function PlayerControlBar({ player, isVideo, showCaptions, onToggleCaptions, disabled = false }) {
+  const t = useT();
   const { playing, currentTime, duration, rate, volume, muted, isFullscreen } = player;
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
@@ -27,8 +30,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         type="button"
         onClick={() => player.skip(-10)}
         disabled={disabled}
-        aria-label="Rewind 10 seconds"
-        title="Rewind 10 seconds (J)"
+        aria-label={t("Rewind 10 seconds")}
+        title={t("Rewind 10 seconds (J)")}
         className={`${ROUND_BTN} ${IDLE}`}
       >
         <RotateCcw size={18} strokeWidth={1.75} aria-hidden />
@@ -38,8 +41,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         type="button"
         onClick={player.toggle}
         disabled={disabled}
-        aria-label={playing ? "Pause" : "Play"}
-        title={`${playing ? "Pause" : "Play"} (Space)`}
+        aria-label={playing ? i18nT("Pause") : i18nT("Play")}
+        title={i18nT("{value} (Space)", { value: playing ? "Pause" : "Play" })}
         className={`${ROUND_BTN} h-12 w-12 bg-primary hover:bg-primary-400`}
       >
         {playing ? <Pause size={22} fill="currentColor" aria-hidden /> : <Play size={22} fill="currentColor" className="ml-0.5" aria-hidden />}
@@ -49,8 +52,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         type="button"
         onClick={() => player.skip(10)}
         disabled={disabled}
-        aria-label="Forward 10 seconds"
-        title="Forward 10 seconds (L)"
+        aria-label={t("Forward 10 seconds")}
+        title={t("Forward 10 seconds (L)")}
         className={`${ROUND_BTN} ${IDLE}`}
       >
         <RotateCw size={18} strokeWidth={1.75} aria-hidden />
@@ -66,14 +69,14 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         <div
           tabIndex={disabled ? -1 : 0}
           role="button"
-          aria-label={`Playback speed ${rate}x`}
+          aria-label={i18nT("Playback speed {rate}x", { rate })}
           aria-haspopup="listbox"
-          title="Playback speed ( , . )"
+          title={t("Playback speed ( , . )")}
           className="btn h-11 min-h-0 rounded-full border-0 bg-call-control px-4 text-sm tabular-nums text-white hover:bg-primary-400/40 focus-visible:ring-2 focus-visible:ring-primary-300"
         >
           {Number.isInteger(rate) ? rate.toFixed(1) : rate}×
         </div>
-        <ul tabIndex={0} role="listbox" aria-label="Select playback speed" className="menu dropdown-content z-30 mb-2 w-28 rounded-box bg-base-100 p-1 text-base-content shadow-lg">
+        <ul tabIndex={0} role="listbox" aria-label={t("Select playback speed")} className="menu dropdown-content z-30 mb-2 w-28 rounded-box bg-base-100 p-1 text-base-content shadow-lg">
           {PLAYBACK_RATES.map((r) => (
             <li key={r} role="none">
               <button
@@ -94,8 +97,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
         <button
           type="button"
           onClick={player.toggleMute}
-          aria-label={muted ? "Unmute" : "Mute"}
-          title="Mute / unmute (M)"
+          aria-label={muted ? i18nT("Unmute") : i18nT("Mute")}
+          title={t("Mute / unmute (M)")}
           className={`${ROUND_BTN} bg-transparent hover:bg-primary-400/40`}
         >
           <VolumeIcon size={18} strokeWidth={1.75} aria-hidden />
@@ -108,7 +111,7 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
             step={0.05}
             value={muted ? 0 : volume}
             onChange={(e) => player.setVolume(Number(e.target.value))}
-            aria-label="Volume"
+            aria-label={t("Volume")}
             className="range range-xs mx-2 w-20 [--range-shdw:theme(colors.primary.300)]"
           />
         </div>
@@ -120,8 +123,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
             type="button"
             onClick={onToggleCaptions}
             aria-pressed={showCaptions}
-            aria-label={showCaptions ? "Hide captions" : "Show captions"}
-            title="Transcript captions"
+            aria-label={showCaptions ? i18nT("Hide captions") : i18nT("Show captions")}
+            title={t("Transcript captions")}
             className={`${ROUND_BTN} ${showCaptions ? ACTIVE : IDLE}`}
           >
             <Captions size={18} strokeWidth={1.75} aria-hidden />
@@ -129,8 +132,8 @@ export default function PlayerControlBar({ player, isVideo, showCaptions, onTogg
           <button
             type="button"
             onClick={player.toggleFullscreen}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-            title="Fullscreen (F)"
+            aria-label={isFullscreen ? i18nT("Exit fullscreen") : i18nT("Enter fullscreen")}
+            title={t("Fullscreen (F)")}
             className={`${ROUND_BTN} ${IDLE}`}
           >
             {isFullscreen ? <Minimize size={18} strokeWidth={1.75} aria-hidden /> : <Maximize size={18} strokeWidth={1.75} aria-hidden />}

@@ -44,11 +44,11 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
   const call = useCallback((event, payload = {}, timeoutMs = ACK_TIMEOUT_MS) => new Promise((resolve) => {
     const socket = activeSocket.current;
     if (!socket?.connected) {
-      resolve({ ok: false, message: "Mất kết nối tới máy chủ cuộc họp." });
+      resolve({ ok: false, message: "Lost connection to the meeting server." });
       return;
     }
     socket.timeout(timeoutMs).emit(event, { meetingId, ...payload }, (err, res) => {
-      resolve(err ? { ok: false, message: "Máy chủ không phản hồi, thử lại sau." } : res || { ok: false });
+      resolve(err ? { ok: false, message: "The server didn't respond. Try again later." } : res || { ok: false });
     });
   }), [meetingId]);
 

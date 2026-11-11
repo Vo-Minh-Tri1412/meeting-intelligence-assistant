@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { ProposalCard } from "./ProposalReviewList";
 import { decideLiveProposal, getMeetingLiveProposals, liveError } from "../../service/liveApi";
+import { useT } from "../../i18n/I18nProvider";
 
 const EMPTY_SET = new Set();
 
@@ -9,6 +10,7 @@ const EMPTY_SET = new Set();
 export default function MeetingLiveProposals({
   meetingId, existingTasks, existingEvents, projects, defaultProjectId, onStateChanged,
 }) {
+  const t = useT();
   const [data, setData] = useState({ isHost: false, cards: [] });
   const [error, setError] = useState("");
 
@@ -38,11 +40,11 @@ export default function MeetingLiveProposals({
     <section className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-indigo-900">
-          <Sparkles size={16} /> Đề xuất trong cuộc họp chưa duyệt ({pending.length})
+          <Sparkles size={16} /> {t("Unreviewed in-meeting proposals (")}{pending.length})
         </h3>
-        {decided > 0 && <span className="text-xs text-slate-500">{decided} đề xuất đã xử lý trong lúc họp</span>}
+        {decided > 0 && <span className="text-xs text-slate-500">{decided} {t("proposals handled during the meeting")}</span>}
       </header>
-      {!data.isHost && <p className="text-xs text-slate-600">Chỉ host của cuộc họp mới duyệt được các đề xuất này.</p>}
+      {!data.isHost && <p className="text-xs text-slate-600">{t("Only the meeting host can review these proposals.")}</p>}
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
       {pending.map((card) => (
         <ProposalCard

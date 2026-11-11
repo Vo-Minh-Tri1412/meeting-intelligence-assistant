@@ -15,11 +15,11 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
 
   const access = async (request, { hostOnly = false } = {}) => {
     const meetingId = request?.meetingId;
-    if (!inRoom(meetingId)) throw new Error("Bạn không ở trong cuộc họp này.");
+    if (!inRoom(meetingId)) throw new Error("You are not in this meeting.");
     const email = socket.data.meetingName;
     const meeting = await loadMeeting(meetingId);
     const isHost = isMeetingHost(meeting, email);
-    if (hostOnly && !isHost) throw new Error("Chỉ host mới được thực hiện thao tác này.");
+    if (hostOnly && !isHost) throw new Error("Only the host can do this.");
     return { meetingId, email, isHost };
   };
 
@@ -30,7 +30,7 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
         const ctx = await access(request, options);
         respond(await handler(request, ctx));
       } catch (error) {
-        respond({ ok: false, message: error?.message || "Lỗi không xác định." });
+        respond({ ok: false, message: error?.message || "Unknown error." });
       }
     });
   };
@@ -57,7 +57,7 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
   on("live:applied", { hostOnly: true }, async (req, { meetingId, email }) => {
     const id = String(req.id || "");
     const applied = await verifyApplied(id);
-    if (!applied) return { ok: false, message: "Chưa thấy task/lịch hẹn được tạo từ đề xuất này." };
+    if (!applied) return { ok: false, message: "No task or event has been created from this proposal yet." };
     return analyzer.decide(meetingId, id, "applied", email, {
       appliedKind: applied.kind, appliedItemId: applied.id,
     });

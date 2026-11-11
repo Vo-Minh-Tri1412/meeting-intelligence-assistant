@@ -145,7 +145,7 @@ export function mediaRouter({
 
   const trashIds = (body) => {
     const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
-    if (!ids.length || ids.length > 100) throw new MediaError(400, "Chọn từ 1 đến 100 media.");
+    if (!ids.length || ids.length > 100) throw new MediaError(400, "Select between 1 and 100 media items.");
     return ids;
   };
 
@@ -163,7 +163,7 @@ export function mediaRouter({
     const ids = trashIds(req.body);
     for (const id of ids) await ownedById(req, id, { requireHost: true, includeDeleted: true });
     const restored = await trash.restore(ids);
-    if (restored.length < ids.length) throw new MediaError(410, "Đã quá thời gian hoàn tác; media đã bị xóa.");
+    if (restored.length < ids.length) throw new MediaError(410, "The undo window has passed; the media was deleted.");
     res.json({ ids: restored });
   }));
 

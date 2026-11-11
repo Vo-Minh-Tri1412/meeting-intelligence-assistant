@@ -9,6 +9,8 @@ import {
   getActionsState, isoToLocalInput, localInputToIsoWithOffset,
 } from "../../service/actionsApi";
 import { updateMediaMeta } from "../../service/mediaApi";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 /** Post-meeting transcript, synthesized plan, and human-approved action execution. */
 export default function MediaAnalysisPanel({
@@ -20,6 +22,7 @@ export default function MediaAnalysisPanel({
   onAnalyze,
   onMediaUpdated,
 }) {
+  const t = useT();
   const navigate = useNavigate();
   const [tab, setTab] = useState(initialTab);
   const [selectedProjectId, setSelectedProjectId] = useState(media.projectId || "");
@@ -31,7 +34,7 @@ export default function MediaAnalysisPanel({
   const proposals = media.proposals || media.proposalBatch?.proposals || [];
   const hasAnalysisOutput = Boolean(media.assistantResponse || media.proposalBatch || media.thoughtSummary);
   const canApprove = media.canApproveProposals !== false;
-  const hostLabel = media.hostLabel || "Meeting Host";
+  const hostLabel = media.hostLabel || i18nT("Meeting Host");
 
   useEffect(() => {
     setTab(initialTab);
@@ -83,12 +86,12 @@ export default function MediaAnalysisPanel({
   }, [transcript, onSeek]);
 
   return (
-    <aside className="flex h-full min-h-0 flex-col bg-base-100" aria-label="Meeting results">
+    <aside className="flex h-full min-h-0 flex-col bg-base-100" aria-label={t("Meeting results")}>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-base-300 p-3" role="tablist">
         <div className="flex gap-2">
           {[
-            ["transcript", `Transcript (${transcript.length})`],
-            ["analysis", proposals.length ? `Plan & Actions (${proposals.length})` : "Plan & Actions"],
+            ["transcript", t("Transcript ({count})", { count: transcript.length })],
+            ["analysis", proposals.length ? t("Plan & Actions ({count})", { count: proposals.length }) : t("Plan & Actions")],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -106,7 +109,7 @@ export default function MediaAnalysisPanel({
           onClick={() => navigate("/workspace?view=tasks")}
           className="text-xs font-semibold text-primary hover:underline"
         >
-          Tasks & Schedule →
+          {t("Tasks & Schedule →")}
         </button>
       </div>
 
@@ -116,7 +119,7 @@ export default function MediaAnalysisPanel({
             <SyncedTranscript lines={transcript} currentTimeMs={currentTimeMs} onSeek={onSeek} />
           ) : (
             <p className="p-5 text-sm text-base-content/60">
-              {media.status === "ready" ? "No speech detected in this recording." : "Transcribing meeting audio…"}
+              {media.status === "ready" ? i18nT("No speech detected in this recording.") : i18nT("Transcribing meeting audio…")}
             </p>
           )
         ) : (
@@ -124,19 +127,19 @@ export default function MediaAnalysisPanel({
             {workspaceItems.projects.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-base-300 bg-base-200/40 px-3 py-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-base-content/80">
-                  <FolderKanban size={14} className="text-primary" /> Project context
+                  <FolderKanban size={14} className="text-primary" /> {t("Project context")}
                 </span>
                 <select
-                  aria-label="Recording project context"
+                  aria-label={t("Recording project context")}
                   disabled={!canApprove}
                   value={selectedProjectId}
                   onChange={(e) => handleProjectChange(e.target.value)}
                   className="select select-bordered select-xs max-w-[260px]"
                 >
-                  <option value="">Personal / Meeting participants</option>
+                  <option value="">{t("Personal / Meeting participants")}</option>
                   {workspaceItems.projects.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({(p.members || []).length} members)
+                      {p.name} ({(p.members || []).length} {t("members)")}
                     </option>
                   ))}
                 </select>
@@ -145,15 +148,15 @@ export default function MediaAnalysisPanel({
 
             {media.assistantError && (
               <p role="alert" className="rounded-xl bg-warning/10 p-3 text-sm">
-                {media.assistantError} The ASR transcript is preserved.
+                {media.assistantError} {t("The ASR transcript is preserved.")}
               </p>
             )}
 
             {!hasAnalysisOutput && !media.assistantError && (
               <div className="rounded-xl border border-base-300 bg-base-200/40 p-4 text-sm text-base-content/70">
                 {["queued", "preparing", "transcribing", "analyzing"].includes(media.status)
-                  ? "Synthesizing your post-meeting plan with Gemini 3.5 Flash (HIGH Thinking)…"
-                  : "No AI plan has been generated for this recording yet."}
+                  ? i18nT("Synthesizing your post-meeting plan with Gemini 3.5 Flash (HIGH Thinking)…")
+                  : i18nT("No AI plan has been generated for this recording yet.")}
               </div>
             )}
 
@@ -192,21 +195,21 @@ export default function MediaAnalysisPanel({
               hasAnalysisOutput ? (
                 <details className="rounded-xl border border-base-300 bg-base-200/30 text-xs">
                   <summary className="cursor-pointer px-3 py-2 font-medium text-base-content/70">
-                    Re-run synthesis options (Gemini 3.5 Flash · HIGH)
+                    {t("Re-run synthesis options (Gemini 3.5 Flash · HIGH)")}
                   </summary>
                   <div className="space-y-2.5 border-t border-base-300 p-3">
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div className="font-medium">
-                        Model &amp; Reasoning
+                        {t("Model & Reasoning")}
                         <div className="mt-1 inline-flex w-full items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 px-2.5 py-1.5 text-xs font-semibold text-primary">
-                          <Brain size={13} /> Gemini 3.5 Flash · HIGH
+                          <Brain size={13} /> {t("Gemini 3.5 Flash · HIGH")}
                         </div>
                       </div>
                       <label className="font-medium">
-                        Meeting start time
+                        {t("Meeting start time")}
                         <input
                           type="datetime-local"
-                          aria-label="Meeting start time"
+                          aria-label={t("Meeting start time")}
                           value={meetingStartedLocal}
                           onChange={(event) => setMeetingStartedLocal(event.target.value)}
                           className="input input-bordered input-xs mt-1 w-full"
@@ -223,7 +226,7 @@ export default function MediaAnalysisPanel({
                       }
                       className="btn btn-outline btn-xs w-full"
                     >
-                      Re-synthesize with project context
+                      {t("Re-synthesize with project context")}
                     </button>
                   </div>
                 </details>
@@ -238,7 +241,7 @@ export default function MediaAnalysisPanel({
                   }
                   className="btn btn-primary btn-sm w-full"
                 >
-                  Generate meeting plan &amp; actions (Gemini 3.5 Flash · HIGH)
+                  {t("Generate meeting plan & actions (Gemini 3.5 Flash · HIGH)")}
                 </button>
               )
             )}

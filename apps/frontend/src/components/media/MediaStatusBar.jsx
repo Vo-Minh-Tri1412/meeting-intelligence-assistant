@@ -1,4 +1,6 @@
 import { RefreshCw } from "lucide-react";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 const PROCESSING_LABELS = {
   queued: "Queued for processing…",
@@ -14,6 +16,7 @@ const PROCESSING_LABELS = {
  * @param {{ status: string, progress?: number, onReanalyze?: () => void, onRetry?: () => void }} props
  */
 export default function MediaStatusBar({ status, progress, onReanalyze, onRetry }) {
+  const t = useT();
   const processing = status in PROCESSING_LABELS;
 
   return (
@@ -27,11 +30,11 @@ export default function MediaStatusBar({ status, progress, onReanalyze, onRetry 
           aria-hidden
         />
         <span className="flex-1 text-xs font-medium">
-          {status === "ready" && "Processing complete"}
-          {status === "failed" && "Processing failed"}
+          {status === "ready" && i18nT("Processing complete")}
+          {status === "failed" && i18nT("Processing failed")}
           {processing && (
             <>
-              {PROCESSING_LABELS[status]} {progress != null && <span className="tabular-nums">{Math.round(progress)}%</span>}
+              {i18nT(PROCESSING_LABELS[status])} {progress != null && <span className="tabular-nums">{Math.round(progress)}%</span>}
             </>
           )}
         </span>
@@ -44,18 +47,18 @@ export default function MediaStatusBar({ status, progress, onReanalyze, onRetry 
             onClick={onReanalyze}
             className="btn btn-xs rounded-full border-0 bg-call-control text-white hover:bg-primary-400/40"
           >
-            <RefreshCw size={12} aria-hidden /> Re-analyze
+            <RefreshCw size={12} aria-hidden /> {t("Re-analyze")}
           </button>
         )}
         {status === "failed" && onRetry && (
           <button type="button" onClick={onRetry} className="btn btn-xs rounded-full border-0 bg-error text-white hover:brightness-110">
-            <RefreshCw size={12} aria-hidden /> Retry
+            <RefreshCw size={12} aria-hidden /> {t("Retry")}
           </button>
         )}
       </div>
 
       {processing && (
-        <progress className="progress progress-warning mt-1.5 h-1 w-full" value={progress} max={100} aria-label="Processing progress" />
+        <progress className="progress progress-warning mt-1.5 h-1 w-full" value={progress} max={100} aria-label={t("Processing progress")} />
       )}
     </div>
   );

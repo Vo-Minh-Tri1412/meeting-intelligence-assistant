@@ -130,9 +130,9 @@ export function createLiveAnalyzer({
   }
 
   async function run(s, trigger, requestedBy) {
-    if (s.running) return { ok: false, message: "Đang phân tích, vui lòng chờ." };
+    if (s.running) return { ok: false, message: "Analysis in progress, please wait." };
     const segments = buildSegments(s);
-    if (!segments.length) return { ok: false, message: "Chưa có transcript để phân tích." };
+    if (!segments.length) return { ok: false, message: "No transcript to analyze yet." };
     s.running = true;
     const consumed = s.newFinal;
     s.newFinal = 0;
@@ -186,7 +186,7 @@ export function createLiveAnalyzer({
   function updateSettings(meetingId, { auto, intervalMs } = {}) {
     const s = ensure(meetingId);
     if (intervalMs !== undefined) {
-      if (!INTERVAL_CHOICES.includes(intervalMs)) return { ok: false, message: "Chu kỳ không hợp lệ." };
+      if (!INTERVAL_CHOICES.includes(intervalMs)) return { ok: false, message: "Invalid interval." };
       s.intervalMs = intervalMs;
     }
     if (auto !== undefined) s.auto = Boolean(auto);
@@ -199,10 +199,10 @@ export function createLiveAnalyzer({
     const s = ensure(meetingId);
     await s.ready;
     const card = s.cards.get(cardId);
-    if (!card) return { ok: false, message: "Không tìm thấy đề xuất." };
+    if (!card) return { ok: false, message: "Proposal not found." };
     if (card.status === nextStatus) return { ok: true, card };
     const allowed = card.status === "pending" || (card.status === "dismissed" && nextStatus === "pending");
-    if (!allowed) return { ok: false, message: "Đề xuất này đã được xử lý." };
+    if (!allowed) return { ok: false, message: "This proposal has already been handled." };
     Object.assign(card, extra, {
       status: nextStatus,
       decidedBy: nextStatus === "pending" ? null : email,

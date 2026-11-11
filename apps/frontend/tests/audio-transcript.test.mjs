@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { acceptTranscript, transcriptRows } from "../src/components/meeting/transcriptState.js";
 import { LiveAudioCapture, RETRY_DELAYS_MS } from "../src/hooks/useLiveAudio.js";
 import { friendlyAudioError } from "../src/components/meeting/audioErrors.js";
+import { setCurrentLanguage } from "../src/i18n/translate.js";
 
 const event = (changes = {}) => ({ type: "transcript_segment", segment: {
   schema_version: "0.1.0", meeting_id: "m", segment_id: "s", sequence: 0, revision: 1,
@@ -207,13 +208,16 @@ test("worklet credits follow the start message and default to 4", () => {
   assert.equal(w.processor.credits, 1);
 });
 
-test("ASR errors are shown in Vietnamese", () => {
+test("ASR errors are friendly, English by default and Vietnamese when selected", () => {
+  assert.match(friendlyAudioError("Capture overrun: no PCM credit"), /can't keep up/);
+  assert.match(friendlyAudioError("Python AUDIO_ACK timeout; consumption uncertain"), /too slowly/);
+  assert.match(friendlyAudioError("Microphone track ended"), /microphone/);
+  assert.match(friendlyAudioError("Meeting already has an ASR producer"), /Someone else/);
+  setCurrentLanguage("vi");
   assert.match(friendlyAudioError("Capture overrun: no PCM credit"), /không kịp/);
-  assert.match(friendlyAudioError("Python AUDIO_ACK timeout; consumption uncertain"), /chậm/);
-  assert.match(friendlyAudioError("Microphone track ended"), /micro/);
-  assert.match(friendlyAudioError("Meeting already has an ASR producer"), /người khác/);
+  setCurrentLanguage("en");
   assert.equal(friendlyAudioError(""), "");
-  assert.match(friendlyAudioError("weird"), /lỗi/);
+  assert.match(friendlyAudioError("weird"), /error/);
 });
 
 for (const outcome of ["ready", "timeout", "missing-model"]) {

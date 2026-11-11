@@ -1,7 +1,10 @@
 import { X } from "lucide-react";
+import { useT } from "../../../i18n/I18nProvider";
+import { t as i18nT } from "../../../i18n/I18nProvider";
 
 /** One titled panel (LLM or transcript) inside the meeting layout. */
 export function PanelFrame({ title, icon, badge, actions, onHide, children, className = "" }) {
+  const t = useT();
   return (
     <section className={`mt-panel ${className}`} aria-label={title}>
       <header className="mt-panel-head">
@@ -9,7 +12,7 @@ export function PanelFrame({ title, icon, badge, actions, onHide, children, clas
         <div className="mt-panel-actions">
           {actions}
           {onHide && (
-            <button type="button" onClick={onHide} aria-label={`Ẩn ${title}`} title="Ẩn panel">
+            <button type="button" onClick={onHide} aria-label={t("Hide {title}", { title })} title={t("Hide panel")}>
               <X size={15} />
             </button>
           )}
@@ -45,7 +48,7 @@ export function TabbedPanel({ tabs, active, onSelect, onHide, className = "" }) 
         <div className="mt-panel-actions">
           {current.actions}
           {onHide && (
-            <button type="button" onClick={onHide} aria-label="Ẩn cột" title="Ẩn cột">
+            <button type="button" onClick={onHide} aria-label={i18nT("Hide column")} title={i18nT("Hide column")}>
               <X size={15} />
             </button>
           )}

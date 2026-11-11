@@ -784,7 +784,7 @@ export function actionsRouter({
 
   const trashIds = (body) => {
     const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
-    if (!ids.length || ids.length > 200) throw new ActionError(400, "Chọn từ 1 đến 200 task.");
+    if (!ids.length || ids.length > 200) throw new ActionError(400, "Select between 1 and 200 tasks.");
     return ids;
   };
 
@@ -796,9 +796,9 @@ export function actionsRouter({
     const scoped = await queryScopedRows(await tasksCollection(), ownerEmail, scope, { updatedAt: -1 }, 1000);
     for (const id of ids) {
       const task = scoped.find((t) => t.id === id);
-      if (!task) throw new ActionError(404, "Không tìm thấy task.");
+      if (!task) throw new ActionError(404, "Task not found.");
       if (!isRowManager(task, ownerEmail, scope.ownedProjectIds)) {
-        throw new ActionError(403, `Chỉ người tạo task hoặc chủ dự án mới xóa được “${task.title}”.`);
+        throw new ActionError(403, `Only the task creator or project owner can delete “${task.title}”.`);
       }
     }
     const { undoUntil } = await taskTrash.trash(ids);
@@ -812,10 +812,10 @@ export function actionsRouter({
     const tasksDb = await tasksCollection();
     for (const id of ids) {
       const task = await tasksDb.findOne({ id });
-      if (!task || !isRowManager(task, ownerEmail, scope.ownedProjectIds)) throw new ActionError(404, "Không tìm thấy task.");
+      if (!task || !isRowManager(task, ownerEmail, scope.ownedProjectIds)) throw new ActionError(404, "Task not found.");
     }
     const restored = await taskTrash.restore(ids);
-    if (restored.length < ids.length) throw new ActionError(410, "Đã quá thời gian hoàn tác; task đã bị xóa.");
+    if (restored.length < ids.length) throw new ActionError(410, "The undo window has passed; the task was deleted.");
     res.json({ ids: restored });
   }));
 

@@ -5,15 +5,17 @@ import {
 } from "lucide-react";
 import LiveProposalCard from "./LiveProposalCard.jsx";
 import { secondsUntil, sortedCards } from "./liveState.js";
+import { useT } from "../../../i18n/I18nProvider";
+import { t as i18nT } from "../../../i18n/I18nProvider";
 
 const INTERVALS = [
-  { ms: 30000, label: "30 giây" },
-  { ms: 60000, label: "1 phút" },
-  { ms: 120000, label: "2 phút" },
+  { ms: 30000, label: "30 seconds" },
+  { ms: 60000, label: "1 minute" },
+  { ms: 120000, label: "2 minutes" },
 ];
 
 const NEW_WINDOW_MS = 2 * 60 * 1000;
-const TRIGGER_LABEL = { auto: "Tự động", manual: "Thủ công" };
+const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual" };
 
 function clock(iso) {
   const t = Date.parse(iso || "");
@@ -31,17 +33,18 @@ function useNow(active) {
 }
 
 function StatusBar({ status, isHost, actions, asrRunning }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const now = useNow(Boolean(status?.nextRunAt));
-  if (!status) return <div className="live-status">Đang kết nối tới trợ lý LLM…</div>;
+  if (!status) return <div className="live-status">{t("Connecting to the LLM assistant…")}</div>;
 
   const wait = secondsUntil(status.nextRunAt, now);
   const stateText = {
-    analyzing: <><Loader2 size={13} className="live-spin" /> Đang phân tích…</>,
-    idle: <><Sparkles size={13} /> Đang theo dõi</>,
-    paused: <><Pause size={13} /> Đã tạm dừng</>,
-    error: <><AlertCircle size={13} /> Lỗi lượt gần nhất</>,
+    analyzing: <><Loader2 size={13} className="live-spin" /> {t("Analyzing…")}</>,
+    idle: <><Sparkles size={13} /> {t("Watching")}</>,
+    paused: <><Pause size={13} /> {t("Paused")}</>,
+    error: <><AlertCircle size={13} /> {t("Last run failed")}</>,
   }[status.state];
 
   const act = async (fn) => {
@@ -49,35 +52,35 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
     setMessage("");
     const res = await fn();
     setBusy(false);
-    if (!res?.ok) setMessage(res?.message || "Không thực hiện được.");
+    if (!res?.ok) setMessage(res?.message ? i18nT(res.message) : i18nT("That didn't work."));
   };
 
   return (
     <div className="live-status">
       <div className={`live-state live-state--${status.state}`} role="status">{stateText}</div>
       <div className="live-status-meta">
-        <span>Lần cuối: {clock(status.lastRunAt)}</span>
-        {wait !== null && status.state !== "analyzing" && <span>Lượt tới: ~{wait}s</span>}
-        {status.pendingSegments > 0 && <span>{status.pendingSegments} câu mới chờ phân tích</span>}
+        <span>{t("Last run:")} {clock(status.lastRunAt)}</span>
+        {wait !== null && status.state !== "analyzing" && <span>{t("Next run: ~")}{wait}s</span>}
+        {status.pendingSegments > 0 && <span>{status.pendingSegments} {t("new lines waiting for analysis")}</span>}
       </div>
       {status.state === "error" && status.lastError && <p className="live-error">{status.lastError}</p>}
       {!asrRunning && status.segmentCount === 0 && (
-        <p className="live-note">Bật “Start ASR” để có transcript cho LLM phân tích.</p>
+        <p className="live-note">{t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
       )}
       {isHost && (
         <div className="live-controls">
           <button type="button" className="live-btn" disabled={busy}
             onClick={() => act(() => actions.setAuto(!status.auto))}
-            title={status.auto ? "Tạm dừng phân tích tự động" : "Bật phân tích tự động"}>
-            {status.auto ? <Pause size={13} /> : <Play size={13} />} {status.auto ? "Tạm dừng" : "Tự động"}
+            title={status.auto ? i18nT("Pause automatic analysis") : i18nT("Turn on automatic analysis")}>
+            {status.auto ? <Pause size={13} /> : <Play size={13} />} {status.auto ? i18nT("Pause") : i18nT("Automatic")}
           </button>
-          <select value={status.intervalMs} disabled={busy} aria-label="Chu kỳ phân tích"
+          <select value={status.intervalMs} disabled={busy} aria-label={t("Analysis interval")}
             onChange={(e) => act(() => actions.setIntervalMs(Number(e.target.value)))}>
-            {INTERVALS.map((i) => <option key={i.ms} value={i.ms}>Mỗi {i.label}</option>)}
+            {INTERVALS.map((i) => <option key={i.ms} value={i.ms}>{t("Every {interval}", { interval: t(i.label) })}</option>)}
           </select>
           <button type="button" className="live-btn live-btn--primary"
             disabled={busy || status.state === "analyzing"} onClick={() => act(actions.analyzeNow)}>
-            <Zap size={13} /> Phân tích ngay
+            <Zap size={13} /> {t("Analyze now")}
           </button>
         </div>
       )}
@@ -87,22 +90,23 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
 }
 
 function RunTimeline({ runs }) {
-  if (!runs.length) return <p className="live-empty">Chưa có lượt phân tích nào.</p>;
+  const t = useT();
+  if (!runs.length) return <p className="live-empty">{t("No analysis runs yet.")}</p>;
   return (
     <ol className="live-timeline">
       {runs.map((run) => (
         <li key={run.id} className={`live-run live-run--${run.status}`}>
           <div className="live-run-head">
             <strong>{clock(run.startedAt)}</strong>
-            <span>{TRIGGER_LABEL[run.trigger] || run.trigger}</span>
-            <span>{run.segmentCount} câu</span>
+            <span>{i18nT(TRIGGER_LABEL[run.trigger] || run.trigger)}</span>
+            <span>{run.segmentCount} {t("lines")}</span>
           </div>
           {run.status === "failed" ? (
             <p className="live-error">{run.error}</p>
           ) : (
             <>
               <p className="live-run-counts">
-                {run.newIds?.length || 0} đề xuất mới · {run.updatedIds?.length || 0} cập nhật
+                {run.newIds?.length || 0} {t("new proposals ·")} {run.updatedIds?.length || 0} {t("updated")}
               </p>
               {run.summary && <p className="live-run-summary">{run.summary}</p>}
               {run.questions?.length > 0 && (
@@ -119,8 +123,8 @@ function RunTimeline({ runs }) {
 /** Sound on/off button shown in the LLM panel header. */
 export function SoundToggle({ soundOn, onToggle }) {
   return (
-    <button type="button" onClick={onToggle} aria-label={soundOn ? "Tắt âm báo" : "Bật âm báo"}
-      title={soundOn ? "Tắt âm báo" : "Bật âm báo"}>
+    <button type="button" onClick={onToggle} aria-label={soundOn ? i18nT("Mute chime") : i18nT("Unmute chime")}
+      title={soundOn ? i18nT("Mute chime") : i18nT("Unmute chime")}>
       {soundOn ? <Bell size={15} /> : <BellOff size={15} />}
     </button>
   );
@@ -128,6 +132,7 @@ export function SoundToggle({ soundOn, onToggle }) {
 
 /** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
 export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning }) {
+  const t = useT();
   const { state } = live;
   const [tab, setTab] = useState("proposals");
   const cards = useMemo(() => sortedCards(state), [state]);
@@ -148,10 +153,10 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
       <StatusBar status={state.status} isHost={state.isHost} actions={live} asrRunning={asrRunning} />
       <div className="live-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "proposals"} onClick={() => setTab("proposals")}>
-          Đề xuất {pendingCount > 0 && <span className="live-count">{pendingCount}</span>}
+          {t("Proposals")} {pendingCount > 0 && <span className="live-count">{pendingCount}</span>}
         </button>
         <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")}>
-          Lịch sử
+          {t("History")}
         </button>
       </div>
       <div className="live-panel-body">
@@ -180,7 +185,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
           </AnimatePresence>
         )}
         {tab === "proposals" && !cards.length && (
-          <p className="live-empty">LLM chưa đưa ra đề xuất nào. Kết quả sẽ hiện ở đây khi có.</p>
+          <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
         {tab === "timeline" && <RunTimeline runs={state.runs} />}
       </div>

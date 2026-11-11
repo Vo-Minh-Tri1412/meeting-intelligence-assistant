@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import Splitter from "./Splitter.jsx";
 import { PanelFrame, TabbedPanel } from "./PanelFrame.jsx";
 import "./MeetingLayout.css";
+import { useT } from "../../../i18n/I18nProvider";
 
 const SPRING = { type: "spring", stiffness: 380, damping: 34 };
 const panelIn = {
@@ -22,6 +23,7 @@ const stripIn = {
  * { title, icon, badge, actions, content }.
  */
 export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawerChange, stage, panels }) {
+  const t = useT();
   const rootRef = useRef(null);
   const sidebarRef = useRef(null);
   const [draft, setDraft] = useState({});
@@ -85,7 +87,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
         <motion.div layout={animateLayout} className="mt-top" transition={SPRING}>
           <div className="mt-stage">{stage}</div>
           {layout.show.llm && (
-            <Splitter axis="x" containerRef={rootRef} min={18} max={50} label="Kéo để đổi độ rộng panel LLM"
+            <Splitter axis="x" containerRef={rootRef} min={18} max={50} label={t("Drag to resize the LLM panel")}
               toPct={xFromRight} {...sizeProps("sidePct")} />
           )}
           <AnimatePresence initial={false}>
@@ -98,7 +100,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
           </AnimatePresence>
         </motion.div>
         {layout.show.script && (
-          <Splitter axis="y" containerRef={rootRef} min={15} max={50} label="Kéo để đổi chiều cao transcript"
+          <Splitter axis="y" containerRef={rootRef} min={15} max={50} label={t("Drag to resize the transcript")}
             toPct={(rect, e) => ((rect.bottom - e.clientY) / rect.height) * 100} {...sizeProps("bottomPct")} />
         )}
         <AnimatePresence initial={false}>
@@ -120,7 +122,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
     <div ref={rootRef} className="mt-layout mt-layout--side">
       <motion.div layout={animateLayout} className="mt-stage" transition={SPRING}>{stage}</motion.div>
       {sidebarOpen && (
-        <Splitter axis="x" containerRef={rootRef} min={18} max={50} label="Kéo để đổi độ rộng cột bên phải"
+        <Splitter axis="x" containerRef={rootRef} min={18} max={50} label={t("Drag to resize the right column")}
           toPct={xFromRight} {...sizeProps("sidePct")} />
       )}
       <AnimatePresence initial={false}>
@@ -136,7 +138,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
                 )}
                 {stacked && (
                   <Splitter axis="y" containerRef={sidebarRef} min={20} max={80} keyDir={-1}
-                    label="Kéo để chia chiều cao LLM / transcript"
+                    label={t("Drag to split LLM / transcript height")}
                     toPct={(rect, e) => ((e.clientY - rect.top) / rect.height) * 100} {...sizeProps("splitPct")} />
                 )}
                 {layout.show.script && <div className="mt-slot mt-slot--fill">{frame("script")}</div>}

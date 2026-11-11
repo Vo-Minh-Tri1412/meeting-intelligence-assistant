@@ -27,11 +27,14 @@ import { usePreferences } from "../../preferences/PreferencesProvider";
 import { accentVars, TRANSCRIPT_PX } from "../../preferences/prefsModel.js";
 import "./MeetingRoom.css";
 import "./live/LivePanel.css";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
+import { uiLocale } from "../../i18n/locale.js";
 
 const LAYOUT_BUTTONS = [
-  { preset: "side", label: "Video trái, panel phải", Icon: PanelRight },
-  { preset: "bottom", label: "Transcript dưới (phụ đề)", Icon: PanelBottom },
-  { preset: "focus", label: "Tập trung video", Icon: Maximize2 },
+  { preset: "side", label: "Video left, panel right", Icon: PanelRight },
+  { preset: "bottom", label: "Transcript below (subtitles)", Icon: PanelBottom },
+  { preset: "focus", label: "Video focus", Icon: Maximize2 },
 ];
 
 const DEFAULT_ICE_CONFIG = {
@@ -102,7 +105,7 @@ function RemoteTile({ peer }) {
       {!hasLiveVideo && (
         <div className="video-tile-placeholder">
           <div className="video-tile-avatar">{initialsFromLabel(peer.displayName, peer.name)}</div>
-          <span>{peer.stream ? "Audio connected · Camera off" : `Connecting to ${title}…`}</span>
+          <span>{peer.stream ? i18nT("Audio connected · Camera off") : i18nT("Connecting to {title}…", { title })}</span>
         </div>
       )}
       <label title={peer.name || title}>
@@ -114,6 +117,7 @@ function RemoteTile({ peer }) {
 }
 
 function MeetingRoom() {
+  const t = useT();
   const { meetingId } = useParams();
   const navigate = useNavigate();
   const { loggedIn, logoutHandle } = useAuth();
@@ -322,10 +326,10 @@ function MeetingRoom() {
     } catch {
       if (kind === "video") {
         setCameraEnabled(false);
-        setError("Camera is busy in another app or unavailable — your audio & recording still work normally.");
+        setError(t("Camera is busy in another app or unavailable — your audio & recording still work normally."));
       } else {
         setMicEnabled(false);
-        setError("Microphone permission denied or unavailable. Check browser permissions and HTTPS URL.");
+        setError(t("Microphone permission denied or unavailable. Check browser permissions and HTTPS URL."));
       }
     }
   };
@@ -553,7 +557,7 @@ function MeetingRoom() {
         await entry.pc.setLocalDescription(offer);
         socket.emit("meeting:offer", { to: socketId, offer });
       } catch {
-        setError("Unable to negotiate audio/video with a newly joined participant.");
+        setError(t("Unable to negotiate audio/video with a newly joined participant."));
       }
     });
 
@@ -576,7 +580,7 @@ function MeetingRoom() {
         await entry.pc.setLocalDescription(answer);
         socket.emit("meeting:answer", { to: from, answer });
       } catch {
-        setError("Unable to accept an incoming WebRTC connection offer.");
+        setError(t("Unable to accept an incoming WebRTC connection offer."));
       }
     });
 
@@ -595,7 +599,7 @@ function MeetingRoom() {
           }
         }
       } catch {
-        setError("Unable to finalize peer media connection.");
+        setError(t("Unable to finalize peer media connection."));
       }
     });
 
@@ -653,9 +657,9 @@ function MeetingRoom() {
       if (connectionError.message === "Not authorized") {
         logoutHandle();
         navigate("/login", { replace: true });
-        setError("Your login session expired. Return to login and sign in again.");
+        setError(t("Your login session expired. Return to login and sign in again."));
       } else {
-        setError("Unable to connect to the meeting server.");
+        setError(t("Unable to connect to the meeting server."));
       }
     });
 
@@ -820,7 +824,7 @@ function MeetingRoom() {
       );
       const title =
         meetingTitle ||
-        `Meeting ${new Date().toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`;
+        `Meeting ${new Date().toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" })}`;
 
       const uploaded = await uploadMultiTrackMedia(masterFile, speakerFiles, {
         title,
@@ -872,10 +876,9 @@ function MeetingRoom() {
     return (
       <div className="meeting-room meeting-ending-screen" {...roomProps}>
         <div className="meeting-ending-card">
-          <h2>Saving recording &amp; running Gemini 3.5 Flash (HIGH thinking)…</h2>
+          <h2>{t("Saving recording & running Gemini 3.5 Flash (HIGH thinking)…")}</h2>
           <p>
-            Uploading isolated speaker audio tracks ({uploadPct}%), transcribing with local ASR,
-            and synthesizing your project tasks &amp; schedule.
+            {t("Uploading isolated speaker audio tracks (")}{uploadPct}{t("%), transcribing with local ASR, and synthesizing your project tasks & schedule.")}
           </p>
           <div className="meeting-ending-bar">
             <div style={{ width: `${Math.max(8, uploadPct)}%` }} />
@@ -891,7 +894,7 @@ function MeetingRoom() {
       <div className="meeting-room meeting-lobby-screen" {...roomProps}>
         <form className="meeting-lobby-card" onSubmit={handleJoinFromLobby}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
-            <h2>{meetingTitle || "Ready to join meeting?"}</h2>
+            <h2>{meetingTitle || i18nT("Ready to join meeting?")}</h2>
             {projectName && (
               <span className="rec-badge" style={{ background: "#233253", borderColor: "#596be4", color: "#dbe4ff" }}>
                 <FiFolder /> {projectName}
@@ -899,7 +902,7 @@ function MeetingRoom() {
             )}
           </div>
           <p className="meeting-lobby-sub">
-            Camera and microphone are <strong>off by default</strong>. Set your display name so teammates and Gemini AI map your voice to {selfEmail || "your Gmail"}.
+            {t("Camera and microphone are")} <strong>{t("off by default")}</strong>{t(". Set your display name so teammates and Gemini AI map your voice to")} {selfEmail || i18nT("your Gmail")}.
           </p>
 
           {error && (
@@ -920,18 +923,18 @@ function MeetingRoom() {
             {!cameraEnabled && (
               <div className="video-tile-placeholder">
                 <div className="video-tile-avatar">{initialsFromLabel(displayName, selfEmail)}</div>
-                <span>Camera is off · {micEnabled ? "Microphone ready" : "Microphone muted"}</span>
+                <span>{t("Camera is off ·")} {micEnabled ? i18nT("Microphone ready") : i18nT("Microphone muted")}</span>
               </div>
             )}
           </div>
 
           <label className="lobby-field">
-            Your Display Name (mapped to {selfEmail || "your account"})
+            {t("Your Display Name (mapped to")} {selfEmail || "your account"})
             <input
               required
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="e.g. Minh Trí / Hải Hiên (Cơm Rang)"
+              placeholder={t("e.g. Minh Trí / Hải Hiên (Cơm Rang)")}
               maxLength={80}
             />
           </label>
@@ -943,7 +946,7 @@ function MeetingRoom() {
               onClick={() => toggleTrack("audio")}
             >
               {micEnabled ? <FiMic /> : <FiMicOff />}
-              {micEnabled ? "Mic: ON" : "Mic: OFF"}
+              {micEnabled ? i18nT("Mic: ON") : i18nT("Mic: OFF")}
             </button>
             <button
               type="button"
@@ -951,16 +954,16 @@ function MeetingRoom() {
               onClick={() => toggleTrack("video")}
             >
               {cameraEnabled ? <FiVideo /> : <FiVideoOff />}
-              {cameraEnabled ? "Camera: ON" : "Camera: OFF"}
+              {cameraEnabled ? i18nT("Camera: ON") : i18nT("Camera: OFF")}
             </button>
           </div>
 
           <div className="lobby-actions">
             <button type="button" className="lobby-back-btn" onClick={() => navigate("/workspace?view=meetings")}>
-              Back
+              {t("Back")}
             </button>
             <button type="submit" className="lobby-join-btn">
-              Join meeting room
+              {t("Join meeting room")}
             </button>
           </div>
         </form>
@@ -974,7 +977,7 @@ function MeetingRoom() {
   const pendingBadge = unseen.length > 0 ? <span className="live-badge">{unseen.length}</span> : null;
   const panels = {
     llm: {
-      title: "Trợ lý LLM",
+      title: "LLM assistant",
       icon: <Sparkles size={15} />,
       badge: pendingBadge,
       actions: <SoundToggle soundOn={soundOn} onToggle={toggleSound} />,
@@ -1009,10 +1012,10 @@ function MeetingRoom() {
       <header className="meeting-room-header">
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <strong>{meetingTitle || "Live Meeting"}</strong>
+            <strong>{meetingTitle || i18nT("Live Meeting")}</strong>
             {capture.isRecording && (
-              <span className="rec-badge" title="Multi-track audio recording active">
-                <i className="rec-dot" /> REC {formatClock(capture.elapsedSec)}
+              <span className="rec-badge" title={t("Multi-track audio recording active")}>
+                <i className="rec-dot" /> {t("REC")} {formatClock(capture.elapsedSec)}
               </span>
             )}
             {projectName && (
@@ -1022,36 +1025,36 @@ function MeetingRoom() {
             )}
           </div>
           <span>
-            {1 + remotePeers.length} / 6 connected · {isHostState ? "Host (saves & analyzes recording)" : "Participant"}
+            {1 + remotePeers.length} {t("/ 6 connected ·")} {isHostState ? i18nT("Host (saves & analyzes recording)") : i18nT("Participant")}
           </span>
         </div>
         <div className="meeting-header-actions">
-          <div className="mt-layout-switch" role="group" aria-label="Bố cục phòng họp">
+          <div className="mt-layout-switch" role="group" aria-label={t("Meeting layout")}>
             {LAYOUT_BUTTONS.map(({ preset, label, Icon }) => (
-              <button key={preset} type="button" aria-pressed={layout.preset === preset} title={label} aria-label={label}
+              <button key={preset} type="button" aria-pressed={layout.preset === preset} title={t(label)} aria-label={t(label)}
                 onClick={() => { setDrawer(null); updateLayout({ preset }); }}>
                 <Icon size={15} />
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => setSettingsOpen(true)} title="Cài đặt giao diện" aria-label="Cài đặt giao diện">
+          <button type="button" onClick={() => setSettingsOpen(true)} title={t("Appearance settings")} aria-label={t("Appearance settings")}>
             <Settings size={15} />
           </button>
           <button
             type="button"
             onClick={() => copyText(meetingId, "ID")}
-            title="Copy Meeting ID"
+            title={t("Copy Meeting ID")}
           >
             {copiedNotice === "ID" ? <FiCheck /> : <FiCopy />}
-            {copiedNotice === "ID" ? "Copied ID" : "Copy ID"}
+            {copiedNotice === "ID" ? i18nT("Copied ID") : i18nT("Copy ID")}
           </button>
           <button
             type="button"
             onClick={() => copyText(`${window.location.origin}/meet/${meetingId}`, "LINK")}
-            title="Copy HTTPS room link"
+            title={t("Copy HTTPS room link")}
           >
             {copiedNotice === "LINK" ? <FiCheck /> : <FiCopy />}
-            {copiedNotice === "LINK" ? "Copied link" : "Copy link"}
+            {copiedNotice === "LINK" ? i18nT("Copied link") : i18nT("Copy link")}
           </button>
         </div>
       </header>
@@ -1059,7 +1062,7 @@ function MeetingRoom() {
       {error && (
         <div className="meeting-room-error" role="alert">
           <span>{error}</span>
-          <button type="button" onClick={() => setError("")} aria-label="Dismiss error">×</button>
+          <button type="button" onClick={() => setError("")} aria-label={t("Dismiss error")}>×</button>
         </div>
       )}
 
@@ -1082,11 +1085,11 @@ function MeetingRoom() {
               {!cameraEnabled && (
                 <div className="video-tile-placeholder">
                   <div className="video-tile-avatar">{initialsFromLabel(displayName, selfEmail)}</div>
-                  <span>{micEnabled ? "Camera off · Mic active" : "Camera off · Mic muted"}</span>
+                  <span>{micEnabled ? i18nT("Camera off · Mic active") : i18nT("Camera off · Mic muted")}</span>
                 </div>
               )}
               <label title={selfEmail}>
-                {selfTitle} (You)
+                {selfTitle} {t("(You)")}
                 {displayName && selfEmail ? <small>({selfEmail})</small> : null}
               </label>
             </div>
@@ -1099,10 +1102,10 @@ function MeetingRoom() {
       <LiveToasts live={live} onView={viewCard} hidden={llmVisible || !prefs.notifications.toasts} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab="meeting" />
       {chatOpen && (
-        <aside className="meeting-chat" aria-label="Meeting chat">
+        <aside className="meeting-chat" aria-label={t("Meeting chat")}>
           <div className="meeting-chat-header">
-            <strong>In-call messages</strong>
-            <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chat">×</button>
+            <strong>{t("In-call messages")}</strong>
+            <button type="button" onClick={() => setChatOpen(false)} aria-label={t("Close chat")}>×</button>
           </div>
           <div className="meeting-chat-messages">
             {messages.map((message, index) => (
@@ -1111,16 +1114,16 @@ function MeetingRoom() {
                 <span>{message.text}</span>
               </div>
             ))}
-            {!messages.length && <p className="meeting-chat-empty">Messages are shared with everyone in this room.</p>}
+            {!messages.length && <p className="meeting-chat-empty">{t("Messages are shared with everyone in this room.")}</p>}
           </div>
           <form className="meeting-chat-form" onSubmit={sendMessage}>
             <input
               value={chatText}
               onChange={(event) => setChatText(event.target.value)}
-              placeholder="Send a message"
-              aria-label="Send a message"
+              placeholder={t("Send a message")}
+              aria-label={t("Send a message")}
             />
-            <button type="submit" aria-label="Send"><FiSend /></button>
+            <button type="submit" aria-label={t("Send")}><FiSend /></button>
           </form>
         </aside>
       )}
@@ -1130,8 +1133,8 @@ function MeetingRoom() {
           type="button"
           className={`ctrl-circle ${micEnabled ? "" : "off"}`}
           onClick={() => toggleTrack("audio")}
-          aria-label="Toggle microphone"
-          title={micEnabled ? "Mute microphone" : "Turn on microphone"}
+          aria-label={t("Toggle microphone")}
+          title={micEnabled ? i18nT("Mute microphone") : i18nT("Turn on microphone")}
         >
           {micEnabled ? <FiMic /> : <FiMicOff />}
         </button>
@@ -1139,8 +1142,8 @@ function MeetingRoom() {
           type="button"
           className={`ctrl-circle ${cameraEnabled ? "" : "off"}`}
           onClick={() => toggleTrack("video")}
-          aria-label="Toggle camera"
-          title={cameraEnabled ? "Turn off camera" : "Turn on camera"}
+          aria-label={t("Toggle camera")}
+          title={cameraEnabled ? i18nT("Turn off camera") : i18nT("Turn on camera")}
         >
           {cameraEnabled ? <FiVideo /> : <FiVideoOff />}
         </button>
@@ -1149,8 +1152,8 @@ function MeetingRoom() {
           className={`ctrl-circle ${llmVisible ? "is-active" : ""}`}
           onClick={() => onPanelButton("llm")}
           aria-pressed={llmVisible}
-          aria-label={`Trợ lý LLM${unseen.length ? `, ${unseen.length} đề xuất mới` : ""}`}
-          title="Hiện/ẩn đề xuất từ LLM"
+          aria-label={unseen.length ? t("LLM assistant, {count} new proposals", { count: unseen.length }) : t("LLM assistant")}
+          title={t("Show/hide LLM proposals")}
         >
           <Sparkles size={18} />
           {unseen.length > 0 && <span className="live-badge">{unseen.length}</span>}
@@ -1160,8 +1163,8 @@ function MeetingRoom() {
           className={`ctrl-circle ${scriptVisible ? "is-active" : ""}`}
           onClick={() => onPanelButton("script")}
           aria-pressed={scriptVisible}
-          aria-label="Hiện/ẩn transcript"
-          title="Hiện/ẩn transcript"
+          aria-label={t("Show/hide transcript")}
+          title={t("Show/hide transcript")}
         >
           <Captions size={18} />
         </button>
@@ -1169,8 +1172,8 @@ function MeetingRoom() {
           type="button"
           className="ctrl-circle"
           onClick={() => setChatOpen((value) => !value)}
-          aria-label="Toggle chat"
-          title="In-call chat"
+          aria-label={t("Toggle chat")}
+          title={t("In-call chat")}
         >
           <FiMessageSquare />
         </button>
@@ -1178,15 +1181,15 @@ function MeetingRoom() {
           type="button"
           className="leave-pill"
           onClick={endMeeting}
-          aria-label={canSynthesizeOnExit ? "End and analyze meeting" : "Leave meeting"}
+          aria-label={canSynthesizeOnExit ? i18nT("End and analyze meeting") : i18nT("Leave meeting")}
           title={
             canSynthesizeOnExit
-              ? "Save multi-track recording and run Gemini 3.5 Flash HIGH analysis"
-              : "Leave meeting (Host saves the room recording)"
+              ? i18nT("Save multi-track recording and run Gemini 3.5 Flash HIGH analysis")
+              : i18nT("Leave meeting (Host saves the room recording)")
           }
         >
           <FiPhoneOff />
-          {canSynthesizeOnExit ? "End & Analyze" : "Leave call"}
+          {canSynthesizeOnExit ? i18nT("End & Analyze") : i18nT("Leave call")}
         </button>
       </footer>
     </div>

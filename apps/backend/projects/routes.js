@@ -35,15 +35,15 @@ export function projectsRouter({
     String(project?.ownerEmail || "").toLowerCase() === String(email).toLowerCase();
   const parseIds = (body) => {
     const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
-    if (!ids.length || ids.length > 100) throw new ProjectError(400, "Chọn từ 1 đến 100 dự án.");
+    if (!ids.length || ids.length > 100) throw new ProjectError(400, "Select between 1 and 100 projects.");
     return ids;
   };
   const trashProjects = async (email, ids) => {
     const col = await projectsCollection();
     for (const id of ids) {
       const existing = await col.findOne({ id });
-      if (!existing || !canAccessProject(existing, email)) throw new ProjectError(404, "Không tìm thấy dự án.");
-      if (!ownerOf(existing, email)) throw new ProjectError(403, `Chỉ người tạo mới xóa được dự án “${existing.name}”.`);
+      if (!existing || !canAccessProject(existing, email)) throw new ProjectError(404, "Project not found.");
+      if (!ownerOf(existing, email)) throw new ProjectError(403, `Only the creator can delete the project “${existing.name}”.`);
     }
     const { undoUntil } = await trash.trash(ids);
     return { ids, undoUntil, undoWindowMs: trash.undoWindowMs };
@@ -147,10 +147,10 @@ export function projectsRouter({
     const ids = parseIds(req.body);
     const col = await projectsCollection();
     for (const id of ids) {
-      if (!ownerOf(await col.findOne({ id }), email)) throw new ProjectError(404, "Không tìm thấy dự án.");
+      if (!ownerOf(await col.findOne({ id }), email)) throw new ProjectError(404, "Project not found.");
     }
     const restored = await trash.restore(ids);
-    if (restored.length < ids.length) throw new ProjectError(410, "Đã quá thời gian hoàn tác; dự án đã bị xóa.");
+    if (restored.length < ids.length) throw new ProjectError(410, "The undo window has passed; the project was deleted.");
     res.json({ ids: restored });
   }));
 

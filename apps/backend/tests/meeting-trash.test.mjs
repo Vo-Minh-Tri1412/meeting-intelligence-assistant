@@ -55,7 +55,7 @@ test("non-host, signed-out, invalid ids and live meetings are refused", async ()
     assert.equal((await f.post("/trash", null, { ids: [A] })).status, 403);
     assert.equal((await f.post("/trash", "host@example.test", { ids: ["../x"] })).status, 400);
     const live = await f.post("/trash", "host@example.test", { ids: [A, B] });
-    assert.equal(live.status, 409); assert.match((await live.json()).msg, /đang diễn ra/);
+    assert.equal(live.status, 409); assert.match((await live.json()).msg, /is in progress/);
     assert.equal(f.meets.docs.get(A).deletedAt, undefined, "nothing deleted when one meeting is live");
   } finally { await f.close(); }
 });

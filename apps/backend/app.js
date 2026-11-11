@@ -15,6 +15,9 @@ import { mediaRouter } from "./media/routes.js";
 import { createMediaTrash } from "./media/trash.js";
 import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
 import { createSoftDelete } from "./data/softDelete.js";
+import { savedAccountsRouter } from "./accounts/savedAccounts.js";
+import { accountTokens } from "./accounts/defaultTokens.js";
+import { getUser } from "./data/users.js";
 import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps } from "./actions/routes.js";
 import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
@@ -149,6 +152,7 @@ app.use("/meeting", meetingTrashRouter({
   collection: meets,
   isActive: (meetId) => (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0,
 }));
+app.use("/user", savedAccountsRouter({ tokens: accountTokens, getUser }));
 configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {

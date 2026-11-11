@@ -2,11 +2,14 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { onUndo, secondsLeft } from "../../service/undoBus";
+import { t, tServerNow } from "../../i18n/translate.js";
+import { useT } from "../../i18n/I18nProvider";
 
-const undoError = (error) => error?.response?.data?.msg || "Không thể hoàn tác. Vui lòng thử lại.";
+const undoError = (error) => tServerNow(error?.response?.data?.msg) || t("Couldn't undo. Please try again.");
 
-/** Bottom toast with a countdown and "Hoàn tác" for deletes and cancellations (see service/undoBus). */
+/** Bottom toast with a countdown and "Undo" for deletes and cancellations (see service/undoBus). */
 export default function UndoToast() {
+  const t = useT();
   const [notice, setNotice] = useState(null); // { label, undo, restoredLabel, undoUntil, state, message }
   const [now, setNow] = useState(Date.now());
 
@@ -56,13 +59,13 @@ export default function UndoToast() {
             className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-neutral px-4 py-3 text-sm text-neutral-content shadow-xl"
           >
             {notice.state === "restored" ? <RotateCcw size={16} /> : <Trash2 size={16} />}
-            <span className="min-w-0 flex-1 truncate">{text}</span>
+            <span className="min-w-0 flex-1 truncate">{t(text)}</span>
             {(notice.state === "undoable" || notice.state === "restoring") && (
               <button type="button" className="btn btn-sm btn-primary" disabled={notice.state === "restoring"} onClick={undo}>
-                Hoàn tác {notice.state === "undoable" ? `(${left}s)` : "…"}
+                {t("Undo")} {notice.state === "undoable" ? `(${left}s)` : "…"}
               </button>
             )}
-            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label="Đóng" onClick={() => setNotice(null)}>
+            <button type="button" className="btn btn-ghost btn-sm btn-square" aria-label={t("Close")} onClick={() => setNotice(null)}>
               <X size={14} />
             </button>
           </motion.div>

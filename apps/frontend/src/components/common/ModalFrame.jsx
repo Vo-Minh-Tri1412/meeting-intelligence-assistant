@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { useT } from "../../i18n/I18nProvider";
 
 /**
  * ModalFrame — accessible dialog wrapper using DaisyUI modal styling.
@@ -8,6 +9,7 @@ import { X } from "lucide-react";
  * @param {{ open: boolean, onClose: () => void, title: string, titleId: string, children: React.ReactNode, closeDisabled?: boolean }} props
  */
 export default function ModalFrame({ open, onClose, title, titleId, children, closeDisabled = false }) {
+  const t = useT();
   const dialogRef = useRef(null);
   const returnFocusRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -50,7 +52,7 @@ export default function ModalFrame({ open, onClose, title, titleId, children, cl
             type="button"
             onClick={onClose}
             disabled={closeDisabled}
-            aria-label="Close dialog"
+            aria-label={t("Close dialog")}
             className="btn btn-ghost btn-circle btn-sm"
           >
             <X size={18} aria-hidden />
@@ -59,8 +61,8 @@ export default function ModalFrame({ open, onClose, title, titleId, children, cl
         <div className="px-5 py-4">{open && children}</div>
       </div>
       <form method="dialog" className="modal-backdrop">
-        <button type="submit" aria-label="Close dialog" disabled={closeDisabled} tabIndex={-1}>
-          close
+        <button type="submit" aria-label={t("Close dialog")} disabled={closeDisabled} tabIndex={-1}>
+          {t("close")}
         </button>
       </form>
     </dialog>

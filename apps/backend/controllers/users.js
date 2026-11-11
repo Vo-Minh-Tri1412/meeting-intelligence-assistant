@@ -1,6 +1,8 @@
 import { getUser, addUser, updateUserProfile, cleanDisplayName } from "../data/users.js";
 import hash from "../utils/encryption.js";
 import { validEmail, validPassword } from "../utils/validatiton.js";
+import { forgetAccount, rememberAccount } from "../accounts/savedAccounts.js";
+import { accountTokens } from "../accounts/defaultTokens.js";
 
 export const postLogin = async(req, res)=>{  
     console.log("login route")
@@ -39,6 +41,10 @@ export const postLogin = async(req, res)=>{
         id: user._id,
         displayName: user.displayName || "",
     };
+    // Keep this account in the browser's saved-account list for quick switching.
+    await rememberAccount(accountTokens, req, res, user.emailId).catch((error) => {
+        console.warn("Could not remember account:", error.message);
+    });
     //send login success.
    return res.status(200).json({
        status: "login successful",
@@ -112,7 +118,10 @@ export const patchProfile = async (req, res) => {
     }
 };
 
-export const getLogout = (req, res) => {
+export const getLogout = async (req, res) => {
+    // Sign out = leave this account and forget it here; other saved accounts stay available.
+    const email = req.session?.user?.emailId;
+    if (email) await forgetAccount(accountTokens, req, res, email).catch(() => {});
     req.session.destroy((error) => {
         if (error) return res.status(500).json({msg: "Could not end session"});
         res.clearCookie("AuthCookie");

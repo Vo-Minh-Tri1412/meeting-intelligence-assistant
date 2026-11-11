@@ -1,25 +1,28 @@
 // UI preferences model (pure, unit-testable). Mirrors apps/backend/data/preferences.js.
 
+// Labels are English source strings; components translate them with t() (src/i18n).
 export const ACCENTS = {
-  navy: { label: "Xanh navy", hex: "#2F3C7E" },
-  indigo: { label: "Chàm", hex: "#6366F1" },
-  blue: { label: "Xanh dương", hex: "#3B82F6" },
-  teal: { label: "Xanh ngọc", hex: "#14B8A6" },
-  green: { label: "Xanh lá", hex: "#22C55E" },
-  amber: { label: "Hổ phách", hex: "#F59E0B" },
-  rose: { label: "Hồng", hex: "#F43F5E" },
-  violet: { label: "Tím", hex: "#8B5CF6" },
+  navy: { label: "Navy", hex: "#2F3C7E" },
+  indigo: { label: "Indigo", hex: "#6366F1" },
+  blue: { label: "Blue", hex: "#3B82F6" },
+  teal: { label: "Teal", hex: "#14B8A6" },
+  green: { label: "Green", hex: "#22C55E" },
+  amber: { label: "Amber", hex: "#F59E0B" },
+  rose: { label: "Rose", hex: "#F43F5E" },
+  violet: { label: "Violet", hex: "#8B5CF6" },
 };
 
-export const MODES = { light: "Sáng", dark: "Tối", system: "Theo hệ thống" };
-export const TRANSCRIPT_SIZES = { sm: "Nhỏ", md: "Vừa", lg: "Lớn", xl: "Rất lớn" };
+export const MODES = { light: "Light", dark: "Dark", system: "System" };
+// Language names are shown in their own language (never translated).
+export const LANGUAGES = { en: "English", vi: "Tiếng Việt" };
+export const TRANSCRIPT_SIZES = { sm: "Small", md: "Medium", lg: "Large", xl: "Extra large" };
 export const TRANSCRIPT_PX = { sm: 12, md: 14, lg: 17, xl: 20 };
 export const LAYOUT_PRESETS = {
-  side: { label: "Video trái, panel phải" },
-  bottom: { label: "Transcript dưới (phụ đề)" },
-  focus: { label: "Tập trung video" },
+  side: { label: "Video left, panel right" },
+  bottom: { label: "Transcript below (subtitles)" },
+  focus: { label: "Video focus" },
 };
-export const MOTION = { system: "Theo hệ thống", reduce: "Giảm chuyển động", full: "Đầy đủ" };
+export const MOTION = { system: "System", reduce: "Reduced motion", full: "Full" };
 
 export const DEFAULT_PREFS = Object.freeze({
   web: { mode: "light", accent: "navy" },
@@ -39,6 +42,7 @@ export const DEFAULT_PREFS = Object.freeze({
   },
   notifications: { sound: true, toasts: true },
   motion: "system",
+  language: "en",
 });
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -79,7 +83,16 @@ export function normalizePrefs(raw) {
       toasts: flag(notifications.toasts, d.notifications.toasts),
     },
     motion: oneOf(p.motion, MOTION, d.motion),
+    language: oneOf(p.language, LANGUAGES, d.language),
   };
+}
+
+/**
+ * Preferences for an account that has none saved yet: keep this browser's look (theme, accent,
+ * layout) but always start in the default language (English).
+ */
+export function prefsForNewAccount(browserPrefs) {
+  return mergePrefs(browserPrefs, { language: DEFAULT_PREFS.language });
 }
 
 /** Deep merge a partial patch into prefs, then normalize. */

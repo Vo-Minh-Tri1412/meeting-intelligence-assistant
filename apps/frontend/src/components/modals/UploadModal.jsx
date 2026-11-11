@@ -6,10 +6,13 @@ import { formatFileSize } from "../../lib/format";
 import { mediaLimits, uploadMedia, mediaError } from "../../service/mediaApi";
 import { localInputToIsoWithOffset } from "../../service/actionsApi";
 import { listProjects } from "../../service/projectsApi";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 const EXTENSIONS = /\.(mp3|wav|m4a|mp4|webm|mov|ogg|flac)$/i;
 
 export default function UploadModal({ open, onClose, projects = [], defaultProjectId = "" }) {
+  const t = useT();
   const navigate = useNavigate();
   const inputRef = useRef(null), abortRef = useRef(null);
   const [file, setFile] = useState(null);
@@ -53,11 +56,11 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
   const pick = (selected) => {
     if (!selected) return;
     if (!EXTENSIONS.test(selected.name)) {
-      setError("Please select an mp4, webm, mov, mp3, wav, m4a, ogg, or flac file.");
+      setError(t("Please select an mp4, webm, mov, mp3, wav, m4a, ogg, or flac file."));
       return;
     }
     if (selected.size > maxBytes || !selected.size) {
-      setError(`File is empty or exceeds the ${formatFileSize(maxBytes)} limit.`);
+      setError(i18nT("File is empty or exceeds the {formatFileSize} limit.", { formatFileSize: formatFileSize(maxBytes) }));
       return;
     }
     setError("");
@@ -101,7 +104,7 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
   };
 
   return (
-    <ModalFrame open={open} onClose={onClose} title="Upload meeting recording" titleId="upload-title" closeDisabled={busy}>
+    <ModalFrame open={open} onClose={onClose} title={t("Upload meeting recording")} titleId="upload-title" closeDisabled={busy}>
       <div className="space-y-4">
         <button
           type="button"
@@ -113,10 +116,10 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
         >
           <UploadCloud size={30} className="text-primary" />
           <span className="max-w-full break-all text-sm font-medium">
-            {file ? file.name : "Drag & drop a recording here or click to browse"}
+            {file ? file.name : i18nT("Drag & drop a recording here or click to browse")}
           </span>
           <span className="text-xs text-base-content/60">
-            {file ? formatFileSize(file.size) : `Video or audio · up to ${formatFileSize(maxBytes)}`}
+            {file ? formatFileSize(file.size) : i18nT("Video or audio · up to {formatFileSize}", { formatFileSize: formatFileSize(maxBytes) })}
           </span>
         </button>
         <input
@@ -130,7 +133,7 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
         {file && (
           <>
             <label className="form-control">
-              <span className="label-text mb-1 text-xs font-semibold">Title</span>
+              <span className="label-text mb-1 text-xs font-semibold">{t("Title")}</span>
               <input
                 value={title}
                 maxLength={200}
@@ -142,7 +145,7 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
 
             <label className="form-control text-xs">
               <span className="label-text mb-1 inline-flex items-center gap-1 font-semibold">
-                <FolderKanban size={13} className="text-primary" /> Project context (maintains team &amp; Gmail state)
+                <FolderKanban size={13} className="text-primary" /> {t("Project context (maintains team & Gmail state)")}
               </span>
               <select
                 value={selectedProjectId}
@@ -150,10 +153,10 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
                 onChange={(e) => setSelectedProjectId(e.target.value)}
                 className="select select-bordered select-sm"
               >
-                <option value="">Personal workspace (no shared project)</option>
+                <option value="">{t("Personal workspace (no shared project)")}</option>
                 {loadedProjects.map((proj) => (
                   <option key={proj.id} value={proj.id}>
-                    {proj.name} ({(proj.members || []).length} members)
+                    {proj.name} ({(proj.members || []).length} {t("members)")}
                   </option>
                 ))}
               </select>
@@ -161,25 +164,25 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="form-control text-xs">
-                <span className="label-text mb-1">Speakers in recording (optional)</span>
+                <span className="label-text mb-1">{t("Speakers in recording (optional)")}</span>
                 <select
                   value={expectedSpeakers}
                   disabled={busy}
                   onChange={(e) => setExpectedSpeakers(e.target.value)}
                   className="select select-bordered select-sm"
                 >
-                  <option value="">Auto</option>
-                  <option value="1">1 speaker</option>
-                  <option value="2">2 speakers</option>
-                  <option value="3">3 speakers</option>
-                  <option value="4">4 speakers</option>
-                  <option value="5">5 speakers</option>
-                  <option value="6">6 speakers</option>
+                  <option value="">{t("Auto")}</option>
+                  <option value="1">{t("1 speaker")}</option>
+                  <option value="2">{t("2 speakers")}</option>
+                  <option value="3">{t("3 speakers")}</option>
+                  <option value="4">{t("4 speakers")}</option>
+                  <option value="5">{t("5 speakers")}</option>
+                  <option value="6">{t("6 speakers")}</option>
                 </select>
               </label>
 
               <label className="form-control text-xs">
-                <span className="label-text mb-1">Meeting start time (optional)</span>
+                <span className="label-text mb-1">{t("Meeting start time (optional)")}</span>
                 <input
                   type="datetime-local"
                   value={meetingStartedLocal}
@@ -199,12 +202,12 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
                   disabled={busy}
                   className="checkbox checkbox-sm"
                 />
-                Synthesize meeting plan & actions
+                {t("Synthesize meeting plan & actions")}
               </label>
 
               {invokeLlm && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
-                  <Brain size={13} /> Gemini 3.5 Flash · HIGH Thinking
+                  <Brain size={13} /> {t("Gemini 3.5 Flash · HIGH Thinking")}
                 </span>
               )}
             </div>
@@ -214,9 +217,9 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
         {busy && (
           <div aria-live="polite">
             <p className="text-sm">
-              {progress < 100 ? `Uploading… ${progress}%` : "Uploaded; starting ASR & AI synthesis…"}
+              {progress < 100 ? i18nT("Uploading… {progress}%", { progress }) : i18nT("Uploaded; starting ASR & AI synthesis…")}
             </p>
-            <progress className="progress progress-primary w-full" value={progress} max={100} aria-label="Upload progress" />
+            <progress className="progress progress-primary w-full" value={progress} max={100} aria-label={t("Upload progress")} />
           </div>
         )}
         {error && (
@@ -226,9 +229,9 @@ export default function UploadModal({ open, onClose, projects = [], defaultProje
           </div>
         )}
         <div className="flex justify-end gap-2">
-          <button className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={onClose}>{t("Cancel")}</button>
           <button className="btn btn-primary" disabled={!file || busy} onClick={start}>
-            {busy ? "Uploading…" : "Upload & analyze"}
+            {busy ? i18nT("Uploading…") : i18nT("Upload & analyze")}
           </button>
         </div>
       </div>

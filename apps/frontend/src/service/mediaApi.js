@@ -1,12 +1,13 @@
 import axios from "axios";
 import { resolveBackendOrigin } from "./backendOrigin";
+import { t, tServerNow } from "../i18n/translate.js";
 
 const origin = resolveBackendOrigin();
 const api = axios.create({ baseURL: origin, withCredentials: true, timeout: 15000 });
 const normalize = (media) => ({ ...media, src: new URL(media.src, origin).href });
 
 export const mediaError = (error) =>
-  error.response?.data?.msg || "Unable to connect to the media service. Please try again.";
+  error.response?.data?.msg ? tServerNow(error.response.data.msg) : t("Unable to connect to the media service. Please try again.");
 
 export async function mediaLimits() {
   return (await api.get("/media/limits")).data;

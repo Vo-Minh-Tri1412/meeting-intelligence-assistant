@@ -6,7 +6,7 @@ const listeners = new Set();
 /**
  * @param {{ label: string, durationMs?: number, undo: () => Promise<void>, restoredLabel?: string }} request
  */
-export function showUndo({ label, durationMs = 8000, undo, restoredLabel = "Đã hoàn tác." }) {
+export function showUndo({ label, durationMs = 8000, undo, restoredLabel = "Undone." }) {
   const notice = { label, undo, restoredLabel, undoUntil: Date.now() + durationMs };
   for (const listener of [...listeners]) listener(notice);
 }

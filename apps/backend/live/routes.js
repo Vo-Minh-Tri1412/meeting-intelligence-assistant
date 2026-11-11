@@ -11,17 +11,17 @@ export function liveRouter({ analyzer, loadMeeting, verifyApplied }) {
   const access = async (req, res) => {
     const email = req.session?.user?.emailId;
     if (!email) {
-      res.status(403).json({ msg: "Vui lòng đăng nhập." });
+      res.status(403).json({ msg: "Please sign in." });
       return null;
     }
     const meeting = await loadMeeting(req.params.meetingId).catch(() => null);
     if (!meeting) {
-      res.status(404).json({ msg: "Không tìm thấy cuộc họp." });
+      res.status(404).json({ msg: "Meeting not found." });
       return null;
     }
     const isHost = isMeetingHost(meeting, email);
     if (!isHost && !getMeetingParticipants(meeting).includes(email)) {
-      res.status(403).json({ msg: "Bạn không thuộc cuộc họp này." });
+      res.status(403).json({ msg: "You are not part of this meeting." });
       return null;
     }
     return { email, isHost };
@@ -34,7 +34,7 @@ export function liveRouter({ analyzer, loadMeeting, verifyApplied }) {
       const { cards } = await analyzer.snapshot(req.params.meetingId);
       res.set("Cache-Control", "no-store").json({ isHost: ctx.isHost, cards });
     } catch {
-      res.status(503).json({ msg: "Không tải được đề xuất của cuộc họp." });
+      res.status(503).json({ msg: "Unable to load the meeting's proposals." });
     }
   });
 
@@ -42,22 +42,22 @@ export function liveRouter({ analyzer, loadMeeting, verifyApplied }) {
     try {
       const ctx = await access(req, res);
       if (!ctx) return;
-      if (!ctx.isHost) return res.status(403).json({ msg: "Chỉ host mới được duyệt đề xuất." });
+      if (!ctx.isHost) return res.status(403).json({ msg: "Only the host can review proposals." });
       const status = String(req.body?.status || "");
       if (!["applied", "dismissed", "pending"].includes(status)) {
-        return res.status(400).json({ msg: "Trạng thái không hợp lệ." });
+        return res.status(400).json({ msg: "Invalid status." });
       }
       let extra = {};
       if (status === "applied") {
         const applied = await verifyApplied(req.params.id);
-        if (!applied) return res.status(409).json({ msg: "Chưa thấy task/lịch hẹn được tạo từ đề xuất này." });
+        if (!applied) return res.status(409).json({ msg: "No task or event has been created from this proposal yet." });
         extra = { appliedKind: applied.kind, appliedItemId: applied.id };
       }
       const result = await analyzer.decide(req.params.meetingId, req.params.id, status, ctx.email, extra);
       if (!result.ok) return res.status(409).json({ msg: result.message });
       res.json(result.card);
     } catch {
-      res.status(503).json({ msg: "Không cập nhật được đề xuất." });
+      res.status(503).json({ msg: "Unable to update the proposal." });
     }
   });
 

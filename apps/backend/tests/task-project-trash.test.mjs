@@ -74,7 +74,7 @@ test("only the task owner or project owner can delete a task", async () => {
   try {
     // owner@x.test sees t2 through project p2 (a member there) but does not manage it.
     const refused = await f.call("POST", "/actions/tasks/trash", "owner@x.test", { ids: ["t2"] });
-    assert.equal(refused.status, 403); assert.match((await refused.json()).msg, /Chỉ người tạo task/);
+    assert.equal(refused.status, 403); assert.match((await refused.json()).msg, /Only the task creator/);
     assert.equal((await f.call("POST", "/actions/tasks/trash", "owner@x.test", { ids: [] })).status, 400);
     assert.equal((await f.call("POST", "/actions/tasks/trash", "owner@x.test", { ids: ["nope"] })).status, 404);
   } finally { f.taskTrash.timers.forEach(clearTimeout); await f.close(); }
