@@ -21,6 +21,7 @@ import {
 import { createLiveAnalyzer } from "./live/analyzer.js";
 import { createLiveStore } from "./live/store.js";
 import { registerLiveHandlers } from "./live/socketHandlers.js";
+import { liveRouter } from "./live/routes.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,6 +122,11 @@ app.use("/actions", actionsRouter({
   mediaJobs,
   projectRoot,
   loadMeeting: getStoredMeetId,
+}));
+app.use("/live", liveRouter({
+  analyzer: liveAnalyzer,
+  loadMeeting: getStoredMeetId,
+  verifyApplied: verifyLiveApplied,
 }));
 configRoutes(app, { frontendDist });
 

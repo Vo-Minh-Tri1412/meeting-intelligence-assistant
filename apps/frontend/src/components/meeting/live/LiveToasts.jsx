@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import { Check, Eye, Sparkles, X } from "lucide-react";
+
+const HIDE_AFTER_MS = 7000;
+
+function Toast({ note, card, isHost, onView, onApply, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [hovered, setHovered] = useState(false);
+
+  useEffect(() => {
+    if (hovered || busy || error) return undefined;
+    const timer = window.setTimeout(() => onClose(note.key), HIDE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [hovered, busy, error, note.key, onClose]);
+
+  const apply = async () => {
+    setBusy(true);
+    setError("");
+    const res = await onApply(card);
+    setBusy(false);
+    if (res?.ok) onClose(note.key);
+    else setError(res?.conflicts?.length ? "Trùng lịch, mở panel để xem." : res?.message || "Không áp dụng được.");
+  };
+
+  return (
+    <div className="live-toast" role="status" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <div className="live-toast-icon"><Sparkles size={16} /></div>
+      <div className="live-toast-body">
+        <small>{note.change === "updated" ? "LLM cập nhật đề xuất" : "LLM có đề xuất mới"}</small>
+        <strong>{note.title}</strong>
+        {error && <span className="live-error">{error}</span>}
+        <div className="live-toast-actions">
+          <button type="button" className="live-btn" onClick={() => { onView(note.cardId); onClose(note.key); }}>
+            <Eye size={13} /> Xem
+          </button>
+          {isHost && card?.status === "pending" && (
+            <button type="button" className="live-btn live-btn--primary" disabled={busy} onClick={apply}>
+              <Check size={13} /> Áp dụng
+            </button>
+          )}
+        </div>
+      </div>
+      <button type="button" className="live-toast-close" onClick={() => onClose(note.key)} aria-label="Đóng thông báo">
+        <X size={14} />
+      </button>
+    </div>
+  );
+}
+
+export default function LiveToasts({ live, onView }) {
+  const { state } = live;
+  const visible = state.notifications.slice(-3);
+  if (!visible.length) return null;
+  return (
+    <div className="live-toasts" aria-live="polite">
+      {visible.map((note) => (
+        <Toast
+          key={note.key}
+          note={note}
+          card={state.cards[note.cardId]}
+          isHost={state.isHost}
+          onView={onView}
+          onApply={live.quickApply}
+          onClose={live.closeToast}
+        />
+      ))}
+    </div>
+  );
+}

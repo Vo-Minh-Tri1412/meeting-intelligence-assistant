@@ -4,6 +4,7 @@ import { Brain, FolderKanban } from "lucide-react";
 import SyncedTranscript from "./SyncedTranscript";
 import MediaStatusBar from "./MediaStatusBar";
 import ProposalReviewList from "./ProposalReviewList";
+import MeetingLiveProposals from "./MeetingLiveProposals";
 import {
   getActionsState, isoToLocalInput, localInputToIsoWithOffset,
 } from "../../service/actionsApi";
@@ -154,6 +155,17 @@ export default function MediaAnalysisPanel({
                   ? "Synthesizing your post-meeting plan with Gemini 3.5 Flash (HIGH Thinking)…"
                   : "No AI plan has been generated for this recording yet."}
               </div>
+            )}
+
+            {media.meetId && (
+              <MeetingLiveProposals
+                meetingId={media.meetId}
+                existingTasks={workspaceItems.tasks}
+                existingEvents={workspaceItems.events}
+                projects={workspaceItems.projects}
+                defaultProjectId={selectedProjectId}
+                onStateChanged={refreshWorkspaceItems}
+              />
             )}
 
             {hasAnalysisOutput && (

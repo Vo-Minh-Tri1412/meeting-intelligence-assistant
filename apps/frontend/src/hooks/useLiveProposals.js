@@ -1,0 +1,84 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { applyProposal, actionsError } from "../service/actionsApi";
+import { applyPayloadFromCard, initialLiveState, liveReducer } from "../components/meeting/live/liveState.js";
+
+const ACK_TIMEOUT_MS = 15000;
+const ANALYZE_TIMEOUT_MS = 170000;
+
+/**
+ * Live LLM proposals for one meeting. Must be called after the effect that sets
+ * socketRef.current (same pattern as useLiveAudio).
+ */
+export function useLiveProposals(socketRef, meetingId, enabled = true) {
+  const [state, dispatch] = useReducer(liveReducer, initialLiveState);
+  const activeSocket = useRef(null);
+
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!enabled || !socket) return undefined;
+    activeSocket.current = socket;
+    const mine = (payload) => payload?.meetingId === meetingId;
+    const sync = () => socket.timeout(ACK_TIMEOUT_MS).emit("live:sync", { meetingId }, (err, res) => {
+      if (!err && res?.ok) dispatch({ type: "sync", ...res });
+    });
+    const onStatus = (status) => mine(status) && dispatch({ type: "status", status });
+    const onProposals = (payload) => mine(payload) && dispatch({ type: "proposals", changes: payload.changes });
+    const onRun = (run) => mine(run) && dispatch({ type: "run", run });
+    const onCard = (payload) => mine(payload) && dispatch({ type: "card", card: payload.card });
+
+    socket.on("meeting:joined", sync);
+    socket.on("live:status", onStatus);
+    socket.on("live:proposals", onProposals);
+    socket.on("live:run", onRun);
+    socket.on("live:proposal-status", onCard);
+    return () => {
+      socket.off("meeting:joined", sync);
+      socket.off("live:status", onStatus);
+      socket.off("live:proposals", onProposals);
+      socket.off("live:run", onRun);
+      socket.off("live:proposal-status", onCard);
+      activeSocket.current = null;
+    };
+  }, [socketRef, meetingId, enabled]);
+
+  const call = useCallback((event, payload = {}, timeoutMs = ACK_TIMEOUT_MS) => new Promise((resolve) => {
+    const socket = activeSocket.current;
+    if (!socket?.connected) {
+      resolve({ ok: false, message: "Mất kết nối tới máy chủ cuộc họp." });
+      return;
+    }
+    socket.timeout(timeoutMs).emit(event, { meetingId, ...payload }, (err, res) => {
+      resolve(err ? { ok: false, message: "Máy chủ không phản hồi, thử lại sau." } : res || { ok: false });
+    });
+  }), [meetingId]);
+
+  const markApplied = useCallback((id) => call("live:applied", { id }), [call]);
+
+  /** Apply with the LLM's values. Returns {ok, conflicts?, message?}. */
+  const quickApply = useCallback(async (card, { allowOverlap = false } = {}) => {
+    try {
+      await applyProposal(applyPayloadFromCard(card, meetingId, { allowOverlap }));
+    } catch (err) {
+      const data = err?.response?.data;
+      if (err?.response?.status === 409 && data?.code === "EVENT_OVERLAP") {
+        return { ok: false, conflicts: data.conflicts || [], message: data.msg };
+      }
+      return { ok: false, message: actionsError(err) };
+    }
+    return markApplied(card.id);
+  }, [markApplied, meetingId]);
+
+  const actions = useMemo(() => ({
+    setAuto: (auto) => call("live:settings", { auto }),
+    setIntervalMs: (intervalMs) => call("live:settings", { intervalMs }),
+    analyzeNow: () => call("live:analyze-now", {}, ANALYZE_TIMEOUT_MS),
+    dismiss: (id) => call("live:dismiss", { id }),
+    restore: (id) => call("live:restore", { id }),
+    markApplied,
+    quickApply,
+    markSeen: () => dispatch({ type: "seen" }),
+    closeToast: (key) => dispatch({ type: "closeToast", key }),
+  }), [call, markApplied, quickApply]);
+
+  return useMemo(() => ({ state, ...actions }), [state, actions]);
+}

@@ -12,9 +12,15 @@ import { updateProfileApiCall, workspaceApiCall } from "../../service/apiCalls";
 import { uploadMultiTrackMedia, mediaError } from "../../service/mediaApi";
 import { useMeetingCapture } from "../../hooks/useMeetingCapture";
 import { useLiveAudio } from "../../hooks/useLiveAudio.js";
+import { useLiveProposals } from "../../hooks/useLiveProposals.js";
 import { formatClock } from "../../lib/format";
 import { lookupDirectoryName } from "../../lib/memberDirectory";
+import { Sparkles } from "lucide-react";
+import LivePanel from "./live/LivePanel.jsx";
+import LiveToasts from "./live/LiveToasts.jsx";
+import { loadSoundEnabled, playChime, saveSoundEnabled } from "./live/liveSound.js";
 import "./MeetingRoom.css";
+import "./live/LivePanel.css";
 
 const DEFAULT_ICE_CONFIG = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
@@ -138,6 +144,10 @@ function MeetingRoom() {
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [focusCardId, setFocusCardId] = useState(null);
+  const [soundOn, setSoundOn] = useState(loadSoundEnabled);
+  const chimedKeysRef = useRef(new Set());
 
   const capture = useMeetingCapture();
 
@@ -665,6 +675,42 @@ function MeetingRoom() {
   ]);
 
   const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, loggedIn && inRoom);
+  const live = useLiveProposals(socketRef, meetingId, loggedIn && inRoom);
+  const { notifications, unseen } = live.state;
+  const { markSeen } = live;
+
+  // Chime once per new/updated proposal notification.
+  useEffect(() => {
+    const fresh = notifications.filter((n) => !chimedKeysRef.current.has(n.key));
+    fresh.forEach((n) => chimedKeysRef.current.add(n.key));
+    if (fresh.length && soundOn) playChime();
+  }, [notifications, soundOn]);
+
+  // Opening the panel counts as having seen every new proposal.
+  useEffect(() => {
+    if (liveOpen && (unseen.length || notifications.length)) markSeen();
+  }, [liveOpen, unseen.length, notifications.length, markSeen]);
+
+  const toggleSound = () => {
+    setSoundOn((value) => {
+      saveSoundEnabled(!value);
+      return !value;
+    });
+  };
+
+  const seekSegment = useCallback((segmentId) => {
+    const row = document.querySelector(`.meeting-transcript-rows [data-segment-id="${CSS.escape(segmentId)}"]`);
+    if (!row) return;
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.classList.add("segment-flash");
+    window.setTimeout(() => row.classList.remove("segment-flash"), 2500);
+  }, []);
+
+  const viewCard = useCallback((cardId) => {
+    setLiveOpen(true);
+    setFocusCardId(cardId);
+    window.setTimeout(() => setFocusCardId((current) => (current === cardId ? null : current)), 2500);
+  }, []);
 
   // Determine if Host is currently connected among remote peers
   const hostStillConnectedRemotely =
@@ -965,8 +1011,21 @@ function MeetingRoom() {
           </p>)}
         </div>
       </aside>
+      {liveOpen && (
+        <LivePanel
+          live={live}
+          meetingId={meetingId}
+          onClose={() => setLiveOpen(false)}
+          onSeekSegment={seekSegment}
+          focusCardId={focusCardId}
+          soundOn={soundOn}
+          onToggleSound={toggleSound}
+          asrRunning={liveAudio.phase === "RUNNING"}
+        />
+      )}
+      {!liveOpen && <LiveToasts live={live} onView={viewCard} />}
       {chatOpen && (
-        <aside className="meeting-chat" aria-label="Meeting chat">
+        <aside className={`meeting-chat ${liveOpen ? "with-live" : ""}`} aria-label="Meeting chat">
           <div className="meeting-chat-header">
             <strong>In-call messages</strong>
             <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chat">×</button>
@@ -1010,6 +1069,16 @@ function MeetingRoom() {
           title={cameraEnabled ? "Turn off camera" : "Turn on camera"}
         >
           {cameraEnabled ? <FiVideo /> : <FiVideoOff />}
+        </button>
+        <button
+          type="button"
+          className={`ctrl-circle ${liveOpen ? "active-live" : ""}`}
+          onClick={() => setLiveOpen((value) => !value)}
+          aria-label={`Trợ lý LLM${unseen.length ? `, ${unseen.length} đề xuất mới` : ""}`}
+          title="Đề xuất từ LLM"
+        >
+          <Sparkles size={18} />
+          {unseen.length > 0 && <span className="live-badge">{unseen.length}</span>}
         </button>
         <button
           type="button"

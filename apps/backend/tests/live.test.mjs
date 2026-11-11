@@ -180,3 +180,44 @@ test("POST /actions/proposals/apply with sourceMeetingId is host-only", async ()
     server.close();
   }
 });
+
+test("REST /live routes: members read, only host decides, applied is verified", async () => {
+  const { default: express } = await import("express");
+  const { once } = await import("node:events");
+  const { liveRouter } = await import("../live/routes.js");
+  const f = fixture([[draft()]]);
+  f.say("s1", "thứ 6 họp lại");
+  await f.analyzer.analyzeNow("m1", "host@x.com");
+  const [card] = [...f.saved.values()];
+  let applied = null;
+  const app = express();
+  app.use(express.json());
+  app.use((req, _, next) => { req.session = { user: { emailId: req.headers["x-user"] } }; next(); });
+  app.use("/live", liveRouter({
+    analyzer: f.analyzer,
+    loadMeeting: async (id) => (id === "m1" ? { owner: { emailId: "host@x.com" }, participants: ["host@x.com", "guest@x.com"] } : null),
+    verifyApplied: async () => applied,
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}/live/meetings/m1/proposals`;
+  const req = (user, path = "", body) => fetch(`${base}${path}`, body
+    ? { method: "POST", headers: { "content-type": "application/json", "x-user": user }, body: JSON.stringify(body) }
+    : { headers: { "x-user": user } });
+  try {
+    const guestRead = await req("guest@x.com");
+    assert.equal(guestRead.status, 200);
+    assert.equal((await guestRead.json()).cards.length, 1);
+    assert.equal((await req("stranger@x.com")).status, 403);
+    const decision = `/${card.id}/decision`;
+    assert.equal((await req("guest@x.com", decision, { status: "dismissed" })).status, 403);
+    assert.equal((await req("host@x.com", decision, { status: "applied" })).status, 409);
+    applied = { kind: "event", id: "ev-1" };
+    const ok = await req("host@x.com", decision, { status: "applied" });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).appliedItemId, "ev-1");
+  } finally {
+    server.close();
+    f.analyzer.dispose("m1");
+  }
+});

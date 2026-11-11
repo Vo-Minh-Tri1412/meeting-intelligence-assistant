@@ -16,7 +16,7 @@ const OPERATION_META = {
   cancel_event: { label: "CANCEL EVENT", badge: "bg-rose-100 text-rose-800 border-rose-200", kind: "event" },
 };
 
-function ProposalCard({
+export function ProposalCard({
   proposal,
   existingTasks = [],
   existingEvents = [],
@@ -26,8 +26,10 @@ function ProposalCard({
   appliedIds,
   sourceMediaId,
   sourceRunId,
+  sourceMeetingId = null,
   onSeekSegment,
   onApplied,
+  onDismiss = null,
 }) {
   const meta = OPERATION_META[proposal.operation] || OPERATION_META.create_task;
   const isEvent = meta.kind === "event";
@@ -120,6 +122,7 @@ function ProposalCard({
         projectId: projectId || undefined,
         sourceMediaId: sourceMediaId || null,
         sourceRunId: sourceRunId || null,
+        sourceMeetingId: sourceMeetingId || undefined,
         sourceRefs: proposal.source_refs || [],
         allowOverlap,
       };
@@ -388,7 +391,7 @@ function ProposalCard({
           <button
             type="button"
             disabled={submitting}
-            onClick={() => setDismissed(true)}
+            onClick={() => (onDismiss ? onDismiss() : setDismissed(true))}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
             <XCircle size={13} /> Dismiss
