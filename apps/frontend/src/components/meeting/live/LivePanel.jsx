@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertCircle, Bell, BellOff, Loader2, Pause, Play, Sparkles, X, Zap,
+  AlertCircle, Bell, BellOff, Loader2, Pause, Play, Sparkles, Zap,
 } from "lucide-react";
 import LiveProposalCard from "./LiveProposalCard.jsx";
 import { secondsUntil, sortedCards } from "./liveState.js";
@@ -115,36 +116,35 @@ function RunTimeline({ runs }) {
   );
 }
 
-export default function LivePanel({
-  live, meetingId, onClose, onSeekSegment, focusCardId, soundOn, onToggleSound, asrRunning,
-}) {
+/** Sound on/off button shown in the LLM panel header. */
+export function SoundToggle({ soundOn, onToggle }) {
+  return (
+    <button type="button" onClick={onToggle} aria-label={soundOn ? "Tắt âm báo" : "Bật âm báo"}
+      title={soundOn ? "Tắt âm báo" : "Bật âm báo"}>
+      {soundOn ? <Bell size={15} /> : <BellOff size={15} />}
+    </button>
+  );
+}
+
+/** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
+export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning }) {
   const { state } = live;
   const [tab, setTab] = useState("proposals");
   const cards = useMemo(() => sortedCards(state), [state]);
   const pendingCount = cards.filter((c) => c.status === "pending").length;
 
   useEffect(() => {
-    if (!focusCardId) return;
+    if (!focusCardId) return undefined;
     setTab("proposals");
     const timer = window.setTimeout(() => {
       document.querySelector(`.live-panel [data-card-id="${CSS.escape(focusCardId)}"]`)
         ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 50);
+    }, 80);
     return () => window.clearTimeout(timer);
   }, [focusCardId]);
 
   return (
-    <aside className="live-panel" aria-label="Đề xuất từ LLM">
-      <div className="live-panel-header">
-        <strong><Sparkles size={15} /> Trợ lý LLM</strong>
-        <div>
-          <button type="button" onClick={onToggleSound} aria-label={soundOn ? "Tắt âm báo" : "Bật âm báo"}
-            title={soundOn ? "Tắt âm báo" : "Bật âm báo"}>
-            {soundOn ? <Bell size={15} /> : <BellOff size={15} />}
-          </button>
-          <button type="button" onClick={onClose} aria-label="Đóng panel LLM"><X size={16} /></button>
-        </div>
-      </div>
+    <div className="live-panel">
       <StatusBar status={state.status} isHost={state.isHost} actions={live} asrRunning={asrRunning} />
       <div className="live-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "proposals"} onClick={() => setTab("proposals")}>
@@ -155,20 +155,35 @@ export default function LivePanel({
         </button>
       </div>
       <div className="live-panel-body">
-        {tab === "proposals" && (cards.length ? cards.map((card) => (
-          <LiveProposalCard
-            key={card.id}
-            card={card}
-            meetingId={meetingId}
-            isHost={state.isHost}
-            isNew={Date.now() - Date.parse(card.createdAt || 0) < NEW_WINDOW_MS}
-            focused={focusCardId === card.id}
-            actions={live}
-            onSeekSegment={onSeekSegment}
-          />
-        )) : <p className="live-empty">LLM chưa đưa ra đề xuất nào. Kết quả sẽ hiện ở đây khi có.</p>)}
+        {tab === "proposals" && (
+          <AnimatePresence initial={false} mode="popLayout">
+            {cards.map((card) => (
+              <motion.div
+                key={card.id}
+                layout
+                initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ type: "spring", stiffness: 420, damping: 32 }}
+              >
+                <LiveProposalCard
+                  card={card}
+                  meetingId={meetingId}
+                  isHost={state.isHost}
+                  isNew={Date.now() - Date.parse(card.createdAt || 0) < NEW_WINDOW_MS}
+                  focused={focusCardId === card.id}
+                  actions={live}
+                  onSeekSegment={onSeekSegment}
+                />
+              </motion.div>
+            ))}
+          </AnimatePresence>
+        )}
+        {tab === "proposals" && !cards.length && (
+          <p className="live-empty">LLM chưa đưa ra đề xuất nào. Kết quả sẽ hiện ở đây khi có.</p>
+        )}
         {tab === "timeline" && <RunTimeline runs={state.runs} />}
       </div>
-    </aside>
+    </div>
   );
 }

@@ -1,24 +1,7 @@
 // Soft two-note chime for new live proposals. No audio asset needed.
-// The on/off preference lives in localStorage for now (moves to account settings in phase 3).
+// On/off lives in account preferences (notifications.sound).
 
-const KEY = "mia.live.sound";
 let ctx = null;
-
-export function loadSoundEnabled() {
-  try {
-    return localStorage.getItem(KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
-
-export function saveSoundEnabled(enabled) {
-  try {
-    localStorage.setItem(KEY, enabled ? "on" : "off");
-  } catch {
-    /* storage blocked: keep in-memory value only */
-  }
-}
 
 export function playChime() {
   try {

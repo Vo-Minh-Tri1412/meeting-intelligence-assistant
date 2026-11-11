@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Check, Eye, Sparkles, X } from "lucide-react";
 
 const HIDE_AFTER_MS = 7000;
@@ -24,7 +25,17 @@ function Toast({ note, card, isHost, onView, onApply, onClose }) {
   };
 
   return (
-    <div className="live-toast" role="status" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <motion.div
+      layout
+      className="live-toast"
+      role="status"
+      initial={{ opacity: 0, y: 24, scale: 0.94 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, x: -40, transition: { duration: 0.18 } }}
+      transition={{ type: "spring", stiffness: 500, damping: 28 }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
       <div className="live-toast-icon"><Sparkles size={16} /></div>
       <div className="live-toast-body">
         <small>{note.change === "updated" ? "LLM cập nhật đề xuất" : "LLM có đề xuất mới"}</small>
@@ -44,16 +55,16 @@ function Toast({ note, card, isHost, onView, onApply, onClose }) {
       <button type="button" className="live-toast-close" onClick={() => onClose(note.key)} aria-label="Đóng thông báo">
         <X size={14} />
       </button>
-    </div>
+    </motion.div>
   );
 }
 
-export default function LiveToasts({ live, onView }) {
+export default function LiveToasts({ live, onView, hidden = false }) {
   const { state } = live;
-  const visible = state.notifications.slice(-3);
-  if (!visible.length) return null;
+  const visible = hidden ? [] : state.notifications.slice(-3);
   return (
     <div className="live-toasts" aria-live="polite">
+      <AnimatePresence initial={false}>
       {visible.map((note) => (
         <Toast
           key={note.key}
@@ -65,6 +76,7 @@ export default function LiveToasts({ live, onView }) {
           onClose={live.closeToast}
         />
       ))}
+      </AnimatePresence>
     </div>
   );
 }

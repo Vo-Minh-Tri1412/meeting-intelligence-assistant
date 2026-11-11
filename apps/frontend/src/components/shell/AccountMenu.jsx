@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { LayoutGrid, LogOut } from "lucide-react";
+import { LayoutGrid, LogOut, Palette } from "lucide-react";
+import SettingsDialog from "../settings/SettingsDialog";
 import { useAuth } from "../conextAPI/authContext";
 import { logoutApiCall } from "../../service/apiCalls";
 
@@ -9,6 +11,7 @@ const FALLBACK_EMAIL = "signed-in-user";
 export default function AccountMenu() {
   const navigate = useNavigate();
   const { logoutHandle } = useAuth();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const email = localStorage.getItem("username") || FALLBACK_EMAIL;
   const initials = email.slice(0, 2).toUpperCase();
 
@@ -40,11 +43,17 @@ export default function AccountMenu() {
           </button>
         </li>
         <li role="none">
+          <button type="button" role="menuitem" onClick={() => setSettingsOpen(true)}>
+            <Palette size={16} strokeWidth={1.75} aria-hidden /> Cài đặt giao diện
+          </button>
+        </li>
+        <li role="none">
           <button type="button" role="menuitem" onClick={handleLogout} className="text-error">
             <LogOut size={16} strokeWidth={1.75} aria-hidden /> Sign out
           </button>
         </li>
       </ul>
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

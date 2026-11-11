@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
   FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiLogOut, FiPlus,
-  FiRefreshCw, FiSearch, FiUploadCloud, FiUsers, FiX,
+  FiRefreshCw, FiSearch, FiSliders, FiUploadCloud, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -24,6 +24,7 @@ import StatusBadge, { PROCESSING_STATUSES } from "../common/StatusBadge";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
 import UploadModal from "../modals/UploadModal";
+import SettingsDialog from "../settings/SettingsDialog";
 import TranscriptLabPanel from "./TranscriptLabPanel";
 import ProjectsPanel from "./ProjectsPanel";
 import ScheduleCalendar from "./ScheduleCalendar";
@@ -56,6 +57,7 @@ const VIEW_TO_PARAM = {
 
 function Workspace() {
   const { loggedIn, logoutHandle } = useAuth();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialView = VIEW_MAP[searchParams.get("view")] || "Tasks & deadlines";
@@ -639,10 +641,12 @@ function Workspace() {
           }) : <p className="sidebar-empty">No active meeting</p>}
           <button className="invite-button" onClick={() => openNewMeetingModal()}><FiPlus /> New meeting</button>
           <button className="invite-button" onClick={() => setShowJoinMeeting(true)}><FiChevronRight /> Join meeting</button>
+          <button className="invite-button" onClick={() => setSettingsOpen(true)}><FiSliders /> Cài đặt giao diện</button>
           <button className="invite-button" onClick={handleSignOut}><FiLogOut /> Sign out</button>
         </div>
       </aside>
 
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <UploadModal
         open={showUpload}
         projects={projects}

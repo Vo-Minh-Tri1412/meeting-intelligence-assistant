@@ -1,11 +1,23 @@
+/* Meeting theme tokens: data-mia-mode on .meeting-room comes from the meeting preferences. */
+.meeting-room[data-mia-mode="dark"] {
+  --mt-bg: #101827; --mt-surface: #172238; --mt-tile: #1d293d; --mt-input: #101827;
+  --mt-border: #2c3a55; --mt-border-strong: #3c4d6d; --mt-control: #2f3d58; --mt-control-hover: #3b4b69;
+  --mt-avatar: #304363; --mt-text: #f8fafc; --mt-text-muted: #9eacc4; --mt-shadow: #0009;
+}
+.meeting-room[data-mia-mode="light"] {
+  --mt-bg: #eef2f7; --mt-surface: #ffffff; --mt-tile: #dfe5ee; --mt-input: #f8fafc;
+  --mt-border: #d8dee8; --mt-border-strong: #b8c2d3; --mt-control: #e2e8f0; --mt-control-hover: #cfd8e5;
+  --mt-avatar: #c7d2e4; --mt-text: #0f172a; --mt-text-muted: #5b6b84; --mt-shadow: #0f172a2e;
+}
+
 .meeting-room {
   position: relative;
   height: 100%;
   max-height: 100%;
   width: 100%;
   overflow: hidden;
-  background: #101827;
-  color: #fff;
+  background: var(--mt-bg);
+  color: var(--mt-text);
   display: flex;
   flex-direction: column;
 }
@@ -17,8 +29,8 @@
   align-items: center;
   gap: 12px;
   padding: 12px 22px;
-  background: #172238;
-  border-bottom: 1px solid #26344d;
+  background: var(--mt-surface);
+  border-bottom: 1px solid var(--mt-border);
 }
 
 .meeting-room-header strong,
@@ -27,15 +39,15 @@
 }
 
 .meeting-room-header span {
-  color: #9eacc4;
+  color: var(--mt-text-muted);
   font-size: 12px;
   margin-top: 2px;
 }
 
 .meeting-room-header button {
-  border: 1px solid #53617a;
+  border: 1px solid var(--mt-border-strong);
   background: transparent;
-  color: #fff;
+  color: var(--mt-text);
   border-radius: 6px;
   padding: 7px 11px;
   cursor: pointer;
@@ -137,8 +149,8 @@
   min-width: 0;
   width: 100%;
   height: 100%;
-  background: #1d293d;
-  border: 1px solid #2a3954;
+  background: var(--mt-tile);
+  border: 1px solid var(--mt-border);
   border-radius: 12px;
   overflow: hidden;
   display: grid;
@@ -165,7 +177,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  color: #aebbd0;
+  color: var(--mt-text-muted);
   font-size: 13px;
   text-align: center;
   padding: 0 12px;
@@ -176,8 +188,8 @@
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: #304363;
-  color: #e2e8f0;
+  background: var(--mt-avatar);
+  color: var(--mt-text);
   display: grid;
   place-items: center;
   font-size: 18px;
@@ -192,6 +204,7 @@
   max-width: calc(100% - 24px);
   width: fit-content;
   background: rgba(10, 15, 28, 0.78);
+  color: #f8fafc; /* always on a dark scrim, in both meeting themes */
   padding: 5px 10px;
   border-radius: 6px;
   font-size: 12px;
@@ -201,7 +214,7 @@
 }
 
 .video-tile label small {
-  color: #9eacc4;
+  color: #cbd5e1;
   margin-left: 6px;
   font-size: 11px;
 }
@@ -213,13 +226,13 @@
   width: 310px;
   max-height: min(380px, calc(100% - 150px));
   height: 360px;
-  background: #172238;
-  border: 1px solid #34425b;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
   border-radius: 10px;
   display: flex;
   flex-direction: column;
   z-index: 8;
-  box-shadow: 0 12px 30px #0008;
+  box-shadow: 0 12px 30px var(--mt-shadow);
 }
 
 .meeting-chat-header {
@@ -227,13 +240,13 @@
   justify-content: space-between;
   align-items: center;
   padding: 10px 14px;
-  border-bottom: 1px solid #34425b;
+  border-bottom: 1px solid var(--mt-border);
 }
 
 .meeting-chat-header button {
   border: 0;
   background: transparent;
-  color: #fff;
+  color: var(--mt-text);
   font-size: 20px;
   cursor: pointer;
 }
@@ -254,7 +267,7 @@
 
 .meeting-chat-message strong {
   font-size: 11px;
-  color: #aebbd0;
+  color: var(--mt-text-muted);
 }
 
 .meeting-chat-message span {
@@ -263,37 +276,37 @@
 }
 
 .meeting-chat-empty {
-  color: #9eacc4;
+  color: var(--mt-text-muted);
   font-size: 12px;
 }
 
 .meeting-chat-form {
   display: flex;
   padding: 10px;
-  border-top: 1px solid #34425b;
+  border-top: 1px solid var(--mt-border);
   gap: 6px;
 }
 
 .meeting-chat-form input {
   flex: 1;
   min-width: 0;
-  border: 1px solid #3c4d6d;
+  border: 1px solid var(--mt-border-strong);
   border-radius: 5px;
   padding: 8px;
-  color: #f8fafc;
-  background: #101827;
+  color: var(--mt-text);
+  background: var(--mt-input);
 }
 
 .meeting-chat-form input::placeholder {
-  color: #9eacc4;
+  color: var(--mt-text-muted);
   opacity: 1;
 }
 
 .meeting-chat-form button {
   border: 0;
   border-radius: 5px;
-  background: #596be4;
-  color: #fff;
+  background: rgb(var(--mia-accent));
+  color: rgb(var(--mia-accent-content));
   width: 34px;
   cursor: pointer;
   display: grid;
@@ -307,8 +320,8 @@
   align-items: center;
   gap: 12px;
   padding: 12px 18px;
-  background: #172238;
-  border-top: 1px solid #26344d;
+  background: var(--mt-surface);
+  border-top: 1px solid var(--mt-border);
   z-index: 6;
 }
 
@@ -317,8 +330,8 @@
   height: 44px;
   border: 0;
   border-radius: 50%;
-  background: #34425b;
-  color: #fff;
+  background: var(--mt-control);
+  color: var(--mt-text);
   display: grid;
   place-items: center;
   font-size: 19px;
@@ -362,8 +375,8 @@
 .meeting-lobby-card {
   max-width: 500px;
   width: 100%;
-  background: #172238;
-  border: 1px solid #34425b;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
   border-radius: 16px;
   padding: 26px;
 }
@@ -382,29 +395,29 @@
 .meeting-ending-card p,
 .meeting-lobby-sub {
   font-size: 13px;
-  color: #aebbd0;
+  color: var(--mt-text-muted);
   margin: 0 0 18px;
   line-height: 1.5;
 }
 
 .meeting-ending-bar {
   height: 6px;
-  background: #26344d;
+  background: var(--mt-control);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .meeting-ending-bar div {
   height: 100%;
-  background: #596be4;
+  background: rgb(var(--mia-accent));
   transition: width 0.25s ease;
 }
 
 .lobby-preview {
   position: relative;
   height: 200px;
-  background: #101827;
-  border: 1px solid #2b3a55;
+  background: var(--mt-input);
+  border: 1px solid var(--mt-border);
   border-radius: 12px;
   overflow: hidden;
   display: grid;
@@ -421,7 +434,7 @@
 .lobby-field {
   display: block;
   font-size: 12px;
-  color: #c4d0e3;
+  color: var(--mt-text-muted);
   font-weight: 600;
   margin-bottom: 14px;
 }
@@ -433,9 +446,9 @@
   margin-top: 6px;
   padding: 10px 12px;
   border-radius: 8px;
-  border: 1px solid #3c4d6d;
-  background: #101827;
-  color: #fff;
+  border: 1px solid var(--mt-border-strong);
+  background: var(--mt-input);
+  color: var(--mt-text);
   font-size: 13px;
 }
 
@@ -447,9 +460,9 @@
 }
 
 .lobby-toggle-btn {
-  border: 1px solid #3c4d6d;
-  background: #101827;
-  color: #d6dfef;
+  border: 1px solid var(--mt-border-strong);
+  background: var(--mt-input);
+  color: var(--mt-text);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 12px;
@@ -462,9 +475,9 @@
 }
 
 .lobby-toggle-btn.active {
-  background: #24375d;
-  border-color: #6b7ef2;
-  color: #fff;
+  background: rgb(var(--mia-accent) / 0.22);
+  border-color: rgb(var(--mia-accent-300));
+  color: var(--mt-text);
 }
 
 .lobby-actions {
@@ -474,9 +487,9 @@
 }
 
 .lobby-back-btn {
-  border: 1px solid #455675;
+  border: 1px solid var(--mt-border-strong);
   background: transparent;
-  color: #cbd5e1;
+  color: var(--mt-text);
   border-radius: 9px;
   padding: 10px 16px;
   font-size: 13px;
@@ -486,8 +499,8 @@
 .lobby-join-btn {
   flex: 1;
   border: 0;
-  background: #596be4;
-  color: #fff;
+  background: rgb(var(--mia-accent));
+  color: rgb(var(--mia-accent-content));
   border-radius: 9px;
   padding: 10px 18px;
   font-size: 13px;
@@ -495,36 +508,10 @@
   cursor: pointer;
 }
 
-.meeting-transcript {
-  flex-shrink: 0;
-  margin: 0 20px 8px;
-  padding: 10px 14px;
-  border: 1px solid #64748b;
-  border-radius: 8px;
-  background: #111827;
-  color: #f8fafc;
-}
 
-.meeting-transcript button {
-  margin: 8px 8px 8px 0;
-  padding: 6px 12px;
-}
 
-.meeting-transcript button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
-.meeting-transcript-rows {
-  max-height: 22vh;
-  overflow-y: auto;
-}
 
-.meeting-transcript-rows time {
-  display: block;
-  color: #cbd5e1;
-  font-size: 0.8rem;
-}
 
 @media (max-width: 900px) {
   .video-grid.tiles-3,

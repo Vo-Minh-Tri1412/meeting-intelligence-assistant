@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
 import MediaPlayerPage from "../pages/MediaPlayerPage";
 import LoginScreen from "../components/authentication/LoginScreen";
 import SignupScreen from "../components/authentication/SignupScreen";
@@ -15,8 +16,19 @@ import { NotFound } from "../NotFound";
  *   /login, /signup      -> Account authentication
  */
 export default function AppRoutes() {
+  const location = useLocation();
+  // Opacity-only page fade: a transform here would break position:fixed modals inside pages.
   return (
-    <Routes>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={location.pathname}
+        className="h-full"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+      >
+    <Routes location={location}>
       <Route path="/" element={<Navigate to="/workspace" replace />} />
       <Route path="/projects" element={<Navigate to="/workspace?view=projects" replace />} />
       <Route path="/calendar" element={<Navigate to="/workspace?view=schedule" replace />} />
@@ -34,5 +46,7 @@ export default function AppRoutes() {
 
       <Route path="*" element={<NotFound />} />
     </Routes>
+      </motion.div>
+    </AnimatePresence>
   );
 }

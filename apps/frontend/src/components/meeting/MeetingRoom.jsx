@@ -15,12 +15,24 @@ import { useLiveAudio } from "../../hooks/useLiveAudio.js";
 import { useLiveProposals } from "../../hooks/useLiveProposals.js";
 import { formatClock } from "../../lib/format";
 import { lookupDirectoryName } from "../../lib/memberDirectory";
-import { Sparkles } from "lucide-react";
-import LivePanel from "./live/LivePanel.jsx";
+import { Captions, Maximize2, PanelBottom, PanelRight, Settings, Sparkles } from "lucide-react";
+import LivePanel, { SoundToggle } from "./live/LivePanel.jsx";
 import LiveToasts from "./live/LiveToasts.jsx";
-import { loadSoundEnabled, playChime, saveSoundEnabled } from "./live/liveSound.js";
+import { playChime } from "./live/liveSound.js";
+import MeetingLayout from "./layout/MeetingLayout.jsx";
+import { isPanelVisible, revealPanel, togglePanel } from "./layout/layoutActions.js";
+import TranscriptPanel from "./TranscriptPanel.jsx";
+import SettingsDialog from "../settings/SettingsDialog.jsx";
+import { usePreferences } from "../../preferences/PreferencesProvider";
+import { accentVars, TRANSCRIPT_PX } from "../../preferences/prefsModel.js";
 import "./MeetingRoom.css";
 import "./live/LivePanel.css";
+
+const LAYOUT_BUTTONS = [
+  { preset: "side", label: "Video trái, panel phải", Icon: PanelRight },
+  { preset: "bottom", label: "Transcript dưới (phụ đề)", Icon: PanelBottom },
+  { preset: "focus", label: "Tập trung video", Icon: Maximize2 },
+];
 
 const DEFAULT_ICE_CONFIG = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
@@ -144,10 +156,13 @@ function MeetingRoom() {
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
-  const [liveOpen, setLiveOpen] = useState(false);
   const [focusCardId, setFocusCardId] = useState(null);
-  const [soundOn, setSoundOn] = useState(loadSoundEnabled);
+  const [drawer, setDrawer] = useState(null); // focus layout: null | "llm" | "script"
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const chimedKeysRef = useRef(new Set());
+  const { prefs, update: updatePrefs, meetingMode } = usePreferences();
+  const layout = prefs.meeting.layout;
+  const soundOn = prefs.notifications.sound;
 
   const capture = useMeetingCapture();
 
@@ -686,31 +701,61 @@ function MeetingRoom() {
     if (fresh.length && soundOn) playChime();
   }, [notifications, soundOn]);
 
-  // Opening the panel counts as having seen every new proposal.
-  useEffect(() => {
-    if (liveOpen && (unseen.length || notifications.length)) markSeen();
-  }, [liveOpen, unseen.length, notifications.length, markSeen]);
+  const llmVisible = isPanelVisible(layout, "llm", drawer);
 
-  const toggleSound = () => {
-    setSoundOn((value) => {
-      saveSoundEnabled(!value);
-      return !value;
-    });
+  // Having the LLM panel on screen counts as having seen every new proposal.
+  useEffect(() => {
+    if (llmVisible && (unseen.length || notifications.length)) markSeen();
+  }, [llmVisible, unseen.length, notifications.length, markSeen]);
+
+  const toggleSound = () => updatePrefs({ notifications: { sound: !soundOn } });
+  const updateLayout = useCallback((patch) => updatePrefs({ meeting: { layout: patch } }), [updatePrefs]);
+
+  const showPanel = useCallback((name) => {
+    const next = revealPanel(layout, name, drawer);
+    if (next.patch) updateLayout(next.patch);
+    if (next.drawer !== drawer) setDrawer(next.drawer);
+  }, [layout, drawer, updateLayout]);
+
+  const onPanelButton = (name) => {
+    const next = togglePanel(layout, name, drawer);
+    if (next.patch) updateLayout(next.patch);
+    setDrawer(next.drawer);
   };
 
   const seekSegment = useCallback((segmentId) => {
-    const row = document.querySelector(`.meeting-transcript-rows [data-segment-id="${CSS.escape(segmentId)}"]`);
-    if (!row) return;
-    row.scrollIntoView({ behavior: "smooth", block: "center" });
-    row.classList.add("segment-flash");
-    window.setTimeout(() => row.classList.remove("segment-flash"), 2500);
-  }, []);
+    showPanel("script");
+    // Wait a frame or two so a just-revealed transcript panel is in the DOM.
+    window.setTimeout(() => {
+      const row = document.querySelector(`.meeting-transcript-rows [data-segment-id="${CSS.escape(segmentId)}"]`);
+      if (!row) return;
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.classList.add("segment-flash");
+      window.setTimeout(() => row.classList.remove("segment-flash"), 2500);
+    }, 120);
+  }, [showPanel]);
 
   const viewCard = useCallback((cardId) => {
-    setLiveOpen(true);
+    showPanel("llm");
     setFocusCardId(cardId);
     window.setTimeout(() => setFocusCardId((current) => (current === cardId ? null : current)), 2500);
+  }, [showPanel]);
+
+  // Callback ref: the stage remounts when the layout preset changes, so re-attach the stream.
+  const attachLocalVideo = useCallback((el) => {
+    localVideoRef.current = el;
+    if (el && localStreamRef.current && el.srcObject !== localStreamRef.current) {
+      el.srcObject = localStreamRef.current;
+    }
   }, []);
+
+  const roomProps = {
+    "data-mia-mode": meetingMode,
+    style: {
+      ...accentVars(prefs.meeting.accent),
+      "--mt-transcript-size": `${TRANSCRIPT_PX[prefs.meeting.transcriptSize]}px`,
+    },
+  };
 
   // Determine if Host is currently connected among remote peers
   const hostStillConnectedRemotely =
@@ -825,7 +870,7 @@ function MeetingRoom() {
 
   if (finishing) {
     return (
-      <div className="meeting-room meeting-ending-screen">
+      <div className="meeting-room meeting-ending-screen" {...roomProps}>
         <div className="meeting-ending-card">
           <h2>Saving recording &amp; running Gemini 3.5 Flash (HIGH thinking)…</h2>
           <p>
@@ -843,7 +888,7 @@ function MeetingRoom() {
   // Pre-join lobby screen: camera & mic start OFF, user confirms display name before joining
   if (!inRoom) {
     return (
-      <div className="meeting-room meeting-lobby-screen">
+      <div className="meeting-room meeting-lobby-screen" {...roomProps}>
         <form className="meeting-lobby-card" onSubmit={handleJoinFromLobby}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 4 }}>
             <h2>{meetingTitle || "Ready to join meeting?"}</h2>
@@ -926,8 +971,41 @@ function MeetingRoom() {
   const tileCount = Math.min(6, 1 + remotePeers.length);
   const selfTitle = displayName || selfEmail || "You";
 
+  const pendingBadge = unseen.length > 0 ? <span className="live-badge">{unseen.length}</span> : null;
+  const panels = {
+    llm: {
+      title: "Trợ lý LLM",
+      icon: <Sparkles size={15} />,
+      badge: pendingBadge,
+      actions: <SoundToggle soundOn={soundOn} onToggle={toggleSound} />,
+      content: (
+        <LivePanel
+          live={live}
+          meetingId={meetingId}
+          onSeekSegment={seekSegment}
+          focusCardId={focusCardId}
+          asrRunning={liveAudio.phase === "RUNNING"}
+        />
+      ),
+    },
+    script: {
+      title: "Transcript",
+      icon: <Captions size={15} />,
+      badge: null,
+      actions: null,
+      content: (
+        <TranscriptPanel
+          liveAudio={liveAudio}
+          audioAvailable={audioAvailable}
+          subtitles={layout.preset === "bottom"}
+        />
+      ),
+    },
+  };
+  const scriptVisible = isPanelVisible(layout, "script", drawer);
+
   return (
-    <div className="meeting-room">
+    <div className="meeting-room" {...roomProps}>
       <header className="meeting-room-header">
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -948,6 +1026,17 @@ function MeetingRoom() {
           </span>
         </div>
         <div className="meeting-header-actions">
+          <div className="mt-layout-switch" role="group" aria-label="Bố cục phòng họp">
+            {LAYOUT_BUTTONS.map(({ preset, label, Icon }) => (
+              <button key={preset} type="button" aria-pressed={layout.preset === preset} title={label} aria-label={label}
+                onClick={() => { setDrawer(null); updateLayout({ preset }); }}>
+                <Icon size={15} />
+              </button>
+            ))}
+          </div>
+          <button type="button" onClick={() => setSettingsOpen(true)} title="Cài đặt giao diện" aria-label="Cài đặt giao diện">
+            <Settings size={15} />
+          </button>
           <button
             type="button"
             onClick={() => copyText(meetingId, "ID")}
@@ -974,58 +1063,43 @@ function MeetingRoom() {
         </div>
       )}
 
-      <main className={`video-grid tiles-${tileCount}`}>
-        <div className="video-tile">
-          <video
-            ref={localVideoRef}
-            autoPlay
-            muted
-            playsInline
-            className={cameraEnabled ? "" : "video-hidden"}
-          />
-          {!cameraEnabled && (
-            <div className="video-tile-placeholder">
-              <div className="video-tile-avatar">{initialsFromLabel(displayName, selfEmail)}</div>
-              <span>{micEnabled ? "Camera off · Mic active" : "Camera off · Mic muted"}</span>
+      <MeetingLayout
+        layout={layout}
+        drawer={drawer}
+        onLayoutChange={updateLayout}
+        onDrawerChange={setDrawer}
+        panels={panels}
+        stage={(
+          <main className={`video-grid tiles-${tileCount}`}>
+            <div className="video-tile">
+              <video
+                ref={attachLocalVideo}
+                autoPlay
+                muted
+                playsInline
+                className={cameraEnabled ? "" : "video-hidden"}
+              />
+              {!cameraEnabled && (
+                <div className="video-tile-placeholder">
+                  <div className="video-tile-avatar">{initialsFromLabel(displayName, selfEmail)}</div>
+                  <span>{micEnabled ? "Camera off · Mic active" : "Camera off · Mic muted"}</span>
+                </div>
+              )}
+              <label title={selfEmail}>
+                {selfTitle} (You)
+                {displayName && selfEmail ? <small>({selfEmail})</small> : null}
+              </label>
             </div>
-          )}
-          <label title={selfEmail}>
-            {selfTitle} (You)
-            {displayName && selfEmail ? <small>({selfEmail})</small> : null}
-          </label>
-        </div>
-        {remotePeers.slice(0, 5).map((peer) => (
-          <RemoteTile key={peer.socketId} peer={peer} />
-        ))}
-      </main>
-      <aside className="meeting-transcript" aria-label="Live transcript">
-        <div><strong>Live transcript</strong> <span role="status">{liveAudio.phase}</span></div>
-        <button disabled={!audioAvailable || !["IDLE", "STOPPED"].includes(liveAudio.phase)} onClick={liveAudio.start}>Start ASR</button>
-        <button disabled={liveAudio.phase !== "RUNNING"} onClick={liveAudio.stop}>Stop ASR</button>
-        {liveAudio.error && <p role="alert">{liveAudio.error}</p>}
-        <div className="meeting-transcript-rows" aria-live="polite">
-          {liveAudio.rows.map((segment) => <p key={`${segment.meeting_id}:${segment.segment_id}`} data-segment-id={segment.segment_id}>
-            <time>{(segment.start_ms / 1000).toFixed(2)}s{segment.end_ms === null ? "" : ` – ${(segment.end_ms / 1000).toFixed(2)}s`}</time>
-            <span>{segment.speaker_id || "Speaker unknown"}: {segment.text}</span>
-            {!segment.is_final && <em> provisional</em>}
-          </p>)}
-        </div>
-      </aside>
-      {liveOpen && (
-        <LivePanel
-          live={live}
-          meetingId={meetingId}
-          onClose={() => setLiveOpen(false)}
-          onSeekSegment={seekSegment}
-          focusCardId={focusCardId}
-          soundOn={soundOn}
-          onToggleSound={toggleSound}
-          asrRunning={liveAudio.phase === "RUNNING"}
-        />
-      )}
-      {!liveOpen && <LiveToasts live={live} onView={viewCard} />}
+            {remotePeers.slice(0, 5).map((peer) => (
+              <RemoteTile key={peer.socketId} peer={peer} />
+            ))}
+          </main>
+        )}
+      />
+      <LiveToasts live={live} onView={viewCard} hidden={llmVisible || !prefs.notifications.toasts} />
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab="meeting" />
       {chatOpen && (
-        <aside className={`meeting-chat ${liveOpen ? "with-live" : ""}`} aria-label="Meeting chat">
+        <aside className="meeting-chat" aria-label="Meeting chat">
           <div className="meeting-chat-header">
             <strong>In-call messages</strong>
             <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chat">×</button>
@@ -1072,13 +1146,24 @@ function MeetingRoom() {
         </button>
         <button
           type="button"
-          className={`ctrl-circle ${liveOpen ? "active-live" : ""}`}
-          onClick={() => setLiveOpen((value) => !value)}
+          className={`ctrl-circle ${llmVisible ? "is-active" : ""}`}
+          onClick={() => onPanelButton("llm")}
+          aria-pressed={llmVisible}
           aria-label={`Trợ lý LLM${unseen.length ? `, ${unseen.length} đề xuất mới` : ""}`}
-          title="Đề xuất từ LLM"
+          title="Hiện/ẩn đề xuất từ LLM"
         >
           <Sparkles size={18} />
           {unseen.length > 0 && <span className="live-badge">{unseen.length}</span>}
+        </button>
+        <button
+          type="button"
+          className={`ctrl-circle ${scriptVisible ? "is-active" : ""}`}
+          onClick={() => onPanelButton("script")}
+          aria-pressed={scriptVisible}
+          aria-label="Hiện/ẩn transcript"
+          title="Hiện/ẩn transcript"
+        >
+          <Captions size={18} />
         </button>
         <button
           type="button"
