@@ -769,7 +769,7 @@ function MeetingRoom() {
     endingRef.current = true;
     setError("");
 
-    if (liveAudio.phase === "RUNNING") await liveAudio.stop();
+    if (["RUNNING", "RECONNECTING"].includes(liveAudio.phase)) await liveAudio.stop();
     const shouldSave =
       isHostRef.current ||
       !remoteEverJoinedRef.current ||

@@ -7,8 +7,10 @@ class PCMCaptureProcessor extends AudioWorkletProcessor {
     this.port.onmessage = ({ data }) => {
       if (data.type === "start") {
         if (sampleRate !== 16000 || this.active) { this.error("Invalid capture start/rate"); return; }
-        this.active = true; this.started = false; this.credits = 4; this.cursor = this.used = 0;
-      } else if (data.type === "credit") this.credits = Math.min(4, this.credits + 1);
+        // Credits = frames that may wait for an ACK; the server advertises its buffer size.
+        this.maxCredits = Number.isInteger(data.credits) ? Math.min(300, Math.max(1, data.credits)) : 4;
+        this.active = true; this.started = false; this.credits = this.maxCredits; this.cursor = this.used = 0;
+      } else if (data.type === "credit") this.credits = Math.min(this.maxCredits, this.credits + 1);
       else if (data.type === "mute") this.muted = Boolean(data.value);
       else if (data.type === "stop") {
         this.active = false;
