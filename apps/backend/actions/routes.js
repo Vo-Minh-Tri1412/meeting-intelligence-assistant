@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
 import { canUserViewMedia, extractMediaEmails, isUserMediaHost } from "../media/routes.js";
+import { createSoftDelete } from "../data/softDelete.js";
 
 const OPERATIONS = new Set([
   "create_task",
@@ -179,8 +180,10 @@ async function queryScopedRows(
   sortSpec,
   limitCount,
 ) {
+  // Soft-deleted rows (waiting for their undo window to pass) are invisible everywhere.
+  const visible = (rows) => rows.filter((row) => !row.deletedAt);
   if (!enableSharedLookup && accessibleProjectIds.size === 0 && accessibleMediaIds.size === 0) {
-    return db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray();
+    return visible(await db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray());
   }
   const emailLower = String(ownerEmail || "").trim().toLowerCase();
   const byId = new Map();
@@ -211,7 +214,7 @@ async function queryScopedRows(
     /* Fallback if test mock does not support $or */
   }
 
-  return [...byId.values()].slice(0, limitCount);
+  return visible([...byId.values()]).slice(0, limitCount);
 }
 
 export async function buildWorkspaceContext(
@@ -374,6 +377,7 @@ export function actionsRouter({
   projectRoot,
   loadMeeting = null,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
+  taskTrash = createSoftDelete({ collection: tasksCollection, idField: "id" }),
 }) {
   const router = express.Router();
 
@@ -776,6 +780,43 @@ export function actionsRouter({
       kind: "event",
       item: cleanPublicRecord(updatedEvent, ownerEmail, ownedProjectIds),
     });
+  }));
+
+  const trashIds = (body) => {
+    const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
+    if (!ids.length || ids.length > 200) throw new ActionError(400, "Chọn từ 1 đến 200 task.");
+    return ids;
+  };
+
+  // Soft delete tasks (managers only: task owner or project owner); undo within the window.
+  router.post("/tasks/trash", route(async (req, res) => {
+    const ownerEmail = req.session.user.emailId;
+    const ids = trashIds(req.body);
+    const scope = await getUserAccessScope(ownerEmail);
+    const scoped = await queryScopedRows(await tasksCollection(), ownerEmail, scope, { updatedAt: -1 }, 1000);
+    for (const id of ids) {
+      const task = scoped.find((t) => t.id === id);
+      if (!task) throw new ActionError(404, "Không tìm thấy task.");
+      if (!isRowManager(task, ownerEmail, scope.ownedProjectIds)) {
+        throw new ActionError(403, `Chỉ người tạo task hoặc chủ dự án mới xóa được “${task.title}”.`);
+      }
+    }
+    const { undoUntil } = await taskTrash.trash(ids);
+    res.json({ ids, undoUntil, undoWindowMs: taskTrash.undoWindowMs });
+  }));
+
+  router.post("/tasks/restore", route(async (req, res) => {
+    const ownerEmail = req.session.user.emailId;
+    const ids = trashIds(req.body);
+    const scope = await getUserAccessScope(ownerEmail);
+    const tasksDb = await tasksCollection();
+    for (const id of ids) {
+      const task = await tasksDb.findOne({ id });
+      if (!task || !isRowManager(task, ownerEmail, scope.ownedProjectIds)) throw new ActionError(404, "Không tìm thấy task.");
+    }
+    const restored = await taskTrash.restore(ids);
+    if (restored.length < ids.length) throw new ActionError(410, "Đã quá thời gian hoàn tác; task đã bị xóa.");
+    res.json({ ids: restored });
   }));
 
   router.patch("/tasks/:id", route(async (req, res) => {

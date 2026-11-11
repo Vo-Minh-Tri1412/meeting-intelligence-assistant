@@ -1,5 +1,4 @@
-// App-wide notices about deleted media, so the undo toast survives page changes
-// (delete on /media/:id, then undo from the workspace list).
+// Notices about deleted/restored media so open lists can refresh (the toast itself is service/undoBus).
 
 const listeners = new Set();
 
@@ -13,13 +12,9 @@ export function onMediaTrash(listener) {
   return () => listeners.delete(listener);
 }
 
-/** "Đã xóa 1 media" / "Đã xóa “title”" — short label for the undo toast. */
-export function trashLabel(titles = []) {
+/** "Đã xóa “title”" for one named item, otherwise "Đã xóa 3 media" / "Đã xóa 2 cuộc họp". */
+export function trashLabel(titles = [], noun = "media") {
   if (titles.length === 1 && titles[0]) return `Đã xóa “${titles[0]}”`;
-  return `Đã xóa ${titles.length} media`;
+  return `Đã xóa ${titles.length} ${noun}`;
 }
 
-/** Whole seconds left in the undo window (never negative). */
-export function secondsLeft(undoUntil, now = Date.now()) {
-  return Math.max(0, Math.ceil((undoUntil - now) / 1000));
-}

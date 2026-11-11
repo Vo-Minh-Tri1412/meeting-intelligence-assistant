@@ -6,7 +6,7 @@ import SignupScreen from "../components/authentication/SignupScreen";
 import Workspace from "../components/workspace/Workspace";
 import MeetingRoom from "../components/meeting/MeetingRoom";
 import { NotFound } from "../NotFound";
-import MediaUndoToast from "../components/media/MediaUndoToast";
+import UndoToast from "../components/common/UndoToast";
 
 /**
  * Application routes (real backend-connected pages only):
@@ -50,7 +50,7 @@ export default function AppRoutes() {
     </Routes>
       </motion.div>
     </AnimatePresence>
-    <MediaUndoToast />
+    <UndoToast />
     </>
   );
 }

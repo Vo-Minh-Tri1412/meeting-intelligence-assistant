@@ -1,17 +1,16 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { RotateCcw, Trash2, X } from "lucide-react";
-import { mediaError, restoreMedia } from "../../service/mediaApi";
-import { emitMediaTrash, onMediaTrash, secondsLeft, trashLabel } from "../../service/mediaTrash";
+import { onUndo, secondsLeft } from "../../service/undoBus";
 
-/** Bottom toast after deleting media: countdown + "Hoàn tác" until the server purges the files. */
-export default function MediaUndoToast() {
-  const [notice, setNotice] = useState(null); // { ids, titles, undoUntil, state, message }
+const undoError = (error) => error?.response?.data?.msg || "Không thể hoàn tác. Vui lòng thử lại.";
+
+/** Bottom toast with a countdown and "Hoàn tác" for deletes and cancellations (see service/undoBus). */
+export default function UndoToast() {
+  const [notice, setNotice] = useState(null); // { label, undo, restoredLabel, undoUntil, state, message }
   const [now, setNow] = useState(Date.now());
 
-  useEffect(() => onMediaTrash((event) => {
-    if (event.kind === "trashed") setNotice({ ...event, state: "undoable" });
-  }), []);
+  useEffect(() => onUndo((next) => setNotice({ ...next, state: "undoable" })), []);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -23,7 +22,7 @@ export default function MediaUndoToast() {
   useEffect(() => {
     if (!notice) return undefined;
     if (notice.state === "undoable" && left === 0) setNotice(null);
-    if (notice.state !== "undoable" && notice.state !== "restoring") {
+    if (notice.state === "restored" || notice.state === "error") {
       const timer = setTimeout(() => setNotice(null), 3000);
       return () => clearTimeout(timer);
     }
@@ -31,17 +30,18 @@ export default function MediaUndoToast() {
   }, [notice, left]);
 
   const undo = async () => {
-    const { ids } = notice;
-    setNotice((current) => ({ ...current, state: "restoring" }));
+    const current = notice;
+    setNotice({ ...current, state: "restoring" });
     try {
-      await restoreMedia(ids);
-      emitMediaTrash("restored", { ids });
-      setNotice((current) => ({ ...current, state: "restored" }));
+      await current.undo();
+      setNotice({ ...current, state: "restored" });
     } catch (error) {
-      setNotice((current) => ({ ...current, state: "error", message: mediaError(error) }));
+      setNotice({ ...current, state: "error", message: undoError(error) });
     }
   };
 
+  const text = notice?.state === "restored" ? notice.restoredLabel
+    : notice?.state === "error" ? notice.message : notice?.label;
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
       <AnimatePresence>
@@ -56,11 +56,7 @@ export default function MediaUndoToast() {
             className="pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl bg-neutral px-4 py-3 text-sm text-neutral-content shadow-xl"
           >
             {notice.state === "restored" ? <RotateCcw size={16} /> : <Trash2 size={16} />}
-            <span className="min-w-0 flex-1 truncate">
-              {notice.state === "restored" ? "Đã khôi phục media."
-                : notice.state === "error" ? notice.message
-                  : trashLabel(notice.titles)}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{text}</span>
             {(notice.state === "undoable" || notice.state === "restoring") && (
               <button type="button" className="btn btn-sm btn-primary" disabled={notice.state === "restoring"} onClick={undo}>
                 Hoàn tác {notice.state === "undoable" ? `(${left}s)` : "…"}

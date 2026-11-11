@@ -19,6 +19,15 @@ export async function updateProject(id, payload) {
   return (await api.patch(`/projects/${encodeURIComponent(id)}`, payload)).data.project;
 }
 
+/** Soft-delete projects (creator only). Returns { ids, undoUntil, undoWindowMs }. */
+export async function trashProjects(ids) {
+  return (await api.post("/projects/trash", { ids })).data;
+}
+
+export async function restoreProjects(ids) {
+  return (await api.post("/projects/restore", { ids })).data;
+}
+
 export async function deleteProject(id) {
   return (await api.delete(`/projects/${encodeURIComponent(id)}`)).data;
 }

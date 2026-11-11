@@ -3,12 +3,17 @@ import {
   Edit3, FolderKanban, Plus, Sparkles, Trash2, Users, Video, CheckCircle2, Calendar, Film,
 } from "lucide-react";
 import {
-  createProject, updateProject, deleteProject, projectsError,
+  createProject, updateProject, trashProjects, restoreProjects, projectsError,
 } from "../../service/projectsApi";
 
 function emptyMember() {
   return { name: "", email: "", aliases: "", role: "" };
 }
+
+import { showUndo } from "../../service/undoBus";
+import { trashLabel } from "../../service/mediaTrash";
+import { pruneSelection, selectableIds, toggleAll, toggleId } from "./mediaSelection";
+import { SelectBox, SelectionToolbar } from "./SelectionControls";
 
 export default function ProjectsPanel({
   projects = [],
@@ -24,6 +29,9 @@ export default function ProjectsPanel({
   notify,
 }) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deleting, setDeleting] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -122,19 +130,36 @@ export default function ProjectsPanel({
     }
   };
 
-  const handleDelete = async (proj) => {
-    if (!window.confirm(`Delete project "${proj.name}"? Existing tasks and recordings will remain in your workspace.`)) {
-      return;
-    }
+  const isOwnerOf = (proj) =>
+    String(proj.ownerEmail || "").toLowerCase() === String(currentUser?.emailId || "").toLowerCase();
+  const projectRows = projects.map((proj) => ({ id: proj.id, isHost: isOwnerOf(proj) }));
+  const exitSelecting = () => { setSelecting(false); setSelectedIds(new Set()); };
+
+  // Delete (single or selected) without a confirm dialog: the toast offers undo for a few seconds.
+  // Meetings, recordings, tasks and events of the project stay; only their project link is removed.
+  const deleteProjects = async (ids) => {
+    if (!ids.length || deleting) return;
+    setDeleting(true);
+    setError("");
     try {
-      await deleteProject(proj.id);
-      if (selectedProjectId === proj.id) onSelectProject?.("");
+      const result = await trashProjects(ids);
+      const names = ids.map((id) => projects.find((p) => p.id === id)?.name || "");
+      if (ids.includes(selectedProjectId)) onSelectProject?.("");
       await onProjectsChanged?.();
-      notify?.("Project deleted.");
+      showUndo({
+        label: trashLabel(names, "dự án"),
+        durationMs: result.undoWindowMs,
+        restoredLabel: "Đã khôi phục dự án.",
+        undo: async () => { await restoreProjects(ids); await onProjectsChanged?.(); },
+      });
+      exitSelecting();
     } catch (err) {
       setError(projectsError(err));
+    } finally {
+      setDeleting(false);
     }
   };
+  const handleDelete = (proj) => deleteProjects([proj.id]);
 
   const totalUniqueEmails = new Set(
     projects.flatMap((p) => (p.members || []).map((m) => m.email || m.name).filter(Boolean)),
@@ -164,9 +189,19 @@ export default function ProjectsPanel({
           <span>TEAM MEMBERS</span>
           <strong>{totalUniqueEmails}</strong>
         </div>
-        <button type="button" className="approve-button" onClick={openCreate} style={{ marginLeft: "auto" }}>
-          <Plus size={14} /> New project
-        </button>
+        <div className="toolbar-controls" style={{ marginLeft: "auto" }}>
+          <SelectionToolbar
+            selecting={selecting} selectedCount={pruneSelection(selectedIds, projectRows).size}
+            selectableCount={selectableIds(projectRows).length} deleting={deleting}
+            onStart={() => setSelecting(true)} onCancel={exitSelecting}
+            onDelete={() => deleteProjects([...pruneSelection(selectedIds, projectRows)])}
+            onToggleAll={() => setSelectedIds((current) => toggleAll(current, projectRows))}
+            emptyHint="Bạn chưa tạo dự án nào"
+          />
+          <button type="button" className="approve-button" onClick={openCreate}>
+            <Plus size={14} /> New project
+          </button>
+        </div>
       </section>
 
       {error && (
@@ -198,6 +233,11 @@ export default function ProjectsPanel({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {selecting && (
+                        <SelectBox checked={selectedIds.has(proj.id)} disabled={!isOwner}
+                          disabledHint="Chỉ người tạo mới xóa được dự án"
+                          onToggle={() => setSelectedIds((current) => toggleId(current, proj.id))} />
+                      )}
                       <span className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
                         <FolderKanban size={13} />
                         PROJECT
@@ -227,7 +267,8 @@ export default function ProjectsPanel({
                         type="button"
                         onClick={() => handleDelete(proj)}
                         className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                        title="Delete project"
+                        title="Xóa dự án (có thể hoàn tác trong vài giây)"
+                        disabled={deleting}
                       >
                         <Trash2 size={13} />
                       </button>

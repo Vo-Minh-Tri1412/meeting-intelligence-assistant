@@ -46,6 +46,15 @@ export async function updateTaskItem(id, patch) {
   return (await api.patch(`/actions/tasks/${encodeURIComponent(id)}`, patch)).data;
 }
 
+/** Soft-delete tasks (task owner / project owner). Returns { ids, undoUntil, undoWindowMs }. */
+export async function trashTasks(ids) {
+  return (await api.post("/actions/tasks/trash", { ids })).data;
+}
+
+export async function restoreTasks(ids) {
+  return (await api.post("/actions/tasks/restore", { ids })).data;
+}
+
 export async function updateEventItem(id, patch) {
   return (await api.patch(`/actions/events/${encodeURIComponent(id)}`, patch)).data;
 }

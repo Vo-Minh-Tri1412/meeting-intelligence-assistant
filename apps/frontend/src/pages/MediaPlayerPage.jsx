@@ -8,8 +8,9 @@ import StatusBadge from "../components/common/StatusBadge";
 import { useMediaPlayer } from "../hooks/useMediaPlayer";
 import { findActiveLineIndex } from "../hooks/useTranscriptSync";
 import { Trash2 } from "lucide-react";
-import { getMedia, retryMedia, mediaError, trashMedia } from "../service/mediaApi";
-import { emitMediaTrash } from "../service/mediaTrash";
+import { getMedia, retryMedia, mediaError, trashMedia, restoreMedia } from "../service/mediaApi";
+import { emitMediaTrash, trashLabel } from "../service/mediaTrash";
+import { showUndo } from "../service/undoBus";
 
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing"]);
 
@@ -71,7 +72,13 @@ export default function MediaPlayerPage() {
     try {
       player.pause();
       const result = await trashMedia([media.id]);
-      emitMediaTrash("trashed", { ids: [media.id], titles: [media.title], undoUntil: Date.now() + result.undoWindowMs });
+      const ids = [media.id];
+      showUndo({
+        label: trashLabel([media.title]),
+        durationMs: result.undoWindowMs,
+        restoredLabel: "Đã khôi phục media.",
+        undo: async () => { await restoreMedia(ids); emitMediaTrash("restored", { ids }); },
+      });
       navigate("/workspace?view=uploads");
     } catch (requestError) {
       setError(mediaError(requestError));

@@ -30,6 +30,10 @@ const joinMeetApiCall = async (data) => {
   return response;
 };
 
+/** Soft-delete meetings (host only). Returns { ids, undoUntil, undoWindowMs }. */
+const trashMeetingsApiCall = async (ids) => (await backend.post("meeting/trash", { ids })).data;
+const restoreMeetingsApiCall = async (ids) => (await backend.post("meeting/restore", { ids })).data;
+
 const ping = async () => {
   let response = await backend.get("meeting/ping");
   return response;
@@ -56,6 +60,8 @@ export {
   createMeetApiCall,
   workspaceApiCall,
   joinMeetApiCall,
+  trashMeetingsApiCall,
+  restoreMeetingsApiCall,
   ping,
   logoutApiCall,
   getProfileApiCall,

@@ -2,18 +2,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
   FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiLogOut, FiPlus,
-  FiRefreshCw, FiSearch, FiSliders, FiUploadCloud, FiUsers, FiX, FiCheckSquare, FiSquare, FiTrash2,
+  FiRefreshCw, FiSearch, FiSliders, FiUploadCloud, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   createMeetApiCall, joinMeetApiCall, logoutApiCall, updateProfileApiCall, workspaceApiCall,
+  trashMeetingsApiCall, restoreMeetingsApiCall,
 } from "../../service/apiCalls";
-import { listMedia, retryMedia, mediaError, trashMedia } from "../../service/mediaApi";
-import { emitMediaTrash, onMediaTrash } from "../../service/mediaTrash";
+import { listMedia, retryMedia, mediaError, trashMedia, restoreMedia } from "../../service/mediaApi";
+import { emitMediaTrash, onMediaTrash, trashLabel } from "../../service/mediaTrash";
+import { showUndo } from "../../service/undoBus";
+import { SelectBox, SelectionToolbar } from "./SelectionControls";
 import { canDeleteMedia, pruneSelection, selectableIds, toggleAll, toggleId } from "./mediaSelection";
 import {
   actionsError, applyProposal, getActionsState, localInputToIsoWithOffset,
   updateEventItem, updateTaskItem,
+  trashTasks, restoreTasks,
 } from "../../service/actionsApi";
 import { listProjects } from "../../service/projectsApi";
 import { formatClock, formatFileSize } from "../../lib/format";
@@ -73,6 +77,12 @@ function Workspace() {
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [deleting, setDeleting] = useState(false);
+  const [selectingMeetings, setSelectingMeetings] = useState(false);
+  const [selectedMeetingIds, setSelectedMeetingIds] = useState(() => new Set());
+  const [deletingMeetings, setDeletingMeetings] = useState(false);
+  const [selectingTasks, setSelectingTasks] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState(() => new Set());
+  const [deletingTasks, setDeletingTasks] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
   const [transcriptRuns, setTranscriptRuns] = useState([]);
@@ -322,7 +332,12 @@ function Workspace() {
       const result = await trashMedia(ids);
       const titles = ids.map((id) => uploads.find((item) => item.id === id)?.title || "");
       setUploads((list) => list.filter((item) => !ids.includes(item.id)));
-      emitMediaTrash("trashed", { ids, titles, undoUntil: Date.now() + result.undoWindowMs });
+      showUndo({
+        label: trashLabel(titles),
+        durationMs: result.undoWindowMs,
+        restoredLabel: "Đã khôi phục media.",
+        undo: async () => { await restoreMedia(ids); emitMediaTrash("restored", { ids }); },
+      });
       exitSelecting();
     } catch (requestError) {
       setError(mediaError(requestError));
@@ -332,6 +347,46 @@ function Workspace() {
   };
   const selectableCount = selectableIds(filteredUploads).length;
 
+  // Meetings: same multi-select delete; only the host (owner) may delete.
+  const myEmail = String(workspace?.user?.emailId || "").toLowerCase();
+  const meetingRows = useMemo(() => filteredMeetings.map((meeting) => ({
+    id: meeting.meetId,
+    isHost: String(meeting.owner?.emailId || "").toLowerCase() === myEmail,
+  })), [filteredMeetings, myEmail]);
+  useEffect(() => {
+    setSelectedMeetingIds((current) => (current.size ? pruneSelection(current, meetingRows) : current));
+  }, [meetingRows]);
+  const exitSelectingMeetings = () => { setSelectingMeetings(false); setSelectedMeetingIds(new Set()); };
+  const reloadMeetings = async () => setWorkspace((await workspaceApiCall()).data);
+  const deleteSelectedMeetings = async () => {
+    const ids = [...selectedMeetingIds];
+    if (!ids.length || deletingMeetings) return;
+    setDeletingMeetings(true);
+    setError("");
+    try {
+      const result = await trashMeetingsApiCall(ids);
+      const names = ids.map((id) => meetings.find((m) => m.meetId === id)?.name || "");
+      setWorkspace((current) => current && ({
+        ...current,
+        meetings: (current.meetings || []).filter((m) => !ids.includes(m.meetId)),
+        currentMeeting: ids.includes(current.currentMeeting?.meetId) ? null : current.currentMeeting,
+      }));
+      showUndo({
+        label: trashLabel(names, "cuộc họp"),
+        durationMs: result.undoWindowMs,
+        restoredLabel: "Đã khôi phục cuộc họp.",
+        undo: async () => { await restoreMeetingsApiCall(ids); await reloadMeetings(); },
+      });
+      exitSelectingMeetings();
+    } catch (requestError) {
+      setError(requestError.response?.data?.msg || "Không thể xóa cuộc họp. Vui lòng thử lại.");
+    } finally {
+      setDeletingMeetings(false);
+    }
+  };
+  const selectableMeetingCount = selectableIds(meetingRows).length;
+
+
   const filteredTasks = useMemo(() => scopedTasks
     .filter((t) => {
       const projName = t.projectId ? projectsById[t.projectId]?.name || "" : "";
@@ -339,6 +394,37 @@ function Workspace() {
         .toLowerCase().includes(query.toLowerCase());
     }),
   [scopedTasks, projectsById, query]);
+
+  // Tasks: delete is allowed for the task owner or the project owner (server flag canManage).
+  const taskRows = useMemo(() => filteredTasks.map((task) => ({ id: task.id, isHost: task.canManage !== false })),
+    [filteredTasks]);
+  useEffect(() => {
+    setSelectedTaskIds((current) => (current.size ? pruneSelection(current, taskRows) : current));
+  }, [taskRows]);
+  const exitSelectingTasks = () => { setSelectingTasks(false); setSelectedTaskIds(new Set()); };
+  const deleteSelectedTasks = async () => {
+    const ids = [...selectedTaskIds];
+    if (!ids.length || deletingTasks) return;
+    setDeletingTasks(true);
+    setError("");
+    try {
+      const result = await trashTasks(ids);
+      const titles = ids.map((id) => tasks.find((t) => t.id === id)?.title || "");
+      setTasks((list) => list.filter((t) => !ids.includes(t.id)));
+      showUndo({
+        label: trashLabel(titles, "task"),
+        durationMs: result.undoWindowMs,
+        restoredLabel: "Đã khôi phục task.",
+        undo: async () => { await restoreTasks(ids); await loadActions(); },
+      });
+      exitSelectingTasks();
+    } catch (requestError) {
+      setError(actionsError(requestError));
+    } finally {
+      setDeletingTasks(false);
+    }
+  };
+  const selectableTaskCount = selectableIds(taskRows).length;
 
   const modalProjectMembers = useMemo(() => {
     const proj = modalProjectId ? projectsById[modalProjectId] : null;
@@ -464,7 +550,16 @@ function Workspace() {
     try {
       await updateEventItem(ev.id, { status: nextStatus });
       await loadActions();
-      notify(`Event ${nextStatus === "cancelled" ? "cancelled" : "restored"}.`);
+      if (nextStatus === "cancelled") {
+        const previous = ev.status && ev.status !== "cancelled" ? ev.status : "scheduled";
+        showUndo({
+          label: `Đã hủy sự kiện “${ev.title || "không tên"}”`,
+          restoredLabel: "Đã khôi phục sự kiện.",
+          undo: async () => { await updateEventItem(ev.id, { status: previous }); await loadActions(); },
+        });
+      } else {
+        notify("Event restored.");
+      }
     } catch (err) {
       setError(actionsError(err));
     }
@@ -835,6 +930,13 @@ function Workspace() {
                   <FiSearch />
                   <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search tasks, owners, projects" />
                 </label>
+                <SelectionToolbar
+                  selecting={selectingTasks} selectedCount={selectedTaskIds.size}
+                  selectableCount={selectableTaskCount} deleting={deletingTasks}
+                  onStart={() => setSelectingTasks(true)} onCancel={exitSelectingTasks} onDelete={deleteSelectedTasks}
+                  onToggleAll={() => setSelectedTaskIds((current) => toggleAll(current, taskRows))}
+                  emptyHint="Không có task nào bạn có thể xóa"
+                />
                 <button className="approve-button" onClick={() => openNewTaskModal()}>
                   <FiPlus /> New task
                 </button>
@@ -845,10 +947,16 @@ function Workspace() {
               {filteredTasks.map((task) => {
                 const proj = task.projectId ? projectsById[task.projectId] : null;
                 const canManageTask = task.canManage !== false;
+                const taskChecked = selectedTaskIds.has(task.id);
                 return (
-                  <article className={`proposal-card ${task.status === "completed" ? "approved" : ""}`} key={task.id}>
+                  <article className={`proposal-card ${task.status === "completed" ? "approved" : ""} ${taskChecked ? "is-selected" : ""}`} key={task.id}>
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        {selectingTasks && (
+                          <SelectBox checked={taskChecked} disabled={!canManageTask}
+                            disabledHint="Chỉ người tạo task hoặc chủ dự án mới xóa được"
+                            onToggle={() => setSelectedTaskIds((current) => toggleId(current, task.id))} />
+                        )}
                         <span className={`type-pill ${task.status === "completed" ? "blue" : task.status === "cancelled" ? "orange" : "purple"}`}>
                           {(task.status || "open").toUpperCase()}
                         </span>
@@ -987,23 +1095,12 @@ function Workspace() {
                   <FiSearch />
                   <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search uploads or projects" />
                 </label>
-                {selecting ? (
-                  <>
-                    <button className="view-toggle media-select-all" onClick={() => setSelectedIds((current) => toggleAll(current, filteredUploads))}
-                      disabled={!selectableCount}>
-                      {selectedIds.size && selectedIds.size === selectableCount ? "Bỏ chọn tất cả" : "Chọn tất cả"}
-                    </button>
-                    <button className="media-delete-selected" onClick={deleteSelected} disabled={!selectedIds.size || deleting}>
-                      <FiTrash2 /> {deleting ? "Đang xóa…" : `Xóa đã chọn (${selectedIds.size})`}
-                    </button>
-                    <button className="view-toggle" onClick={exitSelecting} aria-label="Hủy chọn"><FiX /></button>
-                  </>
-                ) : (
-                  <button className="view-toggle media-select-start" onClick={() => setSelecting(true)}
-                    disabled={!selectableCount} title={selectableCount ? "Chọn media để xóa" : "Bạn không có media nào có thể xóa"}>
-                    <FiCheckSquare /> Chọn
-                  </button>
-                )}
+                <SelectionToolbar
+                  selecting={selecting} selectedCount={selectedIds.size} selectableCount={selectableCount} deleting={deleting}
+                  onStart={() => setSelecting(true)} onCancel={exitSelecting} onDelete={deleteSelected}
+                  onToggleAll={() => setSelectedIds((current) => toggleAll(current, filteredUploads))}
+                  emptyHint="Bạn không có media nào có thể xóa"
+                />
                 <button className={`view-toggle ${!isList ? "selected" : ""}`} aria-label="Grid view" onClick={() => setIsList(false)}><FiGrid /></button>
                 <button className={`view-toggle ${isList ? "selected" : ""}`} aria-label="List view" onClick={() => setIsList(true)}><FiList /></button>
               </div>
@@ -1020,11 +1117,8 @@ function Workspace() {
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                         {selecting && (
-                          <button type="button" role="checkbox" aria-checked={checked} className="media-select-box"
-                            disabled={!deletable} title={deletable ? "Chọn để xóa" : "Chỉ chủ media/host mới xóa được"}
-                            onClick={() => setSelectedIds((current) => toggleId(current, item.id))}>
-                            {checked ? <FiCheckSquare /> : <FiSquare />}
-                          </button>
+                          <SelectBox checked={checked} disabled={!deletable} disabledHint="Chỉ chủ media/host mới xóa được"
+                            onToggle={() => setSelectedIds((current) => toggleId(current, item.id))} />
                         )}
                         <span className={`type-pill ${item.kind === "video" ? "purple" : "blue"}`}>
                           {(item.kind || "media").toUpperCase()}
@@ -1122,6 +1216,13 @@ function Workspace() {
                   <FiSearch />
                   <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search meetings or projects" />
                 </label>
+                <SelectionToolbar
+                  selecting={selectingMeetings} selectedCount={selectedMeetingIds.size}
+                  selectableCount={selectableMeetingCount} deleting={deletingMeetings}
+                  onStart={() => setSelectingMeetings(true)} onCancel={exitSelectingMeetings} onDelete={deleteSelectedMeetings}
+                  onToggleAll={() => setSelectedMeetingIds((current) => toggleAll(current, meetingRows))}
+                  emptyHint="Bạn chưa là host của cuộc họp nào"
+                />
                 <button className="cancel-button" onClick={() => setShowJoinMeeting(true)}>
                   Join by ID
                 </button>
@@ -1141,10 +1242,16 @@ function Workspace() {
                   (meeting.latestMediaId && uploads.find((u) => u.id === meeting.latestMediaId)) ||
                   uploads.find((u) => u.meetId === meeting.meetId) ||
                   (meeting.latestMediaId ? { id: meeting.latestMediaId } : null);
+                const meetingChecked = selectedMeetingIds.has(meeting.meetId);
+                const meetingDeletable = String(meeting.owner?.emailId || "").toLowerCase() === myEmail;
                 return (
-                  <article className="proposal-card" key={meeting.meetId}>
+                  <article className={`proposal-card ${meetingChecked ? "is-selected" : ""}`} key={meeting.meetId}>
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        {selectingMeetings && (
+                          <SelectBox checked={meetingChecked} disabled={!meetingDeletable} disabledHint="Chỉ host mới xóa được cuộc họp"
+                            onToggle={() => setSelectedMeetingIds((current) => toggleId(current, meeting.meetId))} />
+                        )}
                         <span className="type-pill purple">{meeting.name || "Meeting"}</span>
                         {proj && <span className="type-pill blue">📁 {proj.name}</span>}
                         {linkedRecording && <span className="type-pill orange">🎥 RECORDED</span>}

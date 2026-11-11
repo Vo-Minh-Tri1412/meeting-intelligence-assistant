@@ -13,8 +13,10 @@ import "dotenv/config.js";
 import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
 import { createMediaTrash } from "./media/trash.js";
+import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
+import { createSoftDelete } from "./data/softDelete.js";
 import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps } from "./actions/routes.js";
-import { projectsRouter } from "./projects/routes.js";
+import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
   users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns,
@@ -39,6 +41,13 @@ const mediaJobs = new MediaJobs({ root: projectRoot });
 const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
   linkedCollections: { tasks, events, meetings: meets } });
 mediaTrash.sweep().catch(() => { /* MongoDB not ready yet; the next start retries */ });
+const meetingTrash = createMeetingTrash({ collection: meets, liveProposals, liveRuns });
+meetingTrash.sweep().catch(() => { /* retried on the next start */ });
+const taskTrash = createSoftDelete({ collection: tasks, idField: "id" });
+taskTrash.sweep().catch(() => { /* retried on the next start */ });
+const projectTrash = createProjectTrash({ collection: projects,
+  linkedCollections: { meets, media, tasks, events } });
+projectTrash.sweep().catch(() => { /* retried on the next start */ });
 
 // Live LLM proposals during a meeting (see live/analyzer.js).
 const liveAnalyzer = createLiveAnalyzer({
@@ -99,6 +108,7 @@ app.get(["/media/:id", "/projects"], (req, res, next) => {
 app.use("/projects", projectsRouter({
   projectsCollection: projects,
   usersCollection: users,
+  trash: projectTrash,
 }));
 app.use("/media", mediaRouter({
   jobs: mediaJobs,
@@ -118,6 +128,7 @@ app.use("/media", mediaRouter({
     }),
 }));
 app.use("/actions", actionsRouter({
+  taskTrash,
   tasksCollection: tasks,
   eventsCollection: events,
   runsCollection: transcriptRuns,
@@ -132,6 +143,11 @@ app.use("/live", liveRouter({
   analyzer: liveAnalyzer,
   loadMeeting: getStoredMeetId,
   verifyApplied: verifyLiveApplied,
+}));
+app.use("/meeting", meetingTrashRouter({
+  trash: meetingTrash,
+  collection: meets,
+  isActive: (meetId) => (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0,
 }));
 configRoutes(app, { frontendDist });
 
