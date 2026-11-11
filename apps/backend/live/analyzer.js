@@ -1,0 +1,229 @@
+// Live meeting analysis: buffers live ASR segments per meeting, periodically
+// runs the existing transcript job, merges proposals into persistent "cards"
+// and broadcasts changes to the meeting room over socket.io.
+import { randomUUID } from "node:crypto";
+import { draftChanged, findMatchingCard } from "./dedupe.js";
+
+export const INTERVAL_CHOICES = [30000, 60000, 120000];
+const MAX_TRANSCRIPT_CHARS = 50000;
+const HISTORY_LIMIT = 5;
+
+export function createLiveAnalyzer({
+  io,
+  store,
+  runJob,
+  loadMeeting,
+  loadContext,
+  findOverlaps = () => [],
+  profile = "fast",
+  defaultIntervalMs = 60000,
+  autoByDefault = true,
+  tickMs = 5000,
+  now = () => Date.now(),
+  roomSize = (meetingId) => io.sockets.adapter.rooms.get(`meeting:${meetingId}`)?.size || 0,
+}) {
+  const states = new Map();
+  const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
+  const emit = (meetingId, event, payload) => io.to(`meeting:${meetingId}`).emit(event, payload);
+
+  function ensure(meetingId) {
+    let s = states.get(meetingId);
+    if (s) return s;
+    s = {
+      meetingId, segments: new Map(), newFinal: 0, windowStart: null, lastRunAt: null,
+      running: false, auto: autoByDefault, intervalMs: defaultIntervalMs, lastError: null,
+      originMs: null, cards: new Map(),
+    };
+    s.ready = store.loadCards(meetingId)
+      .then((rows) => rows.forEach((c) => s.cards.set(c.id, c)))
+      .catch(() => {});
+    s.timer = setInterval(() => tick(s), tickMs);
+    s.timer.unref?.();
+    states.set(meetingId, s);
+    return s;
+  }
+
+  function status(s) {
+    const base = s.lastRunAt ?? s.windowStart;
+    return {
+      meetingId: s.meetingId,
+      state: s.running ? "analyzing" : s.lastError ? "error" : s.auto ? "idle" : "paused",
+      auto: s.auto,
+      intervalMs: s.intervalMs,
+      lastRunAt: iso(s.lastRunAt),
+      nextRunAt: s.auto && s.newFinal > 0 && base != null ? iso(base + s.intervalMs) : null,
+      lastError: s.lastError,
+      pendingSegments: s.newFinal,
+      segmentCount: s.segments.size,
+    };
+  }
+  const emitStatus = (s) => emit(s.meetingId, "live:status", status(s));
+
+  function tick(s) {
+    if (!s.running && roomSize(s.meetingId) === 0) return dispose(s.meetingId);
+    if (!s.auto || s.running || s.newFinal === 0) return;
+    if (now() - (s.lastRunAt ?? s.windowStart) >= s.intervalMs) run(s, "auto", null);
+  }
+
+  function onTranscript(meetingId, event) {
+    const seg = event?.segment;
+    if (!seg?.segment_id || typeof seg.text !== "string") return;
+    const s = ensure(meetingId);
+    const prev = s.segments.get(seg.segment_id);
+    s.segments.set(seg.segment_id, {
+      segment_id: seg.segment_id, revision: seg.revision, start_ms: seg.start_ms,
+      end_ms: seg.end_ms, speaker_id: seg.speaker_id, text: seg.text, is_final: seg.is_final,
+    });
+    if (s.originMs == null) s.originMs = now() - (seg.start_ms || 0);
+    const changed = !prev || !prev.is_final || prev.revision !== seg.revision || prev.text !== seg.text;
+    if (seg.is_final && changed) {
+      if (s.windowStart == null) s.windowStart = now();
+      s.newFinal += 1;
+      if (s.newFinal === 1) emitStatus(s);
+    }
+  }
+
+  function buildSegments(s) {
+    const list = [...s.segments.values()]
+      .filter((x) => x.text.trim())
+      .sort((a, b) => a.start_ms - b.start_ms);
+    let total = list.reduce((n, x) => n + x.text.length + 40, 0);
+    while (list.length && total > MAX_TRANSCRIPT_CHARS) total -= list.shift().text.length + 40;
+    return list;
+  }
+
+  function mergeDraft(s, draft, run, context) {
+    const isEvent = draft.operation?.endsWith("_event");
+    const conflicts = isEvent && draft.start && draft.end
+      ? findOverlaps(context?.events || [], draft.start, draft.end, draft.target_id || null)
+      : [];
+    const t = iso(now());
+    const existing = findMatchingCard(s.cards.values(), draft);
+    if (!existing) {
+      const id = `live-${randomUUID()}`;
+      const card = {
+        id, meetingId: s.meetingId, status: "pending", proposal: { ...draft, proposal_id: id },
+        llmIds: [draft.proposal_id], conflicts, version: 1, history: [], createdAt: t, updatedAt: t,
+        firstRunId: run.id, lastRunId: run.id, decidedBy: null, decidedAt: null,
+      };
+      s.cards.set(id, card);
+      run.newIds.push(id);
+      return { change: "new", card };
+    }
+    if (!existing.llmIds.includes(draft.proposal_id)) {
+      existing.llmIds = [...existing.llmIds, draft.proposal_id].slice(-20);
+    }
+    existing.lastRunId = run.id;
+    if (existing.status !== "pending" || !draftChanged(existing.proposal, draft)) {
+      return { change: "seen", card: existing };
+    }
+    existing.history = [
+      ...existing.history,
+      { version: existing.version, proposal: existing.proposal, replacedAt: t, runId: run.id },
+    ].slice(-HISTORY_LIMIT);
+    existing.proposal = { ...draft, proposal_id: existing.id };
+    existing.version += 1;
+    existing.conflicts = conflicts;
+    existing.updatedAt = t;
+    run.updatedIds.push(existing.id);
+    return { change: "updated", card: existing };
+  }
+
+  async function run(s, trigger, requestedBy) {
+    if (s.running) return { ok: false, message: "Đang phân tích, vui lòng chờ." };
+    const segments = buildSegments(s);
+    if (!segments.length) return { ok: false, message: "Chưa có transcript để phân tích." };
+    s.running = true;
+    const consumed = s.newFinal;
+    s.newFinal = 0;
+    s.lastRunAt = now();
+    emitStatus(s);
+    const run = {
+      id: randomUUID(), meetingId: s.meetingId, trigger, requestedBy, startedAt: iso(s.lastRunAt),
+      finishedAt: null, status: "ok", error: null, segmentCount: segments.length,
+      summary: null, questions: [], result: null, newIds: [], updatedIds: [],
+    };
+    try {
+      await s.ready;
+      const meeting = await loadMeeting(s.meetingId);
+      const context = await loadContext(meeting?.owner?.emailId || "", meeting);
+      const result = await runJob({
+        meetingId: s.meetingId, profile, meetingStartedAt: iso(s.originMs),
+        segments, workspaceContext: context,
+      });
+      const batch = result?.proposal_batch;
+      if (!batch && result?.assistant_error) throw new Error(String(result.assistant_error));
+      run.summary = batch?.summary || result?.assistant_response || null;
+      run.questions = batch?.questions || [];
+      run.result = batch?.result || null;
+      const changes = (batch?.proposals || []).map((d) => mergeDraft(s, d, run, context));
+      await Promise.all(changes.map((c) => store.saveCard(c.card)));
+      const visible = changes.filter((c) => c.change !== "seen");
+      if (visible.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes: visible });
+      s.lastError = null;
+    } catch (error) {
+      run.status = "failed";
+      run.error = String(error?.message || error).slice(0, 300);
+      s.lastError = run.error;
+      s.newFinal += consumed;
+    } finally {
+      run.finishedAt = iso(now());
+      s.running = false;
+      await store.saveRun(run).catch(() => {});
+      emit(s.meetingId, "live:run", run);
+      emitStatus(s);
+    }
+    return { ok: run.status === "ok", run, message: run.error || undefined };
+  }
+
+  async function snapshot(meetingId) {
+    const s = ensure(meetingId);
+    await s.ready;
+    const runs = await store.listRuns(meetingId).catch(() => []);
+    return { status: status(s), cards: [...s.cards.values()], runs };
+  }
+
+  function updateSettings(meetingId, { auto, intervalMs } = {}) {
+    const s = ensure(meetingId);
+    if (intervalMs !== undefined) {
+      if (!INTERVAL_CHOICES.includes(intervalMs)) return { ok: false, message: "Chu kỳ không hợp lệ." };
+      s.intervalMs = intervalMs;
+    }
+    if (auto !== undefined) s.auto = Boolean(auto);
+    emitStatus(s);
+    return { ok: true, status: status(s) };
+  }
+
+  /** status: "applied" | "dismissed" | "pending" (undo a dismiss). */
+  async function decide(meetingId, cardId, nextStatus, email, extra = {}) {
+    const s = ensure(meetingId);
+    await s.ready;
+    const card = s.cards.get(cardId);
+    if (!card) return { ok: false, message: "Không tìm thấy đề xuất." };
+    if (card.status === nextStatus) return { ok: true, card };
+    const allowed = card.status === "pending" || (card.status === "dismissed" && nextStatus === "pending");
+    if (!allowed) return { ok: false, message: "Đề xuất này đã được xử lý." };
+    Object.assign(card, extra, {
+      status: nextStatus,
+      decidedBy: nextStatus === "pending" ? null : email,
+      decidedAt: nextStatus === "pending" ? null : iso(now()),
+    });
+    await store.saveCard(card);
+    emit(meetingId, "live:proposal-status", { meetingId, card });
+    return { ok: true, card };
+  }
+
+  function dispose(meetingId) {
+    const s = states.get(meetingId);
+    if (!s) return;
+    clearInterval(s.timer);
+    states.delete(meetingId);
+  }
+
+  return {
+    onTranscript, snapshot, updateSettings, decide, dispose,
+    analyzeNow: (meetingId, email) => run(ensure(meetingId), "manual", email),
+    getCard: (meetingId, cardId) => states.get(meetingId)?.cards.get(cardId) || null,
+    _states: states,
+  };
+}

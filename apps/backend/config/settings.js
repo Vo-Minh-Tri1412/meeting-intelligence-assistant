@@ -64,6 +64,14 @@ export const corsConfig = {
   credentials: true,
 };
 
+export const liveAnalysisConfig = {
+  autoByDefault: process.env.LIVE_ANALYSIS_AUTO !== "false",
+  intervalMs: [30, 60, 120].includes(Number(process.env.LIVE_ANALYSIS_INTERVAL_S))
+    ? Number(process.env.LIVE_ANALYSIS_INTERVAL_S) * 1000
+    : 60000,
+  profile: process.env.LIVE_ANALYSIS_PROFILE === "deep" ? "deep" : "fast",
+};
+
 export const liveAudioConfig = {
   enabled: process.env.LIVE_AUDIO_ENABLED === "true",
   url: process.env.LIVE_AUDIO_URL || "ws://127.0.0.1:8001/api/internal/live-audio",

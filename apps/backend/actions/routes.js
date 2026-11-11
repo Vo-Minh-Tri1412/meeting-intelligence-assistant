@@ -64,7 +64,7 @@ function parseEventWindow(startRaw, endRaw) {
   return { start, end };
 }
 
-function findOverlaps(existingEvents, startIso, endIso, excludeId = null) {
+export function findOverlaps(existingEvents, startIso, endIso, excludeId = null) {
   const startMs = Date.parse(startIso);
   const endMs = Date.parse(endIso);
   return existingEvents
@@ -77,7 +77,7 @@ function findOverlaps(existingEvents, startIso, endIso, excludeId = null) {
     .map((ev) => ({ id: ev.id, title: ev.title, start: ev.start, end: ev.end }));
 }
 
-function defaultPythonRunner({ projectRoot }) {
+export function defaultPythonRunner({ projectRoot }) {
   const python = process.env.MEDIA_PYTHON_EXECUTABLE || path.join(
     projectRoot,
     process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python",
@@ -372,6 +372,7 @@ export function actionsRouter({
   mediaCollection = null,
   mediaJobs = null,
   projectRoot,
+  loadMeeting = null,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
 }) {
   const router = express.Router();
@@ -481,6 +482,19 @@ export function actionsRouter({
       }
     }
 
+    // Live meeting proposals: only the meeting host may apply them.
+    const sourceMeetingId = body.sourceMeetingId ? String(body.sourceMeetingId).trim() : null;
+    let srcMeetingDoc = null;
+    if (sourceMeetingId) {
+      if (!loadMeeting) throw new ActionError(400, "Live meeting approval is not configured.");
+      srcMeetingDoc = await loadMeeting(sourceMeetingId).catch(() => null);
+      if (!srcMeetingDoc) throw new ActionError(404, "Source meeting was not found.");
+      const hostEmail = srcMeetingDoc.owner?.emailId || "";
+      if (hostEmail && hostEmail !== ownerEmail) {
+        throw new ActionError(403, "Only the meeting host can apply live AI proposals.");
+      }
+    }
+
     const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
     const [allTasks, allEvents] = await Promise.all([
       queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500),
@@ -516,6 +530,8 @@ export function actionsRouter({
       resolvedProjectId = requestedProjectId;
     } else if (!requestedProjectId && srcMediaDoc?.projectId && accessibleProjectIds.has(srcMediaDoc.projectId)) {
       resolvedProjectId = srcMediaDoc.projectId;
+    } else if (!requestedProjectId && srcMeetingDoc?.projectId && accessibleProjectIds.has(srcMeetingDoc.projectId)) {
+      resolvedProjectId = srcMeetingDoc.projectId;
     } else if (!requestedProjectId && sourceRunId) {
       try {
         const runsDb = await runsCollection();
@@ -533,9 +549,10 @@ export function actionsRouter({
           .map((m) => m.email)
           .filter(Boolean)
       : [];
-    const mediaParticipantEmails = srcMediaDoc
-      ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])]
-      : [];
+    const mediaParticipantEmails = [
+      ...(srcMediaDoc ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])] : []),
+      ...(Array.isArray(srcMeetingDoc?.participants) ? srcMeetingDoc.participants : []),
+    ];
 
     const buildSharedEmails = (...extraValues) => [
       ...extractMediaEmails([

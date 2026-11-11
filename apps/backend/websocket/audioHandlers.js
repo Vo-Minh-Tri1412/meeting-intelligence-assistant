@@ -15,7 +15,7 @@ export function encodeFrame(frame) {
   return Buffer.concat([header, pcm]);
 }
 
-export function createAudioRelay(io, config, { WebSocketClass = globalThis.WebSocket } = {}) {
+export function createAudioRelay(io, config, { WebSocketClass = globalThis.WebSocket, onTranscript = null } = {}) {
   const active = new Map(), clocks = new Map();
   if (config.enabled) {
     const url = new URL(config.url);
@@ -111,6 +111,7 @@ export function createAudioRelay(io, config, { WebSocketClass = globalThis.WebSo
               stream.outbox.set(event.event_id, { timer });
               // One required authorized UI consumer (producer); other room members receive the same event.
               io.to(`meeting:${meeting}`).emit("audio:transcript", event);
+              try { onTranscript?.(meeting, event); } catch { /* live analysis must never break ASR relay */ }
               ws.send(JSON.stringify({ type: "TRANSCRIPT_RELAY_ACK", stream_id: stream.id, event_id: event.event_id }));
             } else if (event.type === "STOPPED" && stream.phase === "STOPPING") {
               if (stream.pending.size || event.received_samples !== stream.cursor
