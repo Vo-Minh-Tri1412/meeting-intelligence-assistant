@@ -6,6 +6,7 @@ import SignupScreen from "../components/authentication/SignupScreen";
 import Workspace from "../components/workspace/Workspace";
 import MeetingRoom from "../components/meeting/MeetingRoom";
 import { NotFound } from "../NotFound";
+import MediaUndoToast from "../components/media/MediaUndoToast";
 
 /**
  * Application routes (real backend-connected pages only):
@@ -19,6 +20,7 @@ export default function AppRoutes() {
   const location = useLocation();
   // Opacity-only page fade: a transform here would break position:fixed modals inside pages.
   return (
+    <>
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={location.pathname}
@@ -48,5 +50,7 @@ export default function AppRoutes() {
     </Routes>
       </motion.div>
     </AnimatePresence>
+    <MediaUndoToast />
+    </>
   );
 }

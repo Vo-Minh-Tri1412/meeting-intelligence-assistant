@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
   FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiLogOut, FiPlus,
-  FiRefreshCw, FiSearch, FiSliders, FiUploadCloud, FiUsers, FiX,
+  FiRefreshCw, FiSearch, FiSliders, FiUploadCloud, FiUsers, FiX, FiCheckSquare, FiSquare, FiTrash2,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   createMeetApiCall, joinMeetApiCall, logoutApiCall, updateProfileApiCall, workspaceApiCall,
 } from "../../service/apiCalls";
-import { listMedia, retryMedia, mediaError } from "../../service/mediaApi";
+import { listMedia, retryMedia, mediaError, trashMedia } from "../../service/mediaApi";
+import { emitMediaTrash, onMediaTrash } from "../../service/mediaTrash";
+import { canDeleteMedia, pruneSelection, selectableIds, toggleAll, toggleId } from "./mediaSelection";
 import {
   actionsError, applyProposal, getActionsState, localInputToIsoWithOffset,
   updateEventItem, updateTaskItem,
@@ -68,6 +70,9 @@ function Workspace() {
     () => window.localStorage.getItem("mia_selected_project_id") || "",
   );
   const [uploads, setUploads] = useState([]);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deleting, setDeleting] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
   const [transcriptRuns, setTranscriptRuns] = useState([]);
@@ -244,6 +249,11 @@ function Workspace() {
     return () => window.clearInterval(timer);
   }, [loggedIn, loadActions, loadUploads]);
 
+  // Undo from the toast (here or after deleting on the player page) brings items back.
+  useEffect(() => onMediaTrash((event) => {
+    if (event.kind === "restored") loadUploads(true);
+  }), [loadUploads]);
+
   const projectsById = useMemo(() => {
     const map = {};
     for (const p of projects) map[p.id] = p;
@@ -298,6 +308,29 @@ function Workspace() {
     })
     .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt)),
   [scopedUploads, projectsById, query]);
+
+  useEffect(() => {
+    setSelectedIds((current) => (current.size ? pruneSelection(current, filteredUploads) : current));
+  }, [filteredUploads]);
+
+  const exitSelecting = () => { setSelecting(false); setSelectedIds(new Set()); };
+  const deleteSelected = async () => {
+    const ids = [...selectedIds];
+    if (!ids.length || deleting) return;
+    setDeleting(true);
+    try {
+      const result = await trashMedia(ids);
+      const titles = ids.map((id) => uploads.find((item) => item.id === id)?.title || "");
+      setUploads((list) => list.filter((item) => !ids.includes(item.id)));
+      emitMediaTrash("trashed", { ids, titles, undoUntil: Date.now() + result.undoWindowMs });
+      exitSelecting();
+    } catch (requestError) {
+      setError(mediaError(requestError));
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const selectableCount = selectableIds(filteredUploads).length;
 
   const filteredTasks = useMemo(() => scopedTasks
     .filter((t) => {
@@ -954,6 +987,23 @@ function Workspace() {
                   <FiSearch />
                   <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search uploads or projects" />
                 </label>
+                {selecting ? (
+                  <>
+                    <button className="view-toggle media-select-all" onClick={() => setSelectedIds((current) => toggleAll(current, filteredUploads))}
+                      disabled={!selectableCount}>
+                      {selectedIds.size && selectedIds.size === selectableCount ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+                    </button>
+                    <button className="media-delete-selected" onClick={deleteSelected} disabled={!selectedIds.size || deleting}>
+                      <FiTrash2 /> {deleting ? "Đang xóa…" : `Xóa đã chọn (${selectedIds.size})`}
+                    </button>
+                    <button className="view-toggle" onClick={exitSelecting} aria-label="Hủy chọn"><FiX /></button>
+                  </>
+                ) : (
+                  <button className="view-toggle media-select-start" onClick={() => setSelecting(true)}
+                    disabled={!selectableCount} title={selectableCount ? "Chọn media để xóa" : "Bạn không có media nào có thể xóa"}>
+                    <FiCheckSquare /> Chọn
+                  </button>
+                )}
                 <button className={`view-toggle ${!isList ? "selected" : ""}`} aria-label="Grid view" onClick={() => setIsList(false)}><FiGrid /></button>
                 <button className={`view-toggle ${isList ? "selected" : ""}`} aria-label="List view" onClick={() => setIsList(true)}><FiList /></button>
               </div>
@@ -963,10 +1013,19 @@ function Workspace() {
               {filteredUploads.map((item) => {
                 const proj = item.projectId ? projectsById[item.projectId] : null;
                 const isHost = item.isHost !== false;
+                const deletable = canDeleteMedia(item);
+                const checked = selectedIds.has(item.id);
                 return (
-                  <article className={`proposal-card ${item.status === "ready" ? "approved" : ""}`} key={item.id}>
+                  <article className={`proposal-card ${item.status === "ready" ? "approved" : ""} ${checked ? "is-selected" : ""}`} key={item.id}>
                     <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        {selecting && (
+                          <button type="button" role="checkbox" aria-checked={checked} className="media-select-box"
+                            disabled={!deletable} title={deletable ? "Chọn để xóa" : "Chỉ chủ media/host mới xóa được"}
+                            onClick={() => setSelectedIds((current) => toggleId(current, item.id))}>
+                            {checked ? <FiCheckSquare /> : <FiSquare />}
+                          </button>
+                        )}
                         <span className={`type-pill ${item.kind === "video" ? "purple" : "blue"}`}>
                           {(item.kind || "media").toUpperCase()}
                         </span>

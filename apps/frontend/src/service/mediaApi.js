@@ -24,6 +24,16 @@ export async function retryMedia(id, options = {}) {
   return normalize((await api.post(`/media/${encodeURIComponent(id)}/retry`, options)).data);
 }
 
+/** Soft-delete media (owner/host only). Returns { ids, undoUntil, undoWindowMs }. */
+export async function trashMedia(ids) {
+  return (await api.post("/media/trash", { ids })).data;
+}
+
+/** Undo a delete within its window. */
+export async function restoreMedia(ids) {
+  return (await api.post("/media/restore", { ids })).data;
+}
+
 export async function updateMediaMeta(id, patch = {}) {
   return normalize((await api.patch(`/media/${encodeURIComponent(id)}`, patch)).data);
 }

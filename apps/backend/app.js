@@ -12,6 +12,7 @@ import { createAudioRelay } from "./websocket/audioHandlers.js";
 import "dotenv/config.js";
 import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
+import { createMediaTrash } from "./media/trash.js";
 import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps } from "./actions/routes.js";
 import { projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
@@ -35,6 +36,9 @@ let httpServer = createServer(app);
 let io = new Server(httpServer, { cors: corsConfig });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const mediaJobs = new MediaJobs({ root: projectRoot });
+const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
+  linkedCollections: { tasks, events, meetings: meets } });
+mediaTrash.sweep().catch(() => { /* MongoDB not ready yet; the next start retries */ });
 
 // Live LLM proposals during a meeting (see live/analyzer.js).
 const liveAnalyzer = createLiveAnalyzer({
@@ -99,6 +103,7 @@ app.use("/projects", projectsRouter({
 app.use("/media", mediaRouter({
   jobs: mediaJobs,
   collection: media,
+  trash: mediaTrash,
   projectsCollection: projects,
   usersCollection: users,
   meetsCollection: meets,

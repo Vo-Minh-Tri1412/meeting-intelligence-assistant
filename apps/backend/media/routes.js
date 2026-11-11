@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MediaError } from "./jobs.js";
+import { createMediaTrash } from "./trash.js";
 import { listAccessibleProjects } from "../data/projects.js";
 import { getMeetingParticipants } from "../data/meets.js";
 
@@ -91,6 +92,7 @@ export function mediaRouter({
   meetsCollection = null,
   maxBytes = 2 * 1024 ** 3,
   loadWorkspaceContext = async () => ({ tasks: [], events: [] }),
+  trash = createMediaTrash({ jobs, collection }),
 }) {
   const router = express.Router();
   router.use((req, res, next) => {
@@ -119,18 +121,19 @@ export function mediaRouter({
     return { accessibleIds, ownedIds };
   };
 
-  const owned = async (req, { requireHost = false } = {}) => {
-    jobs.directory(req.params.id);
+  const ownedById = async (req, id, { requireHost = false, includeDeleted = false } = {}) => {
+    jobs.directory(id);
     const email = req.session.user.emailId;
     const db = await collection();
     const { accessibleIds, ownedIds } = await getProjectScopes(email);
-    let document = await db.findOne({ id: req.params.id, ownerEmail: email });
+    let document = await db.findOne({ id, ownerEmail: email });
     if (!document) {
-      const candidate = await db.findOne({ id: req.params.id });
+      const candidate = await db.findOne({ id });
       if (candidate && canUserViewMedia(candidate, email, accessibleIds)) {
         document = candidate;
       }
     }
+    if (document?.deletedAt && !includeDeleted) document = null;
     if (!document) throw new MediaError(404, "Media not found.");
     const isHost = isUserMediaHost(document, email, ownedIds);
     if (requireHost && !isHost) {
@@ -138,8 +141,31 @@ export function mediaRouter({
     }
     return { db, document, accessibleIds, ownedIds, isHost };
   };
+  const owned = (req, options) => ownedById(req, req.params.id, options);
+
+  const trashIds = (body) => {
+    const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
+    if (!ids.length || ids.length > 100) throw new MediaError(400, "Chọn từ 1 đến 100 media.");
+    return ids;
+  };
 
   router.get("/limits", route(async (_, res) => res.json({ maxBytes })));
+
+  // Soft delete (owner/host only): hidden now, purged after the undo window.
+  router.post("/trash", route(async (req, res) => {
+    const ids = trashIds(req.body);
+    for (const id of ids) await ownedById(req, id, { requireHost: true });
+    const { undoUntil } = await trash.trash(ids);
+    res.json({ ids, undoUntil, undoWindowMs: trash.undoWindowMs });
+  }));
+
+  router.post("/restore", route(async (req, res) => {
+    const ids = trashIds(req.body);
+    for (const id of ids) await ownedById(req, id, { requireHost: true, includeDeleted: true });
+    const restored = await trash.restore(ids);
+    if (restored.length < ids.length) throw new MediaError(410, "Đã quá thời gian hoàn tác; media đã bị xóa.");
+    res.json({ ids: restored });
+  }));
 
   router.post("/uploads", route(async (req, res) => {
     jobs.assertAvailable();
@@ -354,6 +380,7 @@ export function mediaRouter({
     }
 
     const merged = [...byId.values()]
+      .filter((document) => !document.deletedAt)
       .sort((a, b) => String(b.uploadedAt || "").localeCompare(String(a.uploadedAt || "")))
       .slice(0, 60);
 

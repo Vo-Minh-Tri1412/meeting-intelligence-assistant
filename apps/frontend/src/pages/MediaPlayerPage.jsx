@@ -7,7 +7,9 @@ import MediaAnalysisPanel from "../components/media/MediaAnalysisPanel";
 import StatusBadge from "../components/common/StatusBadge";
 import { useMediaPlayer } from "../hooks/useMediaPlayer";
 import { findActiveLineIndex } from "../hooks/useTranscriptSync";
-import { getMedia, retryMedia, mediaError } from "../service/mediaApi";
+import { Trash2 } from "lucide-react";
+import { getMedia, retryMedia, mediaError, trashMedia } from "../service/mediaApi";
+import { emitMediaTrash } from "../service/mediaTrash";
 
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing"]);
 
@@ -20,6 +22,7 @@ export default function MediaPlayerPage() {
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false, timer;
@@ -62,6 +65,20 @@ export default function MediaPlayerPage() {
     }
   }, [mediaId]);
 
+  const remove = async () => {
+    if (!media || deleting) return;
+    setDeleting(true);
+    try {
+      player.pause();
+      const result = await trashMedia([media.id]);
+      emitMediaTrash("trashed", { ids: [media.id], titles: [media.title], undoUntil: Date.now() + result.undoWindowMs });
+      navigate("/workspace?view=uploads");
+    } catch (requestError) {
+      setError(mediaError(requestError));
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-base-200">
       <TopBar
@@ -80,7 +97,17 @@ export default function MediaPlayerPage() {
             </div>
           )
         }
-        actions={<PanelToggleButton open={panelOpen} onClick={() => setPanelOpen(true)} />}
+        actions={
+          <div className="flex items-center gap-2">
+            {media && media.isHost !== false && (
+              <button type="button" className="btn btn-ghost btn-sm text-error" onClick={remove} disabled={deleting}
+                title="Xóa bản ghi này (có thể hoàn tác trong vài giây)">
+                <Trash2 size={16} /> <span className="hidden sm:inline">{deleting ? "Đang xóa…" : "Xóa"}</span>
+              </button>
+            )}
+            <PanelToggleButton open={panelOpen} onClick={() => setPanelOpen(true)} />
+          </div>
+        }
       />
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 bg-error/10 p-3 text-sm text-error">
