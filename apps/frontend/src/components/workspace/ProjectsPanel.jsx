@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
+import { gsap } from "gsap";
 import {
   Edit3, FolderKanban, Plus, Sparkles, Trash2, Users, Video, CheckCircle2, Calendar, Film,
 } from "lucide-react";
@@ -42,6 +43,44 @@ export default function ProjectsPanel({
   const [members, setMembers] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [closingModal, setClosingModal] = useState(false);
+
+  const closeProjectModal = () => {
+    if (saving || closingModal) return;
+    const backdrop = document.querySelector(".workspace-modal-backdrop");
+    const modal = backdrop?.querySelector("form");
+    if (!backdrop || !modal || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setModalOpen(false);
+      return;
+    }
+    setClosingModal(true);
+    gsap.timeline({
+      onComplete: () => {
+        setModalOpen(false);
+        setClosingModal(false);
+      },
+    })
+      .to(modal, { opacity: 0, y: 12, scale: 0.98, duration: 0.2, ease: "power2.in" })
+      .to(backdrop, { opacity: 0, duration: 0.16, ease: "power1.in" }, "-=0.1");
+  };
+
+  useLayoutEffect(() => {
+    const backdrop = document.querySelector(".workspace-modal-backdrop");
+    const modal = backdrop?.querySelector("form");
+    if (!modalOpen || !backdrop || !modal || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const context = gsap.context(() => {
+      gsap.fromTo(backdrop, { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "power2.out" });
+      gsap.fromTo(modal, { opacity: 0, y: 26, scale: 0.95 }, {
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.38,
+        ease: "back.out(1.35)",
+        delay: 0.04,
+      });
+    }, backdrop);
+    return () => context.revert();
+  }, [modalOpen]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -369,10 +408,10 @@ export default function ProjectsPanel({
         </section>
       )}
 
-      {modalOpen && (
+      {(modalOpen || closingModal) && (
         <div
-          className="workspace-modal-backdrop"
-          onMouseDown={(e) => e.target === e.currentTarget && !saving && setModalOpen(false)}
+          className={`workspace-modal-backdrop ${closingModal ? "is-closing" : ""}`}
+          onMouseDown={(e) => e.target === e.currentTarget && closeProjectModal()}
         >
           <form
             onSubmit={handleSave}
@@ -392,7 +431,7 @@ export default function ProjectsPanel({
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={closeProjectModal}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
                 ✕
@@ -496,7 +535,7 @@ export default function ProjectsPanel({
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => setModalOpen(false)}
+                onClick={closeProjectModal}
                 className="cancel-button"
               >
                 {t("Cancel")}

@@ -1,4 +1,5 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { gsap } from "gsap";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
   FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiPlus,
@@ -126,6 +127,110 @@ function Workspace() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [isList, setIsList] = useState(false);
+  const [closingModal, setClosingModal] = useState("");
+
+  const closeWorkspaceModal = useCallback((name, setter) => {
+    if (closingModal) return;
+    const backdrop = document.querySelector(".workspace-modal-backdrop");
+    const modal = backdrop?.querySelector(".meeting-modal");
+    if (!backdrop || !modal || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setter(false);
+      return;
+    }
+    setClosingModal(name);
+    gsap.timeline({
+      onComplete: () => {
+        setter(false);
+        setClosingModal("");
+      },
+    })
+      .to(modal, { opacity: 0, y: 12, scale: 0.98, duration: 0.2, ease: "power2.in" })
+      .to(backdrop, { opacity: 0, duration: 0.16, ease: "power1.in" }, "-=0.1");
+  }, [closingModal]);
+
+  useLayoutEffect(() => {
+    const root = document.querySelector(".workspace-shell");
+    if (!root || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+
+    const hoverHandlers = [];
+    const context = gsap.context(() => {
+      const intro = gsap.timeline({ defaults: { ease: "power3.out" } });
+      intro
+        .from(".workspace-sidebar", { x: -24, opacity: 0, duration: 0.55 })
+        .from(".workspace-header > *", { y: 16, opacity: 0, duration: 0.4, stagger: 0.08 }, "-=0.25")
+        .from(".workspace-main > .status-strip, .workspace-main > .content-toolbar", {
+          y: 18,
+          opacity: 0,
+          duration: 0.4,
+          stagger: 0.08,
+        }, "-=0.18")
+        .from(".proposal-card, .transcript-preview, .empty-state-panel", {
+          y: 18,
+          opacity: 0,
+          duration: 0.38,
+          stagger: 0.06,
+          clearProps: "transform",
+        }, "-=0.16");
+
+      gsap.utils.toArray(".proposal-card, .status-strip, .new-meeting-button, .workspace-nav button, .view-toggle, .icon-button")
+        .forEach((element) => {
+          const target = element;
+          const isNavItem = target.closest(".workspace-nav");
+          const lift = target.classList.contains("proposal-card") ? -5 : 0;
+          const hoverScale = isNavItem ? 1 : target.classList.contains("proposal-card") ? 1.01 : 1;
+          const onEnter = () => {
+            gsap.to(target, { y: lift, scale: hoverScale, duration: 0.22, ease: "power2.out", overwrite: true });
+          };
+          const onLeave = () => {
+            gsap.to(target, { y: 0, scale: 1, duration: 0.28, ease: "power2.out", overwrite: true });
+          };
+          target.addEventListener("mouseenter", onEnter);
+          target.addEventListener("mouseleave", onLeave);
+          hoverHandlers.push({ target, onEnter, onLeave });
+        });
+    }, root);
+
+    return () => {
+      hoverHandlers.forEach(({ target, onEnter, onLeave }) => {
+        target.removeEventListener("mouseenter", onEnter);
+        target.removeEventListener("mouseleave", onLeave);
+      });
+      context.revert();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const backdrop = document.querySelector(".workspace-modal-backdrop");
+    const modal = backdrop?.querySelector(".meeting-modal");
+    if (!backdrop || !modal || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const context = gsap.context(() => {
+      gsap.fromTo(backdrop, { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "power2.out" });
+      gsap.fromTo(modal, { opacity: 0, y: 24, scale: 0.95 }, {
+        opacity: 1,
+        y: 0,
+        scale: 1,
+        duration: 0.36,
+        ease: "back.out(1.35)",
+        delay: 0.04,
+      });
+    }, backdrop);
+    return () => context.revert();
+  }, [showEditProfile, showNewTask, showNewEvent, showNewMeeting, showJoinMeeting]);
+
+  useLayoutEffect(() => {
+    const content = document.querySelector(".workspace-view-content");
+    if (!content || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const context = gsap.context(() => {
+      gsap.fromTo(content, { opacity: 0, y: 8 }, {
+        opacity: 1,
+        y: 0,
+        duration: 0.28,
+        ease: "power2.out",
+        clearProps: "transform",
+      });
+    }, content);
+    return () => context.revert();
+  }, [activeView]);
 
   const notify = (msg) => {
     setToast(msg);
@@ -811,6 +916,7 @@ function Workspace() {
           </div>
         </header>
 
+        <div className="workspace-view-content">
         {activeProject && activeView !== "Projects" && (
           <div
             style={{
@@ -1284,12 +1390,13 @@ function Workspace() {
             )}
           </>
         )}
+        </div>
       </main>
 
-      {showEditProfile && (
-        <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setShowEditProfile(false)}>
+      {(showEditProfile || closingModal === "profile") && (
+        <div className={`workspace-modal-backdrop ${closingModal === "profile" ? "is-closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && closeWorkspaceModal("profile", setShowEditProfile)}>
           <form className="meeting-modal" onSubmit={handleSaveDisplayName}>
-            <button type="button" className="modal-close" onClick={() => setShowEditProfile(false)}><FiX /></button>
+            <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("profile", setShowEditProfile)}><FiX /></button>
             <div className="modal-icon"><FiEdit2 /></div>
             <h2>{t("Your Display Name")}</h2>
             <p>
@@ -1308,17 +1415,17 @@ function Workspace() {
               />
             </label>
             <div className="modal-actions">
-              <button type="button" className="cancel-button" onClick={() => setShowEditProfile(false)}>{t("Cancel")}</button>
+              <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("profile", setShowEditProfile)}>{t("Cancel")}</button>
               <button className="approve-button" disabled={saving} type="submit">{saving ? i18nT("Saving...") : i18nT("Save name")}</button>
             </div>
           </form>
         </div>
       )}
 
-      {showNewTask && (
-        <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setShowNewTask(false)}>
+      {(showNewTask || closingModal === "task") && (
+        <div className={`workspace-modal-backdrop ${closingModal === "task" ? "is-closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && closeWorkspaceModal("task", setShowNewTask)}>
           <form className="meeting-modal" onSubmit={handleCreateManualTask}>
-            <button type="button" className="modal-close" onClick={() => setShowNewTask(false)}><FiX /></button>
+            <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("task", setShowNewTask)}><FiX /></button>
             <div className="modal-icon"><FiCheckCircle /></div>
             <h2>{t("Add task / deadline")}</h2>
             <p>{t("Save a deliverable directly to your project board and interactive calendar.")}</p>
@@ -1350,17 +1457,17 @@ function Workspace() {
             </label>
             <label>{t("Deadline (optional)")}<input type="datetime-local" value={taskDeadlineLocal} onChange={(e) => setTaskDeadlineLocal(e.target.value)} /></label>
             <div className="modal-actions">
-              <button type="button" className="cancel-button" onClick={() => setShowNewTask(false)}>{t("Cancel")}</button>
+              <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("task", setShowNewTask)}>{t("Cancel")}</button>
               <button className="approve-button" disabled={saving} type="submit">{saving ? i18nT("Saving...") : i18nT("Save task")}</button>
             </div>
           </form>
         </div>
       )}
 
-      {showNewEvent && (
-        <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setShowNewEvent(false)}>
+      {(showNewEvent || closingModal === "event") && (
+        <div className={`workspace-modal-backdrop ${closingModal === "event" ? "is-closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && closeWorkspaceModal("event", setShowNewEvent)}>
           <form className="meeting-modal" onSubmit={handleCreateManualEvent}>
-            <button type="button" className="modal-close" onClick={() => setShowNewEvent(false)}><FiX /></button>
+            <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("event", setShowNewEvent)}><FiX /></button>
             <div className="modal-icon"><FiCalendar /></div>
             <h2>{t("Schedule calendar event")}</h2>
             <p>{t("Add a validated time slot to your interactive schedule calendar.")}</p>
@@ -1393,17 +1500,17 @@ function Workspace() {
             <label>{t("Participants (comma-separated)")}<input value={eventParticipants} onChange={(e) => setEventParticipants(e.target.value)} placeholder={t("e.g. Tri, Quan, Minh")} /></label>
             <label>{t("Location / Meeting link")}<input value={eventLocation} onChange={(e) => setEventLocation(e.target.value)} placeholder={t("e.g. Connect Room")} /></label>
             <div className="modal-actions">
-              <button type="button" className="cancel-button" onClick={() => setShowNewEvent(false)}>{t("Cancel")}</button>
+              <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("event", setShowNewEvent)}>{t("Cancel")}</button>
               <button className="approve-button" disabled={saving} type="submit">{saving ? i18nT("Scheduling...") : i18nT("Schedule event")}</button>
             </div>
           </form>
         </div>
       )}
 
-      {showNewMeeting && (
-        <div className="workspace-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowNewMeeting(false)}>
+      {(showNewMeeting || closingModal === "meeting") && (
+        <div className={`workspace-modal-backdrop ${closingModal === "meeting" ? "is-closing" : ""}`} onMouseDown={(event) => event.target === event.currentTarget && closeWorkspaceModal("meeting", setShowNewMeeting)}>
           <form className="meeting-modal" onSubmit={createMeeting}>
-            <button type="button" className="modal-close" onClick={() => setShowNewMeeting(false)}><FiX /></button>
+            <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("meeting", setShowNewMeeting)}><FiX /></button>
             <div className="modal-icon"><FiUsers /></div>
             <h2>{t("Create a meeting")}</h2>
             <p>{t("Link a Project so all team members can join and Gemini automatically knows every participant’s Gmail & aliases.")}</p>
@@ -1423,24 +1530,24 @@ function Workspace() {
             <label>{t("Meeting name *")}<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder={t("e.g. Weekly Architecture Sync")} /></label>
             <label>{t("Meeting password *")}<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t("Exactly 6 characters")} /></label>
             <div className="modal-actions">
-              <button type="button" className="cancel-button" onClick={() => setShowNewMeeting(false)}>{t("Cancel")}</button>
+              <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("meeting", setShowNewMeeting)}>{t("Cancel")}</button>
               <button className="approve-button" disabled={saving} type="submit">{saving ? i18nT("Creating...") : i18nT("Create meeting")} <FiChevronRight /></button>
             </div>
           </form>
         </div>
       )}
 
-      {showJoinMeeting && (
-        <div className="workspace-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setShowJoinMeeting(false)}>
+      {(showJoinMeeting || closingModal === "join") && (
+        <div className={`workspace-modal-backdrop ${closingModal === "join" ? "is-closing" : ""}`} onMouseDown={(event) => event.target === event.currentTarget && closeWorkspaceModal("join", setShowJoinMeeting)}>
           <form className="meeting-modal" onSubmit={joinMeeting}>
-            <button type="button" className="modal-close" onClick={() => setShowJoinMeeting(false)}><FiX /></button>
+            <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("join", setShowJoinMeeting)}><FiX /></button>
             <div className="modal-icon"><FiChevronRight /></div>
             <h2>{t("Join a meeting")}</h2>
             <p>{t("Enter the meeting ID and 6-character password shared by the host.")}</p>
             <label>{t("Meeting ID")}<input required autoFocus value={meetingId} onChange={(event) => setMeetingId(event.target.value)} placeholder={t("Meeting ID")} /></label>
             <label>{t("Meeting password")}<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t("Exactly 6 characters")} /></label>
             <div className="modal-actions">
-              <button type="button" className="cancel-button" onClick={() => setShowJoinMeeting(false)}>{t("Cancel")}</button>
+              <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("join", setShowJoinMeeting)}>{t("Cancel")}</button>
               <button className="approve-button" disabled={saving} type="submit">{saving ? i18nT("Joining...") : i18nT("Join meeting")} <FiChevronRight /></button>
             </div>
           </form>
