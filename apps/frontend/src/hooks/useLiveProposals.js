@@ -31,6 +31,7 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
     socket.on("live:proposals", onProposals);
     socket.on("live:run", onRun);
     socket.on("live:proposal-status", onCard);
+    if (socket.connected) sync();
     return () => {
       socket.off("meeting:joined", sync);
       socket.off("live:status", onStatus);

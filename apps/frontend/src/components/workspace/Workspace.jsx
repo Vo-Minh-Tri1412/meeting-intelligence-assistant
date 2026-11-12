@@ -1321,7 +1321,7 @@ function Workspace() {
               {filteredMeetings.map((meeting) => {
                 const count = Array.isArray(meeting.participants) && meeting.participants.length
                   ? meeting.participants.length
-                  : (meeting.user?.emailId ? 2 : 1);
+                  : 1;
                 const proj = meeting.projectId ? projectsById[meeting.projectId] : null;
                 const ownerLabel = resolveEmailLabel(meeting.owner?.emailId);
                 const linkedRecording =

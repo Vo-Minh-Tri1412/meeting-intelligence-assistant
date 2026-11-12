@@ -152,6 +152,7 @@ function MeetingRoom() {
   const [isHostState, setIsHostState] = useState(true);
 
   const [remotePeers, setRemotePeers] = useState([]);
+  const [socketReady, setSocketReady] = useState(false);
   const [audioAvailable, setAudioAvailable] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState("");
   const [finishing, setFinishing] = useState(false);
@@ -387,6 +388,7 @@ function MeetingRoom() {
 
     const socket = io(origin, { withCredentials: true });
     socketRef.current = socket;
+    setSocketReady(true);
 
     const getOrCreatePeer = (remoteSocketId, remoteEmail, remoteDisplayName = "") => {
       let existing = peersRef.current.get(remoteSocketId);
@@ -667,6 +669,7 @@ function MeetingRoom() {
     const peersMap = peersRef.current;
     return () => {
       active = false;
+      setSocketReady(false);
       if (!endingRef.current) {
         capture.abort();
       }
@@ -693,8 +696,8 @@ function MeetingRoom() {
     navigate,
   ]);
 
-  const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, loggedIn && inRoom);
-  const live = useLiveProposals(socketRef, meetingId, loggedIn && inRoom);
+  const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, loggedIn && inRoom && socketReady);
+  const live = useLiveProposals(socketRef, meetingId, loggedIn && inRoom && socketReady);
   const { notifications, unseen } = live.state;
   const { markSeen } = live;
 
