@@ -1,0 +1,50 @@
+/* Meeting layout presets, panels and splitters. Colors come from --mt-* tokens. */
+.mt-layout { position: relative; flex: 1 1 0%; min-height: 0; display: flex; overflow: hidden; padding: 0 8px 0 0; }
+.mt-layout--side { flex-direction: row; }
+.mt-layout--bottom { flex-direction: column; padding: 0 8px 6px 0; }
+.mt-layout--focus { flex-direction: row; }
+.mt-stage { flex: 1 1 0%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.mt-top { flex: 1 1 0%; min-height: 0; display: flex; }
+.mt-side { flex: 0 0 auto; min-width: 260px; min-height: 0; display: flex; flex-direction: column; padding: 12px 0; }
+.mt-bottom { flex: 0 0 auto; min-height: 96px; display: flex; padding-left: 20px; }
+.mt-slot { display: flex; min-height: 0; flex: 0 0 auto; }
+.mt-slot:only-child, .mt-slot--fill { flex: 1 1 0%; }
+.mt-drawer { position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(400px, calc(100% - 24px)); z-index: 9; display: flex; box-shadow: 0 16px 40px var(--mt-shadow); border-radius: 12px; }
+
+.mt-panel { flex: 1 1 0%; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--mt-surface); border: 1px solid var(--mt-border); border-radius: 12px; overflow: hidden; }
+.mt-panel-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--mt-border); min-height: 42px; }
+.mt-panel-head > strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.mt-panel-actions { display: flex; align-items: center; gap: 2px; }
+.mt-panel-actions button { border: 0; background: transparent; color: var(--mt-text-muted); padding: 5px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
+.mt-panel-actions button:hover { background: var(--mt-control); color: var(--mt-text); }
+.mt-panel-tabs { display: flex; gap: 2px; }
+.mt-panel-tabs button { border: 0; background: transparent; color: var(--mt-text-muted); padding: 6px 10px; font-size: 13px; border-radius: 8px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.mt-panel-tabs button:hover { color: var(--mt-text); background: var(--mt-control); }
+.mt-panel-tabs button[aria-selected="true"] { color: var(--mt-text); background: rgb(var(--mia-accent) / 0.22); }
+.mt-panel-body { flex: 1 1 0%; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.mt-panel-body[hidden] { display: none; }
+.mt-tab-in { animation: mtFade 0.18s ease-out; }
+
+.mt-splitter { flex-shrink: 0; display: flex; align-items: center; justify-content: center; touch-action: none; outline: none; }
+.mt-splitter--x { width: 12px; cursor: col-resize; }
+.mt-splitter--y { height: 12px; cursor: row-resize; }
+.mt-splitter span { background: var(--mt-border); border-radius: 999px; transition: background 0.15s; }
+.mt-splitter--x span { width: 3px; height: 48px; }
+.mt-splitter--y span { height: 3px; width: 48px; }
+.mt-splitter:hover span, .mt-splitter:focus-visible span { background: rgb(var(--mia-accent)); }
+body.mt-resizing { user-select: none; }
+body.mt-resizing-x * { cursor: col-resize !important; }
+body.mt-resizing-y * { cursor: row-resize !important; }
+
+.mt-layout-switch { display: inline-flex; border: 1px solid var(--mt-border-strong); border-radius: 8px; overflow: hidden; }
+.meeting-room-header .mt-layout-switch button { border: 0; border-radius: 0; padding: 6px 8px; }
+.meeting-room-header .mt-layout-switch button[aria-pressed="true"] { background: rgb(var(--mia-accent)); color: rgb(var(--mia-accent-content)); }
+
+@keyframes mtFade { from { opacity: 0; } to { opacity: 1; } }
+
+@media (max-width: 760px) {
+  .mt-layout--side, .mt-top { flex-direction: column; }
+  .mt-side { width: 100% !important; height: 46%; min-width: 0; padding: 0 0 0 12px; }
+  .mt-layout .mt-splitter--x { display: none; }
+  .mt-bottom { padding-left: 12px; }
+}

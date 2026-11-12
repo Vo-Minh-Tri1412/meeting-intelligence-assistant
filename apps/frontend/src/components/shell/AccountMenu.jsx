@@ -1,50 +1,159 @@
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { LayoutGrid, LogOut } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Check, Globe, LogOut, Palette, UserPlus, X } from "lucide-react";
+import SettingsDialog from "../settings/SettingsDialog";
 import { useAuth } from "../conextAPI/authContext";
-import { logoutApiCall } from "../../service/apiCalls";
+import { forgetAccountApiCall, listAccountsApiCall, logoutApiCall, switchAccountApiCall } from "../../service/apiCalls";
+import { LANGUAGES } from "../../preferences/prefsModel";
+import { useI18n } from "../../i18n/I18nProvider";
+import { accountInitials, accountLabel, otherAccounts } from "./accounts";
 
-const FALLBACK_EMAIL = "signed-in-user";
-
-/** AccountMenu — circular avatar + email dropdown with Workspace & Sign out actions. */
-export default function AccountMenu() {
+/** Avatar (top right) → signed-in accounts for quick switching, add account, language, theme, sign out. */
+export default function AccountMenu({ className = "" }) {
   const navigate = useNavigate();
   const { logoutHandle } = useAuth();
-  const email = localStorage.getItem("username") || FALLBACK_EMAIL;
-  const initials = email.slice(0, 2).toUpperCase();
+  const { t, tServer, lang, setLanguage } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [accounts, setAccounts] = useState([]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const rootRef = useRef(null);
+  const storedEmail = localStorage.getItem("username") || "";
+  const current = accounts.find((account) => account.current) || { emailId: storedEmail, displayName: "" };
+  const others = otherAccounts(accounts);
 
-  const handleLogout = async () => {
-    try { await logoutApiCall(); } catch { /* Expired sessions still clear local auth. */ }
+  // Load once on mount (avatar shows the right name) and again whenever the menu opens.
+  useEffect(() => { listAccountsApiCall().then(setAccounts).catch(() => {}); }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setError("");
+    listAccountsApiCall().then(setAccounts).catch(() => {});
+    const onPointer = (event) => { if (!rootRef.current?.contains(event.target)) setOpen(false); };
+    const onKey = (event) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onPointer); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+
+  const switchTo = async (account) => {
+    setBusy(account.emailId); setError("");
+    try {
+      await switchAccountApiCall(account.emailId);
+      localStorage.setItem("username", account.emailId);
+      // Full reload: every page, socket and cached preference belongs to the new account.
+      window.location.assign("/workspace");
+    } catch (requestError) {
+      setError(tServer(requestError.response?.data?.msg) || t("Could not switch account."));
+      setAccounts(await listAccountsApiCall().catch(() => accounts));
+      setBusy("");
+    }
+  };
+
+  const forget = async (account) => {
+    try {
+      await forgetAccountApiCall(account.emailId);
+      setAccounts((list) => list.filter((item) => item.emailId !== account.emailId));
+    } catch (requestError) {
+      setError(tServer(requestError.response?.data?.msg) || t("Could not remove the account."));
+    }
+  };
+
+  const signOut = async () => {
+    try { await logoutApiCall(); } catch { /* expired sessions still clear local auth */ }
     logoutHandle();
     navigate("/login", { replace: true });
   };
 
+  const name = accountLabel(current);
   return (
-    <div className="dropdown dropdown-end">
-      <div
-        tabIndex={0}
-        role="button"
-        aria-label={`Account ${email}`}
-        aria-haspopup="menu"
-        className="flex h-10 items-center gap-2 rounded-full px-1 outline-none hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-primary-300 xl:pr-3"
-      >
-        <span className="grid h-8 w-8 place-items-center rounded-full bg-primary-300 text-xs font-bold text-neutral">
-          {initials}
-        </span>
-        <span className="hidden max-w-[180px] truncate text-sm xl:inline">{email}</span>
-      </div>
-      <ul tabIndex={0} role="menu" className="menu dropdown-content z-50 mt-2 w-56 rounded-box bg-base-100 p-2 text-base-content shadow-lg">
-        <li className="menu-title truncate text-xs">{email}</li>
-        <li role="none">
-          <button type="button" role="menuitem" onClick={() => navigate("/workspace?view=uploads")}>
-            <LayoutGrid size={16} strokeWidth={1.75} aria-hidden /> Workspace
-          </button>
-        </li>
-        <li role="none">
-          <button type="button" role="menuitem" onClick={handleLogout} className="text-error">
-            <LogOut size={16} strokeWidth={1.75} aria-hidden /> Sign out
-          </button>
-        </li>
-      </ul>
+    <div ref={rootRef} className={`relative ${className}`}>
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-haspopup="menu" aria-expanded={open}
+        aria-label={t("Account menu for {name}", { name })}
+        className="grid h-9 w-9 place-items-center rounded-full bg-primary-300 text-xs font-bold text-neutral outline-none ring-offset-2 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-primary-300">
+        {accountInitials(current)}
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div role="menu" initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }} transition={{ type: "spring", stiffness: 500, damping: 34 }}
+            className="absolute right-0 top-11 z-50 w-72 overflow-hidden rounded-2xl border border-base-300 bg-base-100 text-left text-base-content shadow-xl">
+            <div className="flex items-center gap-3 border-b border-base-300 p-4">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-300 text-sm font-bold text-neutral">
+                {accountInitials(current)}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{name}</p>
+                <p className="truncate text-xs opacity-60">{current.emailId}</p>
+              </div>
+            </div>
+
+            {others.length > 0 && (
+              <div className="border-b border-base-300 py-1">
+                <p className="px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide opacity-50">{t("Switch account")}</p>
+                {others.map((account) => (
+                  <div key={account.emailId} className="group flex items-center gap-1 pr-2 hover:bg-base-200">
+                    <button type="button" role="menuitem" disabled={Boolean(busy)} onClick={() => switchTo(account)}
+                      className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-50">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-base-300 text-xs font-bold">
+                        {accountInitials(account)}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm">{accountLabel(account)}</span>
+                        <span className="block truncate text-xs opacity-60">
+                          {busy === account.emailId ? t("Switching…") : account.emailId}
+                        </span>
+                      </span>
+                    </button>
+                    <button type="button" onClick={() => forget(account)} title={t("Remove from this browser")}
+                      aria-label={t("Remove {email} from this browser", { email: account.emailId })}
+                      className="btn btn-ghost btn-xs btn-square opacity-0 group-hover:opacity-70 focus:opacity-100">
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="py-1">
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate("/login?add=1"); }}
+                className="flex w-full items-center gap-3 px-4 py-2 text-sm hover:bg-base-200">
+                <UserPlus size={16} /> {t("Add another account")}
+              </button>
+            </div>
+
+            <div className="border-t border-base-300 py-1">
+              <div className="flex items-center gap-3 px-4 py-2 text-sm">
+                <Globe size={16} /> <span className="flex-1">{t("Language")}</span>
+              </div>
+              <div className="flex gap-1 px-4 pb-2">
+                {Object.entries(LANGUAGES).map(([code, label]) => (
+                  <button key={code} type="button" role="menuitemradio" aria-checked={lang === code}
+                    onClick={() => setLanguage(code)}
+                    className={`btn btn-xs flex-1 normal-case ${lang === code ? "btn-primary" : "btn-ghost border-base-300"}`}>
+                    {lang === code && <Check size={12} />} {label}
+                  </button>
+                ))}
+              </div>
+              <button type="button" role="menuitem" onClick={() => { setOpen(false); setSettingsOpen(true); }}
+                className="flex w-full items-center gap-3 px-4 py-2 text-sm hover:bg-base-200">
+                <Palette size={16} /> {t("Theme")}
+              </button>
+            </div>
+
+            <div className="border-t border-base-300 py-1">
+              <button type="button" role="menuitem" onClick={signOut}
+                className="flex w-full items-center gap-3 px-4 py-2 text-sm text-error hover:bg-base-200">
+                <LogOut size={16} /> {t("Sign out")}
+              </button>
+            </div>
+            {error && <p role="alert" className="border-t border-base-300 px-4 py-2 text-xs text-error">{error}</p>}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }

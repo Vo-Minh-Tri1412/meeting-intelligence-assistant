@@ -21,3 +21,6 @@ export const tasks = getCollectionFn('tasks');
 export const events = getCollectionFn('events');
 export const transcriptRuns = getCollectionFn('transcript_runs');
 export const projects = getCollectionFn('projects');
+export const liveProposals = getCollectionFn('live_proposals');
+export const liveRuns = getCollectionFn('live_runs');
+export const accountTokens = getCollectionFn('account_tokens');

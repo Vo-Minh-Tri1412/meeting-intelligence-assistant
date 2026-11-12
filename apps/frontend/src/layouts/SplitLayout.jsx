@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { PanelRightOpen, X } from "lucide-react";
 import ResizableSplitter from "../components/layout/ResizableSplitter";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { t as i18nT } from "../i18n/I18nProvider";
 
 /**
  * SplitLayout — responsive two-column layout for the media player and AI analysis panel.
@@ -73,7 +74,7 @@ export default function SplitLayout({ left, right, panelLabel = "AI Analysis", d
       >
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-base-300 px-3">
           <span className="text-sm font-semibold">{panelLabel}</span>
-          <button ref={closeButtonRef} type="button" onClick={close} aria-label={`Close ${panelLabel}`} className="btn btn-ghost btn-circle btn-sm">
+          <button ref={closeButtonRef} type="button" onClick={close} aria-label={i18nT("Close {panelLabel}", { panelLabel })} className="btn btn-ghost btn-circle btn-sm">
             <X size={18} aria-hidden />
           </button>
         </div>
@@ -91,7 +92,7 @@ export function PanelToggleButton({ open, onClick, label = "AI Analysis" }) {
       data-panel-toggle
       onClick={onClick}
       aria-expanded={open}
-      aria-label={`Open ${label}`}
+      aria-label={i18nT("Open {label}", { label })}
       className="btn btn-sm h-10 shrink-0 rounded-full border-0 bg-primary-400 px-3 text-white hover:bg-primary-300 hover:text-neutral lg:hidden"
     >
       <PanelRightOpen size={18} strokeWidth={1.75} aria-hidden />

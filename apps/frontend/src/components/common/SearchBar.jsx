@@ -1,4 +1,5 @@
 import { Search, X } from "lucide-react";
+import { useT } from "../../i18n/I18nProvider";
 
 /**
  * SearchBar — rounded search input with clear button.
@@ -6,6 +7,7 @@ import { Search, X } from "lucide-react";
  * @param {{ value: string, onChange: (v: string) => void, placeholder?: string, label?: string, className?: string }} props
  */
 export default function SearchBar({ value, onChange, placeholder = "Search…", label = "Search", className = "" }) {
+  const t = useT();
   return (
     <label
       className={[
@@ -27,7 +29,7 @@ export default function SearchBar({ value, onChange, placeholder = "Search…", 
         <button
           type="button"
           onClick={() => onChange("")}
-          aria-label="Clear search"
+          aria-label={t("Clear search")}
           className="btn btn-ghost btn-circle btn-xs text-base-content/50"
         >
           <X size={14} aria-hidden />

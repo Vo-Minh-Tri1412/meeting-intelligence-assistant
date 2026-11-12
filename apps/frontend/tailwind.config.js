@@ -4,12 +4,15 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Accent color follows the user's preference (see src/preferences, src/styles/theme.css).
         primary: {
-          DEFAULT: "#2F3C7E",
-          50: "#EEF0FA",
-          100: "#D9DDF2",
-          300: "#8A97D8",
-          400: "#5767B8",
+          DEFAULT: "rgb(var(--mia-accent) / <alpha-value>)",
+          50: "rgb(var(--mia-accent-50) / <alpha-value>)",
+          100: "rgb(var(--mia-accent-100) / <alpha-value>)",
+          300: "rgb(var(--mia-accent-300) / <alpha-value>)",
+          400: "rgb(var(--mia-accent-400) / <alpha-value>)",
+          600: "rgb(var(--mia-accent-600) / <alpha-value>)",
+          700: "rgb(var(--mia-accent-700) / <alpha-value>)",
         },
         call: {
           bg: "#1B2029",
@@ -43,6 +46,30 @@ export default {
           success: "#22C55E",
           warning: "#F59E0B",
           error: "#E53935",
+          "--rounded-box": "1rem",
+          "--rounded-btn": "9999px",
+          "--rounded-badge": "9999px",
+          "--btn-focus-scale": "0.97",
+          "--tab-radius": "9999px",
+        },
+      },
+      {
+        "meeting-dark": {
+          primary: "#6366F1",
+          "primary-content": "#FFFFFF",
+          secondary: "#334155",
+          "secondary-content": "#E2E8F0",
+          accent: "#A78BFA",
+          neutral: "#0B1120",
+          "neutral-content": "#E2E8F0",
+          "base-100": "#162032",
+          "base-200": "#0F172A",
+          "base-300": "#26344D",
+          "base-content": "#E2E8F0",
+          info: "#60A5FA",
+          success: "#4ADE80",
+          warning: "#FBBF24",
+          error: "#F87171",
           "--rounded-box": "1rem",
           "--rounded-btn": "9999px",
           "--rounded-badge": "9999px",

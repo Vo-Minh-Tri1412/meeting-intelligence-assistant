@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clampSeek, effectiveDuration, sameMedia } from "./mediaSource.js";
 
 export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -36,9 +37,20 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
   const [error, setError] = useState(null);
 
   const simulated = !src;
+  const playingRef = useRef(false);
+  const prevSrcRef = useRef(src);
+  // Position to restore after the same recording switches to a better file (raw → indexed WebM).
+  const resumeRef = useRef(null);
 
-  // Đổi nguồn → đặt lại trạng thái
+  // Đổi nguồn → đặt lại trạng thái, trừ khi chỉ là bản tốt hơn của cùng bản ghi (giữ vị trí + tiếp tục phát)
   useEffect(() => {
+    const previous = prevSrcRef.current;
+    prevSrcRef.current = src;
+    if (previous !== src && sameMedia(previous, src)) {
+      resumeRef.current = { time: timeRef.current, play: playingRef.current };
+      return;
+    }
+    resumeRef.current = null;
     timeRef.current = 0;
     setCurrentTime(0);
     setPlaying(false);
@@ -46,23 +58,31 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
   }, [src]);
 
   useEffect(() => {
-    const actual = simulated ? NaN : mediaEl?.duration;
-    setDuration(Number.isFinite(actual) && actual > 0
-      ? actual : (Number.isFinite(fallbackDuration) ? fallbackDuration : 0));
+    setDuration(effectiveDuration(simulated ? NaN : mediaEl?.duration, fallbackDuration));
   }, [src, simulated, fallbackDuration, mediaEl]);
 
   // Gắn sự kiện của phần tử media thật
   useEffect(() => {
     if (simulated || !mediaEl) return undefined;
     const onTime = () => {
+      if (resumeRef.current) return; // the new file still reports 0 until the position is restored
       timeRef.current = mediaEl.currentTime;
       setCurrentTime(mediaEl.currentTime);
     };
     const onMeta = () => {
-      if (Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) setDuration(mediaEl.duration);
+      setDuration((current) => effectiveDuration(mediaEl.duration, current));
+      const resume = resumeRef.current;
+      if (!resume) return;
+      resumeRef.current = null;
+      mediaEl.currentTime = clampSeek(resume.time, mediaEl.duration);
+      if (resume.play) mediaEl.play().catch(() => setError("play"));
     };
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const onPlay = () => { playingRef.current = true; setPlaying(true); };
+    const onPause = () => {
+      // Loading a new src pauses the element; that is not the user pausing.
+      if (resumeRef.current) return;
+      playingRef.current = false; setPlaying(false);
+    };
     const onError = () => setError("decode");
     mediaEl.addEventListener("timeupdate", onTime);
     mediaEl.addEventListener("loadedmetadata", onMeta);
@@ -110,8 +130,8 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
 
   const seek = useCallback(
     (seconds, { play: shouldPlay = false } = {}) => {
-      const max = duration || 0;
-      const t = Math.max(0, Math.min(max, seconds));
+      const t = clampSeek(seconds, duration);
+      resumeRef.current = null;
       timeRef.current = t;
       setCurrentTime(t);
       if (!simulated && mediaEl) mediaEl.currentTime = t;

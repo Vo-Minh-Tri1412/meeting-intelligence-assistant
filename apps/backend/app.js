@@ -7,15 +7,27 @@ import { Server } from "socket.io";
 import { createServer } from "http";
 import authorizeUser from "./websocket/socketController.js";
 import sessionMiddleware from "./middleware/sessionMiddleware.js";
-import { corsConfig, liveAudioConfig } from "./config/settings.js";
+import { corsConfig, liveAnalysisConfig, liveAudioConfig } from "./config/settings.js";
 import { createAudioRelay } from "./websocket/audioHandlers.js";
 import "dotenv/config.js";
 import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
-import { actionsRouter, buildWorkspaceContext } from "./actions/routes.js";
-import { projectsRouter } from "./projects/routes.js";
+import { createMediaTrash } from "./media/trash.js";
+import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
+import { createSoftDelete } from "./data/softDelete.js";
+import { savedAccountsRouter } from "./accounts/savedAccounts.js";
+import { accountTokens } from "./accounts/defaultTokens.js";
+import { getUser } from "./data/users.js";
+import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps } from "./actions/routes.js";
+import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
-import { users, meets, media, tasks, events, transcriptRuns, projects } from "./config/mongoCollections.js";
+import {
+  users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns,
+} from "./config/mongoCollections.js";
+import { createLiveAnalyzer } from "./live/analyzer.js";
+import { createLiveStore } from "./live/store.js";
+import { registerLiveHandlers } from "./live/socketHandlers.js";
+import { liveRouter } from "./live/routes.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +39,48 @@ app.use(express.urlencoded({ extended: true }));
 
 let httpServer = createServer(app);
 let io = new Server(httpServer, { cors: corsConfig });
-const liveAudioRelay = createAudioRelay(io, liveAudioConfig);
+const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
+const mediaJobs = new MediaJobs({ root: projectRoot });
+const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
+  linkedCollections: { tasks, events, meetings: meets } });
+mediaTrash.sweep().catch(() => { /* MongoDB not ready yet; the next start retries */ });
+const meetingTrash = createMeetingTrash({ collection: meets, liveProposals, liveRuns });
+meetingTrash.sweep().catch(() => { /* retried on the next start */ });
+const taskTrash = createSoftDelete({ collection: tasks, idField: "id" });
+taskTrash.sweep().catch(() => { /* retried on the next start */ });
+const projectTrash = createProjectTrash({ collection: projects,
+  linkedCollections: { meets, media, tasks, events } });
+projectTrash.sweep().catch(() => { /* retried on the next start */ });
+
+// Live LLM proposals during a meeting (see live/analyzer.js).
+const liveAnalyzer = createLiveAnalyzer({
+  io,
+  store: createLiveStore({ proposalsCollection: liveProposals, runsCollection: liveRuns }),
+  runJob: defaultPythonRunner({ projectRoot }),
+  loadMeeting: getStoredMeetId,
+  loadContext: (hostEmail, meeting) => buildWorkspaceContext(hostEmail, tasks, events, {
+    projectId: meeting?.projectId || null,
+    participants: Array.isArray(meeting?.participants) ? meeting.participants : [],
+    projectsCollection: projects,
+    usersCollection: users,
+    mediaCollection: media,
+    mediaJobs,
+  }),
+  findOverlaps,
+  profile: liveAnalysisConfig.profile,
+  defaultIntervalMs: liveAnalysisConfig.intervalMs,
+  autoByDefault: liveAnalysisConfig.autoByDefault,
+});
+const verifyLiveApplied = async (proposalId) => {
+  for (const [kind, collection] of [["task", tasks], ["event", events]]) {
+    const row = await (await collection()).findOne({ appliedProposalIds: proposalId });
+    if (row) return { kind, id: row.id };
+  }
+  return null;
+};
+const liveAudioRelay = createAudioRelay(io, liveAudioConfig, {
+  onTranscript: (meetingId, event) => liveAnalyzer.onTranscript(meetingId, event),
+});
 
 app.use(cors(corsConfig));
 
@@ -41,7 +94,6 @@ app.use((req, res, next) => {
   return next();
 });
 
-const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const frontendDist = path.join(projectRoot, "apps", "frontend", "dist");
 if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist, { index: false }));
@@ -56,14 +108,15 @@ app.get(["/media/:id", "/projects"], (req, res, next) => {
   return next();
 });
 
-const mediaJobs = new MediaJobs({ root: projectRoot });
 app.use("/projects", projectsRouter({
   projectsCollection: projects,
   usersCollection: users,
+  trash: projectTrash,
 }));
 app.use("/media", mediaRouter({
   jobs: mediaJobs,
   collection: media,
+  trash: mediaTrash,
   projectsCollection: projects,
   usersCollection: users,
   meetsCollection: meets,
@@ -78,6 +131,7 @@ app.use("/media", mediaRouter({
     }),
 }));
 app.use("/actions", actionsRouter({
+  taskTrash,
   tasksCollection: tasks,
   eventsCollection: events,
   runsCollection: transcriptRuns,
@@ -86,7 +140,19 @@ app.use("/actions", actionsRouter({
   mediaCollection: media,
   mediaJobs,
   projectRoot,
+  loadMeeting: getStoredMeetId,
 }));
+app.use("/live", liveRouter({
+  analyzer: liveAnalyzer,
+  loadMeeting: getStoredMeetId,
+  verifyApplied: verifyLiveApplied,
+}));
+app.use("/meeting", meetingTrashRouter({
+  trash: meetingTrash,
+  collection: meets,
+  isActive: (meetId) => (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0,
+}));
+app.use("/user", savedAccountsRouter({ tokens: accountTokens, getUser }));
 configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {
@@ -103,6 +169,7 @@ io.on("connect", (socket) => {
   });
 
   const onLeave = liveAudioRelay.register(socket);
+  registerLiveHandlers(socket, liveAnalyzer, { loadMeeting: getStoredMeetId, verifyApplied: verifyLiveApplied });
   registerMeetingHandlers(io, socket, getStoredMeetId, {
     onLeave,
     resolveDirectory: async (emails, meeting) => {

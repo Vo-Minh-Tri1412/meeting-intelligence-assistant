@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  applyPayloadFromCard, initialLiveState, liveReducer, secondsUntil, sortedCards,
+} from "../src/components/meeting/live/liveState.js";
+
+const card = (over = {}) => ({
+  id: "live-1", status: "pending", version: 1, createdAt: "2026-11-11T08:00:00Z", updatedAt: "2026-11-11T08:00:00Z",
+  proposal: { proposal_id: "live-1", operation: "create_event", title: "Họp lại thứ 6",
+    start: "2026-11-13T09:00:00+07:00", end: "2026-11-13T10:00:00+07:00", participants: ["a@x.com"], source_refs: [{ segment_id: "s1" }] },
+  ...over,
+});
+
+test("new and updated proposals raise one notification per card and count as unseen", () => {
+  let s = liveReducer(initialLiveState, { type: "sync", isHost: true, cards: [], runs: [], status: { state: "idle" } });
+  s = liveReducer(s, { type: "proposals", changes: [{ change: "new", card: card() }] });
+  assert.deepEqual(s.unseen, ["live-1"]);
+  assert.equal(s.notifications.length, 1);
+  s = liveReducer(s, { type: "proposals", changes: [{ change: "updated", card: card({ version: 2, updatedAt: "2026-11-11T08:01:00Z" }) }] });
+  assert.equal(s.notifications.length, 1);
+  assert.equal(s.notifications[0].key, "live-1:2");
+  assert.equal(s.cards["live-1"].version, 2);
+  const stale = liveReducer(s, { type: "proposals", changes: [{ change: "updated", card: card() }] });
+  assert.equal(stale, s);
+});
+
+test("decided cards leave unseen and toasts; seen clears both", () => {
+  let s = liveReducer(initialLiveState, { type: "proposals", changes: [{ change: "new", card: card() }] });
+  s = liveReducer(s, { type: "card", card: card({ status: "applied", updatedAt: "2026-11-11T08:02:00Z" }) });
+  assert.deepEqual(s.unseen, []);
+  assert.deepEqual(s.notifications, []);
+  s = liveReducer(s, { type: "proposals", changes: [{ change: "new", card: card({ id: "live-2", proposal: { title: "B" } }) }] });
+  s = liveReducer(s, { type: "seen" });
+  assert.deepEqual([s.unseen, s.notifications], [[], []]);
+});
+
+test("runs are newest first and deduplicated", () => {
+  let s = liveReducer(initialLiveState, { type: "run", run: { id: "r1" } });
+  s = liveReducer(s, { type: "run", run: { id: "r2" } });
+  s = liveReducer(s, { type: "run", run: { id: "r1", status: "ok" } });
+  assert.deepEqual(s.runs.map((r) => r.id), ["r1", "r2"]);
+});
+
+test("sortedCards puts pending first then most recently updated", () => {
+  const s = liveReducer(initialLiveState, { type: "sync", cards: [
+    card({ id: "a", status: "applied", updatedAt: "2026-11-11T09:00:00Z" }),
+    card({ id: "b", updatedAt: "2026-11-11T08:00:00Z" }),
+    card({ id: "c", updatedAt: "2026-11-11T08:30:00Z" }),
+  ] });
+  assert.deepEqual(sortedCards(s).map((c) => c.id), ["c", "b", "a"]);
+});
+
+test("apply payload uses card id and meeting id, event fields only", () => {
+  const body = applyPayloadFromCard(card(), "m1", { allowOverlap: true });
+  assert.equal(body.proposalId, "live-1");
+  assert.equal(body.sourceMeetingId, "m1");
+  assert.equal(body.deadline, undefined);
+  assert.equal(body.start, "2026-11-13T09:00:00+07:00");
+  assert.equal(body.allowOverlap, true);
+  assert.equal(secondsUntil("2026-11-11T08:00:10Z", Date.parse("2026-11-11T08:00:00Z")), 10);
+  assert.equal(secondsUntil(null), null);
+});

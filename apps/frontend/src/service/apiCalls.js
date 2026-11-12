@@ -30,6 +30,15 @@ const joinMeetApiCall = async (data) => {
   return response;
 };
 
+/** Soft-delete meetings (host only). Returns { ids, undoUntil, undoWindowMs }. */
+const trashMeetingsApiCall = async (ids) => (await backend.post("meeting/trash", { ids })).data;
+const restoreMeetingsApiCall = async (ids) => (await backend.post("meeting/restore", { ids })).data;
+
+// Saved accounts (quick switch). Tokens live in an httpOnly cookie the page cannot read.
+const listAccountsApiCall = async () => (await backend.get("/user/accounts")).data.accounts || [];
+const switchAccountApiCall = async (emailId) => (await backend.post("/user/switch", { emailId })).data;
+const forgetAccountApiCall = async (emailId) => (await backend.post("/user/accounts/forget", { emailId })).data;
+
 const ping = async () => {
   let response = await backend.get("meeting/ping");
   return response;
@@ -56,6 +65,11 @@ export {
   createMeetApiCall,
   workspaceApiCall,
   joinMeetApiCall,
+  trashMeetingsApiCall,
+  listAccountsApiCall,
+  switchAccountApiCall,
+  forgetAccountApiCall,
+  restoreMeetingsApiCall,
   ping,
   logoutApiCall,
   getProfileApiCall,

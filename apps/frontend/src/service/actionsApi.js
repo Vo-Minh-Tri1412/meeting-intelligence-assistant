@@ -1,11 +1,12 @@
 import axios from "axios";
 import { resolveBackendOrigin } from "./backendOrigin";
+import { t, tServerNow } from "../i18n/translate.js";
 
 const origin = resolveBackendOrigin();
 const api = axios.create({ baseURL: origin, withCredentials: true, timeout: 20000 });
 
 export const actionsError = (error) =>
-  error.response?.data?.msg || "Unable to reach the workspace action service. Please try again.";
+  error.response?.data?.msg ? tServerNow(error.response.data.msg) : t("Unable to reach the workspace action service. Please try again.");
 
 export function localInputToIsoWithOffset(localValue) {
   if (!localValue || !String(localValue).trim()) return null;
@@ -44,6 +45,15 @@ export async function applyProposal(payload) {
 
 export async function updateTaskItem(id, patch) {
   return (await api.patch(`/actions/tasks/${encodeURIComponent(id)}`, patch)).data;
+}
+
+/** Soft-delete tasks (task owner / project owner). Returns { ids, undoUntil, undoWindowMs }. */
+export async function trashTasks(ids) {
+  return (await api.post("/actions/tasks/trash", { ids })).data;
+}
+
+export async function restoreTasks(ids) {
+  return (await api.post("/actions/tasks/restore", { ids })).data;
 }
 
 export async function updateEventItem(id, patch) {

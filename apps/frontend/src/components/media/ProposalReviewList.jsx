@@ -6,6 +6,9 @@ import {
 import {
   actionsError, applyProposal, isoToLocalInput, localInputToIsoWithOffset,
 } from "../../service/actionsApi";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
+import { uiLocale } from "../../i18n/locale.js";
 
 const OPERATION_META = {
   create_task: { label: "CREATE TASK", badge: "bg-indigo-100 text-indigo-800 border-indigo-200", kind: "task" },
@@ -16,7 +19,7 @@ const OPERATION_META = {
   cancel_event: { label: "CANCEL EVENT", badge: "bg-rose-100 text-rose-800 border-rose-200", kind: "event" },
 };
 
-function ProposalCard({
+export function ProposalCard({
   proposal,
   existingTasks = [],
   existingEvents = [],
@@ -26,9 +29,12 @@ function ProposalCard({
   appliedIds,
   sourceMediaId,
   sourceRunId,
+  sourceMeetingId = null,
   onSeekSegment,
   onApplied,
+  onDismiss = null,
 }) {
+  const t = useT();
   const meta = OPERATION_META[proposal.operation] || OPERATION_META.create_task;
   const isEvent = meta.kind === "event";
   const needsTarget = proposal.operation.startsWith("update_") || proposal.operation.startsWith("cancel_");
@@ -91,9 +97,9 @@ function ProposalCard({
   if (dismissed) {
     return (
       <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
-        <span>Dismissed proposal: <strong>{proposal.title}</strong></span>
+        <span>{t("Dismissed proposal:")} <strong>{proposal.title}</strong></span>
         <button type="button" className="font-semibold text-indigo-600 hover:underline" onClick={() => setDismissed(false)}>
-          Undo
+          {t("Undo")}
         </button>
       </div>
     );
@@ -120,6 +126,7 @@ function ProposalCard({
         projectId: projectId || undefined,
         sourceMediaId: sourceMediaId || null,
         sourceRunId: sourceRunId || null,
+        sourceMeetingId: sourceMeetingId || undefined,
         sourceRefs: proposal.source_refs || [],
         allowOverlap,
       };
@@ -152,21 +159,21 @@ function ProposalCard({
         <div className="flex flex-wrap items-center gap-2">
           <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${meta.badge}`}>
             {isEvent ? <Calendar size={12} /> : <ListTodo size={12} />}
-            {meta.label}
+            {i18nT(meta.label)}
           </span>
           {proposal.status === "needs_clarification" && !isApproved && (
             <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-              <HelpCircle size={12} /> Needs clarification
+              <HelpCircle size={12} /> {t("Needs clarification")}
             </span>
           )}
           {isApproved && (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-              <CheckCircle2 size={12} /> {readOnly ? "Approved by host · Synced" : "Saved to workspace"}
+              <CheckCircle2 size={12} /> {readOnly ? i18nT("Approved by host · Synced") : i18nT("Saved to workspace")}
             </span>
           )}
           {!isApproved && readOnly && (
             <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-              <Clock size={12} /> Awaiting host approval
+              <Clock size={12} /> {t("Awaiting host approval")}
             </span>
           )}
         </div>
@@ -175,21 +182,21 @@ function ProposalCard({
 
       {proposal.missing_fields?.length > 0 && !isApproved && (
         <div className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-          Unresolved fields to review before saving: <strong>{proposal.missing_fields.join(", ")}</strong>
+          {t("Unresolved fields to review before saving:")} <strong>{proposal.missing_fields.join(", ")}</strong>
         </div>
       )}
 
       <div className="mt-3 grid gap-2.5">
         {needsTarget && (
           <label className="block text-xs font-medium text-slate-700">
-            Target {isEvent ? "scheduled event" : "workspace task"}
+            {t("Target")} {isEvent ? "scheduled event" : "workspace task"}
             <select
               disabled={isApproved || submitting || readOnly}
               value={targetId}
               onChange={(e) => setTargetId(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
             >
-              <option value="">-- Select existing {isEvent ? "event" : "task"} --</option>
+              <option value="">{t("-- Select existing")} {isEvent ? "event" : "task"} --</option>
               {targetOptions.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.title} ({item.status})
@@ -200,7 +207,7 @@ function ProposalCard({
         )}
 
         <label className="block text-xs font-medium text-slate-700">
-          Title
+          {t("Title")}
           <input
             disabled={isApproved || submitting || isCancel || readOnly}
             value={title}
@@ -212,7 +219,7 @@ function ProposalCard({
         {!isCancel && projects.length > 0 && (
           <label className="block text-xs font-medium text-slate-700">
             <span className="inline-flex items-center gap-1">
-              <FolderKanban size={12} className="text-indigo-600" /> Project scope
+              <FolderKanban size={12} className="text-indigo-600" /> {t("Project scope")}
             </span>
             <select
               disabled={isApproved || submitting || readOnly}
@@ -220,10 +227,10 @@ function ProposalCard({
               onChange={(e) => setProjectId(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
             >
-              <option value="">Personal workspace (no shared project)</option>
+              <option value="">{t("Personal workspace (no shared project)")}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({(p.members || []).length} members)
+                  {p.name} ({(p.members || []).length} {t("members)")}
                 </option>
               ))}
             </select>
@@ -233,12 +240,12 @@ function ProposalCard({
         {!isCancel && !isEvent && (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="block text-xs font-medium text-slate-700">
-              Assignee / Owner
+              {t("Assignee / Owner")}
               <input
                 list={`owner-suggestions-${proposal.proposal_id}`}
                 disabled={isApproved || submitting || readOnly}
                 value={owner}
-                placeholder="e.g. Minh Tri <vmtriz234@gmail.com>"
+                placeholder={t("e.g. Minh Tri <vmtriz234@gmail.com>")}
                 onChange={(e) => setOwner(e.target.value)}
                 className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
               />
@@ -251,7 +258,7 @@ function ProposalCard({
               )}
             </label>
             <label className="block text-xs font-medium text-slate-700">
-              Deadline (optional)
+              {t("Deadline (optional)")}
               <input
                 type="datetime-local"
                 disabled={isApproved || submitting || readOnly}
@@ -267,7 +274,7 @@ function ProposalCard({
           <>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="block text-xs font-medium text-slate-700">
-                Start time *
+                {t("Start time *")}
                 <input
                   type="datetime-local"
                   disabled={isApproved || submitting || readOnly}
@@ -277,7 +284,7 @@ function ProposalCard({
                 />
               </label>
               <label className="block text-xs font-medium text-slate-700">
-                End time *
+                {t("End time *")}
                 <input
                   type="datetime-local"
                   disabled={isApproved || submitting || readOnly}
@@ -289,21 +296,21 @@ function ProposalCard({
             </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <label className="block text-xs font-medium text-slate-700">
-                Participants (comma-separated)
+                {t("Participants (comma-separated)")}
                 <input
                   disabled={isApproved || submitting || readOnly}
                   value={participantsText}
-                  placeholder="e.g. Tri, Quan"
+                  placeholder={t("e.g. Tri, Quan")}
                   onChange={(e) => setParticipantsText(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
                 />
               </label>
               <label className="block text-xs font-medium text-slate-700">
-                Location / Meeting link
+                {t("Location / Meeting link")}
                 <input
                   disabled={isApproved || submitting || readOnly}
                   value={location}
-                  placeholder="e.g. Connect Room / Google Meet"
+                  placeholder={t("e.g. Connect Room / Google Meet")}
                   onChange={(e) => setLocation(e.target.value)}
                   className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
                 />
@@ -314,12 +321,12 @@ function ProposalCard({
 
         {!isCancel && (
           <label className="block text-xs font-medium text-slate-700">
-            Notes / Acceptance criteria
+            {t("Notes / Acceptance criteria")}
             <textarea
               rows={2}
               disabled={isApproved || submitting || readOnly}
               value={description}
-              placeholder="Optional context grounded in the transcript"
+              placeholder={t("Optional context grounded in the transcript")}
               onChange={(e) => setDescription(e.target.value)}
               className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
             />
@@ -330,14 +337,14 @@ function ProposalCard({
       {proposal.source_refs?.length > 0 && (
         <div className="mt-3 rounded-lg border-l-2 border-indigo-400 bg-slate-50 p-2.5 text-xs text-slate-600">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold text-slate-700">Evidence:</span>
+            <span className="font-semibold text-slate-700">{t("Evidence:")}</span>
             {proposal.source_refs.map((ref) => (
               <button
                 key={`${ref.segment_id}-${ref.revision}`}
                 type="button"
                 onClick={() => onSeekSegment?.(ref.segment_id)}
                 className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
-                title={onSeekSegment ? "Jump to this transcript segment" : ref.segment_id}
+                title={onSeekSegment ? i18nT("Jump to this transcript segment") : ref.segment_id}
               >
                 <Clock size={10} />
                 {ref.segment_id} (v{ref.revision || 1})
@@ -363,7 +370,7 @@ function ProposalCard({
                 <ul className="mt-1 list-disc pl-4 text-[11px]">
                   {overlapConflicts.map((conflict) => (
                     <li key={conflict.id}>
-                      {conflict.title} ({new Date(conflict.start).toLocaleString("en-US")} – {new Date(conflict.end).toLocaleTimeString("en-US")})
+                      {conflict.title} ({new Date(conflict.start).toLocaleString(uiLocale())} – {new Date(conflict.end).toLocaleTimeString(uiLocale())})
                     </li>
                   ))}
                 </ul>
@@ -377,7 +384,7 @@ function ProposalCard({
               onClick={() => handleApprove(true)}
               className="mt-2 rounded-md bg-amber-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-700"
             >
-              Confirm overlap & schedule anyway
+              {t("Confirm overlap & schedule anyway")}
             </button>
           )}
         </div>
@@ -388,10 +395,10 @@ function ProposalCard({
           <button
             type="button"
             disabled={submitting}
-            onClick={() => setDismissed(true)}
+            onClick={() => (onDismiss ? onDismiss() : setDismissed(true))}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
-            <XCircle size={13} /> Dismiss
+            <XCircle size={13} /> {t("Dismiss")}
           </button>
           <button
             type="button"
@@ -400,7 +407,7 @@ function ProposalCard({
             className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
           >
             <CheckCircle2 size={13} />
-            {submitting ? "Saving…" : "Approve & save"}
+            {submitting ? i18nT("Saving…") : i18nT("Approve & save")}
           </button>
         </div>
       )}
@@ -426,6 +433,7 @@ export default function ProposalReviewList({
   onSeekSegment,
   onStateChanged,
 }) {
+  const t = useT();
   const [showThoughts, setShowThoughts] = useState(true);
   const [localApplied, setLocalApplied] = useState(() => new Set());
 
@@ -456,7 +464,7 @@ export default function ProposalReviewList({
           >
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-900">
               <Brain size={15} className="text-violet-700" />
-              Gemini 3.5 Flash Reasoning · HIGH Thinking
+              {t("Gemini 3.5 Flash Reasoning · HIGH Thinking")}
             </span>
             {showThoughts ? <ChevronDown size={15} className="text-violet-700" /> : <ChevronRight size={15} className="text-violet-700" />}
           </button>
@@ -475,7 +483,7 @@ export default function ProposalReviewList({
         <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm" data-testid="assistant-response">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Executive Summary
+              {t("Executive Summary")}
             </span>
             {proposalBatch?.result && (
               <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
@@ -493,7 +501,7 @@ export default function ProposalReviewList({
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-3.5">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-amber-900">
             <HelpCircle size={15} />
-            Clarification Questions ({effectiveQuestions.length})
+            {t("Clarification Questions (")}{effectiveQuestions.length})
           </div>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-amber-950">
             {effectiveQuestions.map((question, idx) => (
@@ -506,17 +514,17 @@ export default function ProposalReviewList({
       <section className="space-y-3">
         {!canApprove && (
           <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-950">
-            <strong>Participant view (Host-governed approval):</strong> Proposals are reviewed and approved by{" "}
-            <strong>{hostLabel}</strong>. Every task or calendar event approved by the host syncs automatically to your{" "}
-            <strong>Tasks &amp; deadlines</strong> and <strong>Schedule</strong> calendar.
+            <strong>{t("Participant view (Host-governed approval):")}</strong> {t("Proposals are reviewed and approved by")}{" "}
+            <strong>{hostLabel}</strong>{t(". Every task or calendar event approved by the host syncs automatically to your")}{" "}
+            <strong>{t("Tasks & deadlines")}</strong> {t("and")} <strong>{t("Schedule")}</strong> {t("calendar.")}
           </div>
         )}
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Action Proposals ({effectiveProposals.length})
+            {t("Action Proposals (")}{effectiveProposals.length})
           </h3>
           <span className="text-[11px] text-slate-400">
-            {canApprove ? "Host approval required" : `Managed by ${hostLabel}`}
+            {canApprove ? i18nT("Host approval required") : i18nT("Managed by {hostLabel}", { hostLabel })}
           </span>
         </div>
 
@@ -540,7 +548,7 @@ export default function ProposalReviewList({
         ) : (
           summaryText && (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-              No structured task or calendar proposals were generated from this transcript. If this recording was analyzed with an older text-only version, click <strong>Re-analyze with Gemini</strong> to generate structured action cards and reasoning.
+              {t("No structured task or calendar proposals were generated from this transcript. If this recording was analyzed with an older text-only version, click")} <strong>{t("Re-analyze with Gemini")}</strong> {t("to generate structured action cards and reasoning.")}
             </p>
           )
         )}

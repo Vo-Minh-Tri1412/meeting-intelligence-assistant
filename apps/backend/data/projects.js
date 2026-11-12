@@ -52,7 +52,8 @@ export function normalizeProjectMembers(rawMembers, ownerEmail = "", ownerDispla
 }
 
 export function canAccessProject(project, email) {
-  if (!project || !email) return false;
+  // A soft-deleted project (inside its undo window) is invisible to everyone.
+  if (!project || !email || project.deletedAt) return false;
   const target = String(email).trim().toLowerCase();
   if (String(project.ownerEmail || "").toLowerCase() === target) return true;
   return (project.members || []).some(

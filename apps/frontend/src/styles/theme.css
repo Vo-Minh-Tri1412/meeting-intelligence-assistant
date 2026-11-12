@@ -1,0 +1,119 @@
+/*
+ * Global theme layer driven by PreferencesProvider:
+ *   html[data-mia-mode="light|dark"]  web color mode
+ *   html[data-motion="full|reduce"]   animation preference
+ *   --mia-accent*                      accent color (rgb triples)
+ * The dark section maps hard-coded light utility classes / Workspace.css colors
+ * onto dark surfaces so existing pages work without rewriting every component.
+ */
+:root {
+  --mia-accent: 47 60 126;
+  --mia-accent-50: 238 240 250;
+  --mia-accent-100: 217 221 242;
+  --mia-accent-300: 138 151 216;
+  --mia-accent-400: 87 103 184;
+  --mia-accent-600: 41 53 111;
+  --mia-accent-700: 35 45 95;
+  --mia-accent-content: 255 255 255;
+}
+
+/* ---- Motion: hover / press feedback on every button ---------------------- */
+html[data-motion="full"] :is(button, .btn, [role="button"]):not(:disabled) {
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+html[data-motion="full"] :is(button, .btn, [role="button"]):not(:disabled):active {
+  transform: scale(0.97);
+}
+html[data-motion="full"] :is(.new-meeting-button, .approve-button, .lobby-join-btn):not(:disabled):hover {
+  transform: translateY(-1px);
+}
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* ---- Accent: brand-colored utilities and Workspace.css follow the accent -- */
+.bg-indigo-600, .bg-indigo-500 { background-color: rgb(var(--mia-accent)); }
+.bg-indigo-700, .hover\:bg-indigo-700:hover { background-color: rgb(var(--mia-accent-700)); }
+.text-indigo-600, .text-indigo-700 { color: rgb(var(--mia-accent-600)); }
+.bg-indigo-50 { background-color: rgb(var(--mia-accent-50)); }
+.bg-indigo-100 { background-color: rgb(var(--mia-accent-100)); }
+.border-indigo-200 { border-color: rgb(var(--mia-accent-300) / 0.6); }
+.new-meeting-button, .approve-button, .brand-mark, .workspace-nav b { background: rgb(var(--mia-accent)); color: rgb(var(--mia-accent-content)); }
+.new-meeting-button:hover, .approve-button:hover { background: rgb(var(--mia-accent-600)); }
+.view-toggle.selected { background: rgb(var(--mia-accent-50)); color: rgb(var(--mia-accent)); border-color: rgb(var(--mia-accent-100)); }
+.status-metric strong, .open-meeting, .transcript-heading button, .transcript-line strong { color: rgb(var(--mia-accent-400)); }
+.empty-icon, .modal-icon { background: rgb(var(--mia-accent-50)); color: rgb(var(--mia-accent)); }
+
+/* ---- Light / dark tokens ------------------------------------------------
+ * Tokens live on any element with data-mia-mode (html for the web, .meeting-room
+ * for the meeting theme), so the NEAREST mode wins through CSS inheritance.
+ */
+[data-mia-mode="light"] {
+  --c-surface: #ffffff; --c-surface-2: #f8fafc; --c-surface-3: #f1f5f9;
+  --c-text-strong: #0f172a; --c-text: #334155; --c-text-muted: #64748b; --c-text-faint: #94a3b8;
+  --c-border: #e2e8f0; --c-border-strong: #cbd5e1;
+  --c-accent-soft: rgb(var(--mia-accent-50)); --c-accent-soft-2: rgb(var(--mia-accent-100));
+  --c-accent-text: rgb(var(--mia-accent-600)); --c-accent-border: rgb(var(--mia-accent-300) / 0.6);
+}
+[data-mia-mode="dark"] {
+  --c-surface: #162032; --c-surface-2: #1c2940; --c-surface-3: #22314b;
+  --c-text-strong: #f1f5f9; --c-text: #cbd5e1; --c-text-muted: #94a3b8; --c-text-faint: #64748b;
+  --c-border: #2a3954; --c-border-strong: #3a4b6a;
+  --c-accent-soft: rgb(var(--mia-accent) / 0.16); --c-accent-soft-2: rgb(var(--mia-accent) / 0.28);
+  --c-accent-text: rgb(var(--mia-accent-300)); --c-accent-border: rgb(var(--mia-accent) / 0.45);
+}
+html[data-mia-mode="dark"] body { background: #0f172a; color: #e2e8f0; }
+
+/* Neutral + accent utilities follow the nearest mode */
+[data-mia-mode] :is(.bg-white, .bg-white\/80) { background-color: var(--c-surface); }
+[data-mia-mode] :is(.bg-slate-50, .bg-slate-50\/60, .bg-slate-50\/70, .bg-slate-50\/80) { background-color: var(--c-surface-2); }
+[data-mia-mode] .bg-slate-100 { background-color: var(--c-surface-3); }
+[data-mia-mode] :is(.text-slate-900, .text-slate-800, .text-gray-800) { color: var(--c-text-strong); }
+[data-mia-mode] :is(.text-slate-700, .text-slate-600) { color: var(--c-text); }
+[data-mia-mode] :is(.text-slate-500, .text-gray-500) { color: var(--c-text-muted); }
+[data-mia-mode] .text-slate-400 { color: var(--c-text-faint); }
+[data-mia-mode] :is(.border-slate-100, .border-slate-200, .border-slate-200\/70, .border-slate-200\/80) { border-color: var(--c-border); }
+[data-mia-mode] .border-slate-300 { border-color: var(--c-border-strong); }
+[data-mia-mode] :is(.bg-indigo-50, .bg-indigo-50\/40, .bg-indigo-50\/70) { background-color: var(--c-accent-soft); }
+[data-mia-mode] .bg-indigo-100 { background-color: var(--c-accent-soft-2); }
+[data-mia-mode] :is(.text-indigo-600, .text-indigo-700, .text-indigo-800, .text-indigo-900, .text-indigo-950) { color: var(--c-accent-text); }
+[data-mia-mode] :is(.border-indigo-100, .border-indigo-200) { border-color: var(--c-accent-border); }
+
+/* Status colors: dark tints (web dark mode or a dark meeting room) */
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.bg-emerald-50\/40, .bg-emerald-100) { background-color: rgb(16 185 129 / 0.16); }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.text-emerald-600, .text-emerald-800, .text-emerald-900) { color: #6ee7b7; }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.bg-amber-50, .bg-amber-100, .bg-yellow-50, .bg-yellow-100) { background-color: rgb(245 158 11 / 0.16); }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.text-amber-900, .text-amber-950) { color: #fcd34d; }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.bg-rose-50, .bg-rose-100) { background-color: rgb(244 63 94 / 0.16); }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.text-rose-600, .text-rose-700, .text-rose-800) { color: #fda4af; }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.bg-sky-100, .bg-cyan-100) { background-color: rgb(14 165 233 / 0.16); }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.text-sky-600, .text-sky-800, .text-sky-900, .text-cyan-900) { color: #7dd3fc; }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.bg-violet-50\/60, .bg-violet-100) { background-color: rgb(139 92 246 / 0.16); }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.text-violet-600, .text-violet-700, .text-violet-800, .text-violet-900) { color: #c4b5fd; }
+:is(html[data-mia-mode="dark"] body, .meeting-room[data-mia-mode="dark"]) :is(.border-emerald-200, .border-emerald-300, .border-amber-200, .border-rose-200, .border-sky-200, .border-cyan-200, .border-violet-100, .border-violet-200) { border-color: var(--c-border); }
+html[data-mia-mode="dark"] body :is(input, select, textarea):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.meeting-room *),
+.meeting-room[data-mia-mode="dark"] .live-edit :is(input, select, textarea) {
+  background-color: #0f172a; color: #e2e8f0; border-color: #2a3954;
+}
+.meeting-room[data-mia-mode="light"] .live-edit :is(input, select, textarea) { background-color: #fff; color: #0f172a; }
+
+/* Workspace.css surfaces */
+html[data-mia-mode="dark"] .workspace-shell { background: #0f172a; color: #e2e8f0; }
+html[data-mia-mode="dark"] .workspace-sidebar { background: #0b1222; }
+html[data-mia-mode="dark"] :is(.status-strip, .proposal-card, .transcript-preview, .empty-state-panel, .meeting-modal, .search-field, .filter-button, .view-toggle, .reject-button, .cancel-button) {
+  background: #162032; border-color: #2a3954; color: #e2e8f0; box-shadow: none;
+}
+html[data-mia-mode="dark"] :is(.proposal-card h3, .workspace-header h1, .content-toolbar h2, .transcript-heading h2, .meeting-modal h2) { color: #e2e8f0; }
+html[data-mia-mode="dark"] :is(.header-subtitle, .breadcrumb, .proposal-detail, .proposal-meta, .section-count, .meeting-modal > p, .meeting-modal label, .transcript-line p, .empty-state-panel p) { color: #94a3b8; }
+html[data-mia-mode="dark"] :is(.evidence) { background: #1c2940; border-left-color: #2a3954; }
+html[data-mia-mode="dark"] :is(.status-metric, .proposal-meta, .transcript-line) { border-color: #2a3954; }
+html[data-mia-mode="dark"] .search-field input { background: transparent; color: #e2e8f0; }
+html[data-mia-mode="dark"] .workspace-error { background: rgb(244 63 94 / 0.14); border-color: rgb(244 63 94 / 0.4); color: #fda4af; }
+html[data-mia-mode="dark"] :is(.empty-icon, .modal-icon) { background: rgb(var(--mia-accent) / 0.2); color: rgb(var(--mia-accent-300)); }
+html[data-mia-mode="dark"] .view-toggle.selected { background: rgb(var(--mia-accent) / 0.2); color: rgb(var(--mia-accent-300)); }

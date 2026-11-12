@@ -1,0 +1,65 @@
+// Socket events for live LLM proposals. Everyone in the meeting room can read;
+// only the meeting host can change settings, trigger runs or decide proposals.
+//   client → server: live:sync, live:settings, live:analyze-now, live:dismiss, live:restore, live:applied
+//   server → room:   live:status, live:proposals, live:run, live:proposal-status
+
+export function isMeetingHost(meeting, email) {
+  const hostEmail = meeting?.owner?.emailId || "";
+  return Boolean(email) && (!hostEmail || hostEmail === email);
+}
+
+export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyApplied }) {
+  const inRoom = (meetingId) => typeof meetingId === "string"
+    && socket.data.meetingRoom === `meeting:${meetingId}`
+    && socket.rooms.has(`meeting:${meetingId}`);
+
+  const access = async (request, { hostOnly = false } = {}) => {
+    const meetingId = request?.meetingId;
+    if (!inRoom(meetingId)) throw new Error("You are not in this meeting.");
+    const email = socket.data.meetingName;
+    const meeting = await loadMeeting(meetingId);
+    const isHost = isMeetingHost(meeting, email);
+    if (hostOnly && !isHost) throw new Error("Only the host can do this.");
+    return { meetingId, email, isHost };
+  };
+
+  const on = (event, options, handler) => {
+    socket.on(event, async (request, reply) => {
+      const respond = typeof reply === "function" ? reply : () => {};
+      try {
+        const ctx = await access(request, options);
+        respond(await handler(request, ctx));
+      } catch (error) {
+        respond({ ok: false, message: error?.message || "Unknown error." });
+      }
+    });
+  };
+
+  on("live:sync", {}, async (_, { meetingId, isHost }) => ({
+    ok: true, isHost, ...(await analyzer.snapshot(meetingId)),
+  }));
+
+  on("live:settings", { hostOnly: true }, (req, { meetingId }) => analyzer.updateSettings(meetingId, {
+    auto: typeof req.auto === "boolean" ? req.auto : undefined,
+    intervalMs: req.intervalMs === undefined ? undefined : Number(req.intervalMs),
+  }));
+
+  on("live:analyze-now", { hostOnly: true }, (_, { meetingId, email }) => analyzer.analyzeNow(meetingId, email));
+
+  on("live:dismiss", { hostOnly: true }, (req, { meetingId, email }) =>
+    analyzer.decide(meetingId, String(req.id || ""), "dismissed", email));
+
+  on("live:restore", { hostOnly: true }, (req, { meetingId, email }) =>
+    analyzer.decide(meetingId, String(req.id || ""), "pending", email));
+
+  // Sent after POST /actions/proposals/apply succeeds with proposalId = card id.
+  // The server confirms the task/event really exists before marking the card.
+  on("live:applied", { hostOnly: true }, async (req, { meetingId, email }) => {
+    const id = String(req.id || "");
+    const applied = await verifyApplied(id);
+    if (!applied) return { ok: false, message: "No task or event has been created from this proposal yet." };
+    return analyzer.decide(meetingId, id, "applied", email, {
+      appliedKind: applied.kind, appliedItemId: applied.id,
+    });
+  });
+}

@@ -15,3 +15,15 @@
 .workspace-error{background:#fff1f2;border:1px solid #f1cbd0;color:#a84d5b;border-radius:8px;padding:12px 15px;font-size:12px;margin:-12px 0 22px}.sidebar-empty{color:#8190aa;font-size:11px;line-height:1.5}.live-pulse.offline{background:#b6bfcc;box-shadow:none}.meeting-modal label+label{display:block;margin-top:14px}.meeting-modal button:disabled{opacity:.6;cursor:wait}
 @media (max-width:900px){.workspace-sidebar{width:190px}.workspace-main{padding:28px 3%}.proposal-grid{grid-template-columns:1fr 1fr}.status-strip{gap:15px}.status-intro{min-width:0}.status-metric{padding-left:15px}}
 @media (max-width:650px){.workspace-sidebar{display:none}.workspace-header{display:block}.header-actions{margin-top:18px}.proposal-grid{grid-template-columns:1fr}.content-toolbar{display:block}.toolbar-controls{margin-top:15px}.search-field{flex:1}.status-strip{flex-wrap:wrap;padding:15px}.open-meeting{margin-left:0}.status-metric{border:0}.list-view .proposal-card{display:block}.list-view .proposal-card>*{margin-bottom:12px!important}.transcript-line{grid-template-columns:40px 1fr}.transcript-line p{grid-column:2}.confidence{display:none}}
+/* Multi-select delete in "Uploaded media" */
+.media-select-box{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;background:none;color:#596be4;font-size:17px;cursor:pointer}.media-select-box:disabled{color:#b6bfcc;cursor:not-allowed}
+.proposal-card.is-selected{outline:2px solid #596be4;outline-offset:-2px;background:#f7f8ff}
+.media-delete-selected{height:34px;border:0;background:#dc2626;color:#fff;border-radius:6px;font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px;padding:0 12px;cursor:pointer}.media-delete-selected:hover:not(:disabled){background:#b91c1c}.media-delete-selected:disabled{opacity:.45;cursor:not-allowed}
+.view-toggle:disabled{opacity:.5;cursor:not-allowed}
+
+/* Full-height sidebar and content that scroll independently */
+.workspace-shell{height:100%;min-height:0}
+.workspace-sidebar{height:100%;overflow-y:auto;overscroll-behavior:contain}
+.workspace-main{height:100%;overflow-y:auto;overscroll-behavior:contain}
+.nav-members{margin:2px 0 8px 14px;padding:4px 0 6px 14px;border-left:1px solid #2b3b59}
+.nav-members .team-label{margin:6px 0 8px}.nav-members .mini-person{margin:8px 0}.nav-members .sidebar-empty{margin:4px 0}

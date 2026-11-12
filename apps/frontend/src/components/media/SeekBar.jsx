@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
 import { formatClock } from "../../lib/format";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 /**
  * SeekBar — timeline scrubber with optional evidence markers.
@@ -12,6 +14,7 @@ import { formatClock } from "../../lib/format";
  * }} props
  */
 export default function SeekBar({ currentTime, duration, onSeek, markers = [], disabled = false }) {
+  const t = useT();
   const trackRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const pct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
@@ -61,7 +64,7 @@ export default function SeekBar({ currentTime, duration, onSeek, markers = [], d
       <div
         role="slider"
         tabIndex={disabled ? -1 : 0}
-        aria-label="Seek bar"
+        aria-label={t("Seek bar")}
         aria-disabled={disabled}
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
@@ -85,7 +88,7 @@ export default function SeekBar({ currentTime, duration, onSeek, markers = [], d
             key={m.id}
             type="button"
             data-tip={m.label}
-            aria-label={`Evidence "${m.label}" at ${formatClock(m.timeSec)}`}
+            aria-label={i18nT("Evidence \"{label}\" at {formatClock}", { label: m.label, formatClock: formatClock(m.timeSec) })}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => onSeek(m.timeSec, { play: true })}
             disabled={disabled}

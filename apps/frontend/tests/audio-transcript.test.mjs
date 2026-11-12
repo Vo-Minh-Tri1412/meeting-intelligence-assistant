@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { acceptTranscript, transcriptRows } from "../src/components/meeting/transcriptState.js";
-import { LiveAudioCapture } from "../src/hooks/useLiveAudio.js";
+import { LiveAudioCapture, RETRY_DELAYS_MS } from "../src/hooks/useLiveAudio.js";
+import { friendlyAudioError } from "../src/components/meeting/audioErrors.js";
+import { setCurrentLanguage } from "../src/i18n/translate.js";
 
 const event = (changes = {}) => ({ type: "transcript_segment", segment: {
   schema_version: "0.1.0", meeting_id: "m", segment_id: "s", sequence: 0, revision: 1,
@@ -74,7 +76,7 @@ test("duplicate start is rejected and cleanup never stops WebRTC track", async (
   assert.equal(trackStops, 0); assert.equal(closes, 1);
 });
 
-test("capture Start/Stop/Start reuses the live track and clock, then suspension fails closed", async () => {
+test("capture Start/Stop/Start reuses the live track and clock, then suspension schedules a reconnect", async () => {
   const nodes = [], requests = []; let streamNumber = 0, trackStops = 0, contextCount = 0;
   const track = { readyState: "live", enabled: true, stop: () => trackStops++, addEventListener() {}, removeEventListener() {} };
   class Context {
@@ -114,7 +116,108 @@ test("capture Start/Stop/Start reuses the live track and clock, then suspension 
   assert.notEqual(c.streamId, first); assert.equal(contextCount, 1); assert.equal(trackStops, 0);
   assert.deepEqual(requests.filter((r) => r.event === "audio:begin").map((r) => r.payload.offset_sample), [32000, 64000]);
   c.context.state = "suspended"; c.context.onstatechange();
-  assert.equal(c.phase, "FAILED"); await assert.rejects(c.start()); c.dispose();
+  assert.equal(c.phase, "RECONNECTING"); await assert.rejects(c.start()); c.dispose();
+});
+
+function harness({ startReply = () => ({ type: "START_READY" }) } = {}) {
+  const nodes = [], requests = [], timers = [], states = [];
+  let streamNumber = 0, contexts = 0, clocks = 0;
+  const track = { readyState: "live", enabled: true, addEventListener() {}, removeEventListener() {} };
+  class Context {
+    constructor() { contexts++; this.sampleRate = 16000; this.currentTime = 0; this.state = "running"; this.destination = {}; this.audioWorklet = { addModule: async () => {} }; }
+    async resume() {}
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    close() { this.state = "closed"; }
+  }
+  class Worklet {
+    constructor() {
+      nodes.push(this); this.messages = [];
+      this.port = { postMessage: (data) => {
+        this.messages.push(data);
+        if (data.type === "start") queueMicrotask(() => this.port.onmessage({ data: { type: "started", origin_sample: 0, sample_rate: 16000 } }));
+      } };
+    }
+    connect() {} disconnect() {}
+  }
+  const socket = { emitted: [], emit(...args) { this.emitted.push(args); }, timeout: () => ({ emit: (event, payload, cb) => {
+    requests.push({ event, payload });
+    const base = event === "audio:start" ? startReply(requests.filter((r) => r.event === event).length) : { type: { "audio:begin": "BEGIN_ACK" }[event] };
+    cb(null, { stream_id: event === "audio:start" ? `stream-${++streamNumber}` : payload.stream_id, ...base });
+  } }) };
+  const env = { crypto: { randomUUID: () => `clock-${++clocks}` }, AudioContext: Context, AudioWorkletNode: Worklet,
+    MediaStream: class {}, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {} };
+  const capture = new LiveAudioCapture(socket, "m", () => ({ getAudioTracks: () => [track] }), (s) => states.push(s), env);
+  const settle = () => new Promise((r) => setImmediate(r));
+  return { capture, nodes, requests, timers, states, socket, settle, contexts: () => contexts };
+}
+
+test("mid-meeting failure reconnects with a new audio clock and the server buffer size as credits", async () => {
+  const h = harness(), c = h.capture;
+  c.bufferFrames = 40;
+  await c.start(); await h.settle();
+  assert.equal(c.phase, "RUNNING");
+  assert.equal(h.nodes[0].messages.find((m) => m.type === "start").credits, 40);
+  h.nodes[0].port.onmessage({ data: { type: "error", message: "Capture overrun: no PCM credit" } });
+  assert.equal(c.phase, "RECONNECTING");
+  assert.ok(h.socket.emitted.some(([name]) => name === "audio:abort"));
+  const retry = h.timers.find((t) => t.ms === 1000);
+  await retry.fn(); await h.settle();
+  assert.equal(c.phase, "RUNNING"); assert.equal(c.restarts, 1); assert.equal(h.contexts(), 2);
+  const clocks = h.requests.filter((r) => r.event === "audio:start").map((r) => r.payload.clock_id);
+  assert.deepEqual(clocks, ["clock-1", "clock-2"]);
+  assert.equal(h.states.filter((s) => s.phase === "STARTING").length, 1, "reconnect keeps showing RECONNECTING");
+  c.dispose();
+});
+
+test("reconnect gives up after the retry budget and fatal errors never retry", async () => {
+  const h = harness({ startReply: (n) => (n === 1 ? { type: "START_READY" } : { type: "FAILED", message: "ASR capacity occupied" }) });
+  const c = h.capture;
+  await c.start(); await h.settle();
+  c.fail("Internal ASR disconnected");
+  for (let i = 0; i < RETRY_DELAYS_MS.length; i++) {
+    assert.equal(c.phase, "RECONNECTING");
+    await h.timers.at(-1).fn(); await h.settle();
+  }
+  assert.equal(c.phase, "FAILED"); assert.match(h.states.at(-1).error, /capacity/);
+  assert.deepEqual(h.timers.map((t) => t.ms).filter((ms) => ms !== 20000), RETRY_DELAYS_MS);
+
+  const f = harness(); await f.capture.start(); await f.settle();
+  f.capture.fail("Microphone track ended");
+  assert.equal(f.capture.phase, "FAILED");
+  assert.equal(f.timers.filter((t) => t.ms !== 20000).length, 0);
+});
+
+test("stop while reconnecting cancels the retry; Start works again after FAILED", async () => {
+  const h = harness(), c = h.capture;
+  await c.start(); await h.settle();
+  c.fail("Internal ASR disconnected");
+  await c.stop();
+  assert.equal(c.phase, "STOPPED");
+  c.fail("Python ASR failure");
+  assert.equal(c.phase, "FAILED", "a stopped capture does not auto-restart");
+  await c.start(); await h.settle();
+  assert.equal(c.phase, "RUNNING");
+  c.dispose();
+});
+
+test("worklet credits follow the start message and default to 4", () => {
+  const w = worklet(); w.message({ type: "start", credits: 6 });
+  for (let i = 0; i < 7; i++) w.processor.process([[new Float32Array(1600)]]);
+  assert.equal(w.sent.filter((m) => m.type === "pcm").length, 6); assert.equal(w.sent.at(-1).type, "error");
+  w.message({ type: "credit" });
+  assert.equal(w.processor.credits, 1);
+});
+
+test("ASR errors are friendly, English by default and Vietnamese when selected", () => {
+  assert.match(friendlyAudioError("Capture overrun: no PCM credit"), /can't keep up/);
+  assert.match(friendlyAudioError("Python AUDIO_ACK timeout; consumption uncertain"), /too slowly/);
+  assert.match(friendlyAudioError("Microphone track ended"), /microphone/);
+  assert.match(friendlyAudioError("Meeting already has an ASR producer"), /Someone else/);
+  setCurrentLanguage("vi");
+  assert.match(friendlyAudioError("Capture overrun: no PCM credit"), /không kịp/);
+  setCurrentLanguage("en");
+  assert.equal(friendlyAudioError(""), "");
+  assert.match(friendlyAudioError("weird"), /error/);
 });
 
 for (const outcome of ["ready", "timeout", "missing-model"]) {

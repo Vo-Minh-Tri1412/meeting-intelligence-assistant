@@ -64,9 +64,19 @@ export const corsConfig = {
   credentials: true,
 };
 
+export const liveAnalysisConfig = {
+  autoByDefault: process.env.LIVE_ANALYSIS_AUTO !== "false",
+  intervalMs: [30, 60, 120].includes(Number(process.env.LIVE_ANALYSIS_INTERVAL_S))
+    ? Number(process.env.LIVE_ANALYSIS_INTERVAL_S) * 1000
+    : 60000,
+  profile: process.env.LIVE_ANALYSIS_PROFILE === "deep" ? "deep" : "fast",
+};
+
 export const liveAudioConfig = {
   enabled: process.env.LIVE_AUDIO_ENABLED === "true",
   url: process.env.LIVE_AUDIO_URL || "ws://127.0.0.1:8001/api/internal/live-audio",
   secret: process.env.LIVE_AUDIO_SECRET || "",
   timeoutMs: Number(process.env.LIVE_AUDIO_TIMEOUT_S || 10) * 1000,
+  // 100 ms frames Node may buffer while Python is busy (4..300, default 40 = 4 s).
+  bufferFrames: Number.parseInt(process.env.LIVE_AUDIO_BUFFER_FRAMES || "40", 10),
 };

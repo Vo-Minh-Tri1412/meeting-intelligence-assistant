@@ -7,11 +7,17 @@ import MediaAnalysisPanel from "../components/media/MediaAnalysisPanel";
 import StatusBadge from "../components/common/StatusBadge";
 import { useMediaPlayer } from "../hooks/useMediaPlayer";
 import { findActiveLineIndex } from "../hooks/useTranscriptSync";
-import { getMedia, retryMedia, mediaError } from "../service/mediaApi";
+import { Trash2 } from "lucide-react";
+import { getMedia, retryMedia, mediaError, trashMedia, restoreMedia } from "../service/mediaApi";
+import { emitMediaTrash, trashLabel } from "../service/mediaTrash";
+import { showUndo } from "../service/undoBus";
+import { useT } from "../i18n/I18nProvider";
+import { t as i18nT } from "../i18n/I18nProvider";
 
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing"]);
 
 export default function MediaPlayerPage() {
+  const t = useT();
   const { mediaId } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -20,6 +26,7 @@ export default function MediaPlayerPage() {
   const [error, setError] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     let cancelled = false, timer;
@@ -62,11 +69,31 @@ export default function MediaPlayerPage() {
     }
   }, [mediaId]);
 
+  const remove = async () => {
+    if (!media || deleting) return;
+    setDeleting(true);
+    try {
+      player.pause();
+      const result = await trashMedia([media.id]);
+      const ids = [media.id];
+      showUndo({
+        label: trashLabel([media.title]),
+        durationMs: result.undoWindowMs,
+        restoredLabel: "Media restored.",
+        undo: async () => { await restoreMedia(ids); emitMediaTrash("restored", { ids }); },
+      });
+      navigate("/workspace?view=uploads");
+    } catch (requestError) {
+      setError(mediaError(requestError));
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-base-200">
       <TopBar
         variant="room"
-        title={media?.title || "Uploaded recording"}
+        title={media?.title || i18nT("Uploaded recording")}
         onBack={() => navigate("/workspace?view=uploads")}
         meta={
           media && (
@@ -74,26 +101,36 @@ export default function MediaPlayerPage() {
               <StatusBadge status={media.status} />
               {media.isHost === false && (
                 <span className="hidden rounded-full border border-primary/25 bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary-200 sm:inline-block">
-                  Shared by {media.hostLabel || "Host"} · View-only
+                  {t("Shared by")} {media.hostLabel || i18nT("Host")} {t("· View-only")}
                 </span>
               )}
             </div>
           )
         }
-        actions={<PanelToggleButton open={panelOpen} onClick={() => setPanelOpen(true)} />}
+        actions={
+          <div className="flex items-center gap-2">
+            {media && media.isHost !== false && (
+              <button type="button" className="btn btn-ghost btn-sm text-error" onClick={remove} disabled={deleting}
+                title={t("Delete this recording (can be undone for a few seconds)")}>
+                <Trash2 size={16} /> <span className="hidden sm:inline">{deleting ? i18nT("Deleting…") : i18nT("Delete")}</span>
+              </button>
+            )}
+            <PanelToggleButton open={panelOpen} onClick={() => setPanelOpen(true)} />
+          </div>
+        }
       />
       {error && (
         <div role="alert" className="flex items-center justify-between gap-3 bg-error/10 p-3 text-sm text-error">
           <span>{error}</span>
           <div className="flex gap-2">
-            <button className="btn btn-sm" onClick={() => navigate("/login")}>Sign in</button>
-            <button className="btn btn-sm" onClick={() => setGeneration((value) => value + 1)}>Reload</button>
+            <button className="btn btn-sm" onClick={() => navigate("/login")}>{t("Sign in")}</button>
+            <button className="btn btn-sm" onClick={() => setGeneration((value) => value + 1)}>{t("Reload")}</button>
           </div>
         </div>
       )}
       {!media ? (
         <p className="p-6 text-sm text-base-content/70">
-          {error ? "Please sign in with the account that owns this recording, or return to your workspace." : "Loading recording from server…"}
+          {error ? i18nT("Please sign in with the account that owns this recording, or return to your workspace.") : i18nT("Loading recording from server…")}
         </p>
       ) : (
         <div className="min-h-0 flex-1">

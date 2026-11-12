@@ -1,6 +1,8 @@
 import { useRef } from "react";
 import { ChevronRight, ChevronLeft } from "lucide-react";
 import { useResizablePanel } from "../../hooks/useResizablePanel";
+import { useT } from "../../i18n/I18nProvider";
+import { t as i18nT } from "../../i18n/I18nProvider";
 
 /**
  * ResizableSplitter — draggable vertical divider between main pane and sidebar.
@@ -8,6 +10,7 @@ import { useResizablePanel } from "../../hooks/useResizablePanel";
  * @param {{ children: [React.ReactNode, React.ReactNode] }} props
  */
 export default function ResizableSplitter({ children }) {
+  const t = useT();
   const containerRef = useRef(null);
   const {
     sidebarPct,
@@ -33,7 +36,7 @@ export default function ResizableSplitter({ children }) {
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Drag to resize sidebar"
+        aria-label={t("Drag to resize sidebar")}
         aria-valuenow={Math.round(sidebarPct)}
         aria-valuemin={0}
         aria-valuemax={60}
@@ -62,7 +65,7 @@ export default function ResizableSplitter({ children }) {
         )}
 
         <button
-          aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={isCollapsed ? i18nT("Expand sidebar") : i18nT("Collapse sidebar")}
           onClick={toggleCollapse}
           className={[
             "btn btn-circle btn-xs absolute top-1/2 -translate-y-1/2 -translate-x-1/2",

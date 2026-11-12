@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
 import { canUserViewMedia, extractMediaEmails, isUserMediaHost } from "../media/routes.js";
+import { createSoftDelete } from "../data/softDelete.js";
 
 const OPERATIONS = new Set([
   "create_task",
@@ -64,7 +65,7 @@ function parseEventWindow(startRaw, endRaw) {
   return { start, end };
 }
 
-function findOverlaps(existingEvents, startIso, endIso, excludeId = null) {
+export function findOverlaps(existingEvents, startIso, endIso, excludeId = null) {
   const startMs = Date.parse(startIso);
   const endMs = Date.parse(endIso);
   return existingEvents
@@ -77,7 +78,7 @@ function findOverlaps(existingEvents, startIso, endIso, excludeId = null) {
     .map((ev) => ({ id: ev.id, title: ev.title, start: ev.start, end: ev.end }));
 }
 
-function defaultPythonRunner({ projectRoot }) {
+export function defaultPythonRunner({ projectRoot }) {
   const python = process.env.MEDIA_PYTHON_EXECUTABLE || path.join(
     projectRoot,
     process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python",
@@ -179,8 +180,10 @@ async function queryScopedRows(
   sortSpec,
   limitCount,
 ) {
+  // Soft-deleted rows (waiting for their undo window to pass) are invisible everywhere.
+  const visible = (rows) => rows.filter((row) => !row.deletedAt);
   if (!enableSharedLookup && accessibleProjectIds.size === 0 && accessibleMediaIds.size === 0) {
-    return db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray();
+    return visible(await db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray());
   }
   const emailLower = String(ownerEmail || "").trim().toLowerCase();
   const byId = new Map();
@@ -211,7 +214,7 @@ async function queryScopedRows(
     /* Fallback if test mock does not support $or */
   }
 
-  return [...byId.values()].slice(0, limitCount);
+  return visible([...byId.values()]).slice(0, limitCount);
 }
 
 export async function buildWorkspaceContext(
@@ -372,7 +375,9 @@ export function actionsRouter({
   mediaCollection = null,
   mediaJobs = null,
   projectRoot,
+  loadMeeting = null,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
+  taskTrash = createSoftDelete({ collection: tasksCollection, idField: "id" }),
 }) {
   const router = express.Router();
 
@@ -481,6 +486,19 @@ export function actionsRouter({
       }
     }
 
+    // Live meeting proposals: only the meeting host may apply them.
+    const sourceMeetingId = body.sourceMeetingId ? String(body.sourceMeetingId).trim() : null;
+    let srcMeetingDoc = null;
+    if (sourceMeetingId) {
+      if (!loadMeeting) throw new ActionError(400, "Live meeting approval is not configured.");
+      srcMeetingDoc = await loadMeeting(sourceMeetingId).catch(() => null);
+      if (!srcMeetingDoc) throw new ActionError(404, "Source meeting was not found.");
+      const hostEmail = srcMeetingDoc.owner?.emailId || "";
+      if (hostEmail && hostEmail !== ownerEmail) {
+        throw new ActionError(403, "Only the meeting host can apply live AI proposals.");
+      }
+    }
+
     const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
     const [allTasks, allEvents] = await Promise.all([
       queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500),
@@ -516,6 +534,8 @@ export function actionsRouter({
       resolvedProjectId = requestedProjectId;
     } else if (!requestedProjectId && srcMediaDoc?.projectId && accessibleProjectIds.has(srcMediaDoc.projectId)) {
       resolvedProjectId = srcMediaDoc.projectId;
+    } else if (!requestedProjectId && srcMeetingDoc?.projectId && accessibleProjectIds.has(srcMeetingDoc.projectId)) {
+      resolvedProjectId = srcMeetingDoc.projectId;
     } else if (!requestedProjectId && sourceRunId) {
       try {
         const runsDb = await runsCollection();
@@ -533,9 +553,10 @@ export function actionsRouter({
           .map((m) => m.email)
           .filter(Boolean)
       : [];
-    const mediaParticipantEmails = srcMediaDoc
-      ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])]
-      : [];
+    const mediaParticipantEmails = [
+      ...(srcMediaDoc ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])] : []),
+      ...(Array.isArray(srcMeetingDoc?.participants) ? srcMeetingDoc.participants : []),
+    ];
 
     const buildSharedEmails = (...extraValues) => [
       ...extractMediaEmails([
@@ -759,6 +780,43 @@ export function actionsRouter({
       kind: "event",
       item: cleanPublicRecord(updatedEvent, ownerEmail, ownedProjectIds),
     });
+  }));
+
+  const trashIds = (body) => {
+    const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
+    if (!ids.length || ids.length > 200) throw new ActionError(400, "Select between 1 and 200 tasks.");
+    return ids;
+  };
+
+  // Soft delete tasks (managers only: task owner or project owner); undo within the window.
+  router.post("/tasks/trash", route(async (req, res) => {
+    const ownerEmail = req.session.user.emailId;
+    const ids = trashIds(req.body);
+    const scope = await getUserAccessScope(ownerEmail);
+    const scoped = await queryScopedRows(await tasksCollection(), ownerEmail, scope, { updatedAt: -1 }, 1000);
+    for (const id of ids) {
+      const task = scoped.find((t) => t.id === id);
+      if (!task) throw new ActionError(404, "Task not found.");
+      if (!isRowManager(task, ownerEmail, scope.ownedProjectIds)) {
+        throw new ActionError(403, `Only the task creator or project owner can delete “${task.title}”.`);
+      }
+    }
+    const { undoUntil } = await taskTrash.trash(ids);
+    res.json({ ids, undoUntil, undoWindowMs: taskTrash.undoWindowMs });
+  }));
+
+  router.post("/tasks/restore", route(async (req, res) => {
+    const ownerEmail = req.session.user.emailId;
+    const ids = trashIds(req.body);
+    const scope = await getUserAccessScope(ownerEmail);
+    const tasksDb = await tasksCollection();
+    for (const id of ids) {
+      const task = await tasksDb.findOne({ id });
+      if (!task || !isRowManager(task, ownerEmail, scope.ownedProjectIds)) throw new ActionError(404, "Task not found.");
+    }
+    const restored = await taskTrash.restore(ids);
+    if (restored.length < ids.length) throw new ActionError(410, "The undo window has passed; the task was deleted.");
+    res.json({ ids: restored });
   }));
 
   router.patch("/tasks/:id", route(async (req, res) => {

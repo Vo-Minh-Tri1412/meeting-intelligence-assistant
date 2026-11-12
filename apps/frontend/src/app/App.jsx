@@ -1,6 +1,8 @@
 import { Component } from "react";
 import AppRoutes from "./routes";
 import "../App.css";
+import { t } from "../i18n/I18nProvider";
+import { t as i18nT } from "../i18n/I18nProvider";
 
 class AppErrorBoundary extends Component {
   constructor(props) {
@@ -17,9 +19,9 @@ class AppErrorBoundary extends Component {
       return (
         <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 p-6 text-center">
           <div className="max-w-md rounded-2xl border border-rose-200 bg-white p-6 shadow-lg">
-            <h1 className="text-lg font-bold text-slate-900">Something went wrong in the UI</h1>
+            <h1 className="text-lg font-bold text-slate-900">{t("Something went wrong in the UI")}</h1>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              {this.state.error?.message || "Unexpected rendering error."}
+              {this.state.error?.message || i18nT("Unexpected rendering error.")}
             </p>
             <div className="mt-4 flex justify-center gap-2">
               <button
@@ -30,7 +32,7 @@ class AppErrorBoundary extends Component {
                 }}
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
               >
-                Reload Workspace
+                {t("Reload Workspace")}
               </button>
             </div>
           </div>

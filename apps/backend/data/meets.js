@@ -72,7 +72,8 @@ export const getMeetingsForUser = async (emailId, accessibleProjectIds = []) => 
   }
   return meetsCollection
     .find(
-      { $or: orClauses },
+      // deletedAt: null also matches rows without the field (never deleted).
+      { $or: orClauses, deletedAt: null },
       { projection: { password: 0 } },
     )
     .sort({ _id: -1 })
@@ -84,7 +85,7 @@ export const getStoredMeetId = async (meetId) => {
   meetId = validUUID(meetId);
   const meetsCollection = await meets();
   const meet = await meetsCollection.findOne({ meetId });
-  if (meet == null) {
+  if (meet == null || meet.deletedAt) {
     throw "MeetId Doesn't exist";
   }
   return meet;

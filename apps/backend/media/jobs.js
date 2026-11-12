@@ -3,21 +3,53 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing"]);
+
+/** Kill a worker and its children (ffmpeg); on Windows child.kill() leaves grandchildren running. */
+function defaultKillTree(child) {
+  if (process.platform === "win32" && child.pid) {
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" })
+      .once("error", () => child.kill());
+  } else child.kill("SIGKILL");
+}
 export class MediaError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
 /** One worker at a time; disk snapshots survive page reloads and Node restarts. */
 export class MediaJobs {
-  constructor({ root, launch = spawn, maxPending = 4 }) {
+  constructor({ root, launch = spawn, maxPending = 4, killTree = defaultKillTree }) {
     this.project = path.resolve(root);
     this.root = path.join(this.project, "runtime", "media");
     fs.mkdirSync(this.root, { recursive: true });
     this.launch = launch;
+    this.killTree = killTree;
     this.maxPending = maxPending;
     this.queue = [];
     this.pending = new Set();
     this.active = false;
+    this.running = null; // { id, child, done }
+    this.cancelled = new Set();
+  }
+  /** Stop queued or running work for a media item; resolves once its worker has exited. */
+  async cancel(id) {
+    const queued = this.queue.findIndex((job) => job.id === id);
+    if (queued >= 0) { this.queue.splice(queued, 1); this.pending.delete(id); }
+    if (this.running?.id === id) {
+      this.cancelled.add(id);
+      const { child, done } = this.running;
+      try { this.killTree(child); } catch { /* already exited */ }
+      await done;
+    }
+  }
+  /** Remove a media directory, retrying while Windows still holds files of a just-killed worker. */
+  async removeWhenFree(id, { attempts = 10, delayMs = 300 } = {}) {
+    for (let attempt = 1; ; attempt++) {
+      try { this.remove(id); return; }
+      catch (error) {
+        if (attempt >= attempts || !["EBUSY", "EPERM", "ENOTEMPTY"].includes(error.code)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
   }
   directory(id) {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new MediaError(404, "Media not found.");
@@ -64,17 +96,25 @@ export class MediaJobs {
     const args = ["-m", "meeting_api.media_job", "--job-dir", directory];
     if (analysisOnly) args.push("--analysis-only");
     const log = fs.openSync(path.join(directory, "worker.log"), "a");
-    let finished = false;
+    let finished = false, resolveDone;
+    const done = new Promise((resolve) => { resolveDone = resolve; });
     const finish = (code) => {
       if (finished) return;
       finished = true;
-      const state = this.read(id, "status.json");
-      if (code !== 0 || state?.status !== "ready") this.write(id, "status.json", {
-        ...state, status: "failed",
-        errorMessage: state?.errorMessage || "Worker exited before completion. Check the Python/ASR environment and retry.",
-      });
+      // A cancelled (deleted) item has no status to report; its directory is about to go.
+      if (!this.cancelled.delete(id)) {
+        try {
+          const state = this.read(id, "status.json");
+          if (code !== 0 || state?.status !== "ready") this.write(id, "status.json", {
+            ...state, status: "failed",
+            errorMessage: state?.errorMessage || "Worker exited before completion. Check the Python/ASR environment and retry.",
+          });
+        } catch { /* directory removed meanwhile */ }
+      }
       this.pending.delete(id);
       this.active = false;
+      this.running = null;
+      resolveDone();
       this.pump();
     };
     try {
@@ -82,6 +122,7 @@ export class MediaJobs {
         cwd: this.project, windowsHide: true, stdio: ["ignore", log, log],
         env: { ...process.env, MIA_PROJECT_ROOT: this.project, PYTHONUNBUFFERED: "1" },
       });
+      this.running = { id, child, done };
       child.once("error", () => finish(1));
       child.once("close", finish);
     } catch { finish(1); }

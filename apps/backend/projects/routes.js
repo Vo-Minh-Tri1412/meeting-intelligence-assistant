@@ -8,12 +8,46 @@ import {
   normalizeProjectMembers,
 } from "../data/projects.js";
 import { cleanDisplayName, getDisplayNamesByEmails } from "../data/users.js";
+import { createSoftDelete } from "../data/softDelete.js";
+
+/**
+ * Soft delete for projects. On purge the project goes away but its meetings, recordings, tasks and
+ * events stay in the owners' workspaces; only their projectId link is cleared.
+ */
+export function createProjectTrash({ collection, linkedCollections = {}, ...options }) {
+  return createSoftDelete({
+    collection, idField: "id", ...options,
+    onPurge: async (id) => {
+      for (const getCollection of Object.values(linkedCollections)) {
+        if (getCollection) await (await getCollection()).updateMany({ projectId: id }, { $set: { projectId: null } });
+      }
+    },
+  });
+}
 
 export function projectsRouter({
   projectsCollection,
   usersCollection,
+  trash = createProjectTrash({ collection: projectsCollection }),
 }) {
   const router = express.Router();
+  const ownerOf = (project, email) =>
+    String(project?.ownerEmail || "").toLowerCase() === String(email).toLowerCase();
+  const parseIds = (body) => {
+    const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];
+    if (!ids.length || ids.length > 100) throw new ProjectError(400, "Select between 1 and 100 projects.");
+    return ids;
+  };
+  const trashProjects = async (email, ids) => {
+    const col = await projectsCollection();
+    for (const id of ids) {
+      const existing = await col.findOne({ id });
+      if (!existing || !canAccessProject(existing, email)) throw new ProjectError(404, "Project not found.");
+      if (!ownerOf(existing, email)) throw new ProjectError(403, `Only the creator can delete the project “${existing.name}”.`);
+    }
+    const { undoUntil } = await trash.trash(ids);
+    return { ids, undoUntil, undoWindowMs: trash.undoWindowMs };
+  };
 
   router.use((req, res, next) => {
     if (!req.session?.user?.emailId) {
@@ -98,18 +132,26 @@ export function projectsRouter({
     res.json({ project: cleanPublicProject(merged, nameMap) });
   }));
 
+  // Delete = soft delete with an undo window (see createProjectTrash).
   router.delete("/:id", route(async (req, res) => {
+    const result = await trashProjects(req.session.user.emailId, [req.params.id]);
+    res.json({ deleted: true, id: req.params.id, ...result });
+  }));
+
+  router.post("/trash", route(async (req, res) => {
+    res.json(await trashProjects(req.session.user.emailId, parseIds(req.body)));
+  }));
+
+  router.post("/restore", route(async (req, res) => {
     const email = req.session.user.emailId;
+    const ids = parseIds(req.body);
     const col = await projectsCollection();
-    const existing = await col.findOne({ id: req.params.id });
-    if (!existing || !canAccessProject(existing, email)) {
-      throw new ProjectError(404, "Project not found.");
+    for (const id of ids) {
+      if (!ownerOf(await col.findOne({ id }), email)) throw new ProjectError(404, "Project not found.");
     }
-    if (String(existing.ownerEmail || "").toLowerCase() !== String(email).toLowerCase()) {
-      throw new ProjectError(403, "Only the project creator can delete this project.");
-    }
-    await col.deleteOne({ id: existing.id });
-    res.json({ deleted: true, id: existing.id });
+    const restored = await trash.restore(ids);
+    if (restored.length < ids.length) throw new ProjectError(410, "The undo window has passed; the project was deleted.");
+    res.json({ ids: restored });
   }));
 
   return router;
