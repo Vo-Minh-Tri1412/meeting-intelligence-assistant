@@ -50,22 +50,34 @@ const SignUpForm = () => {
     }
   };
   return (
-    <div className="flex justify-center min-h-screen items-center py-8">
-      <div className="card md:w-1/3 w-full bg-neutral md:rounded-2xl rounded-none text-neutral-content shadow-lg py-10 px-5">
-        <div className="card-body items-center text-center">
-          <h2 className="card-title mb-3 text-3xl">{t("Sign Up")}</h2>
-          <form
-            className="form-control w-full max-w-xs"
-            onSubmit={handleSubmit(sendSignUpCredentials)}
-          >
-            <div className="mb-2">
-              <label htmlFor="displayName" className="label">
+    <div className="auth-page">
+      <div className="auth-orb auth-orb-one" />
+      <div className="auth-orb auth-orb-two" />
+      <div className="auth-orb auth-orb-three" />
+
+      <div className="auth-card">
+        <div className="auth-panel">
+          <div className="auth-brand">
+            <div className="auth-brand-mark">M</div>
+            <div>
+              <p className="auth-kicker">Meeting Intelligence</p>
+              <h1>{t("Create account")}</h1>
+            </div>
+          </div>
+
+          <p className="auth-subtitle">
+            {t("Set up your workspace and start organizing every meeting.")}
+          </p>
+
+          <form className="auth-form" onSubmit={handleSubmit(sendSignUpCredentials)}>
+            <div className="auth-field">
+              <label htmlFor="displayName" className="auth-label">
                 {t("Display Name (shown in meetings & AI tasks)")}
               </label>
               <input
                 type="text"
                 id="displayName"
-                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
+                className="auth-input"
                 placeholder={t("e.g. Minh Trí / Hải Hiên")}
                 {...register("displayName", {
                   required: t("Display name is required"),
@@ -76,20 +88,18 @@ const SignUpForm = () => {
                 })}
               />
               {errors && errors.displayName && (
-                <p className="label text-orange-600">
-                  {errors.displayName.message}
-                </p>
+                <p className="auth-error-inline">{errors.displayName.message}</p>
               )}
             </div>
 
-            <div className="mb-2">
-              <label htmlFor="emailId" className="label">
+            <div className="auth-field">
+              <label htmlFor="emailId" className="auth-label">
                 {t("Email Id:")}{" "}
               </label>
               <input
                 type="email"
                 id="emailId"
-                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
+                className="auth-input"
                 placeholder={t("Add Email Id")}
                 {...register("emailId", {
                   required: t("Email address is required"),
@@ -107,20 +117,18 @@ const SignUpForm = () => {
                 })}
               />
               {errors && errors.emailId && (
-                <p className="label text-orange-600">
-                  {errors.emailId.message}
-                </p>
+                <p className="auth-error-inline">{errors.emailId.message}</p>
               )}
             </div>
 
-            <div className="mb-8">
-              <label htmlFor="password" className="label">
+            <div className="auth-field">
+              <label htmlFor="password" className="auth-label">
                 {t("Password")}{" "}
               </label>
               <input
                 type="password"
                 id="password"
-                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
+                className="auth-input"
                 placeholder={t("Add password")}
                 {...register("password", {
                   required: t("Password is required"),
@@ -134,19 +142,18 @@ const SignUpForm = () => {
                 })}
               />
               {errors && errors.password && (
-                <p className="label text-orange-600">
-                  {errors.password.message}
-                </p>
+                <p className="auth-error-inline">{errors.password.message}</p>
               )}
             </div>
-            <div className="mb-8">
-              <label htmlFor="rePassword" className="label">
+
+            <div className="auth-field">
+              <label htmlFor="rePassword" className="auth-label">
                 {t("Confirm Password")}{" "}
               </label>
               <input
                 type="password"
                 id="rePassword"
-                className="input input-bordered w-full max-w-xs bg-white text-gray-800 placeholder:text-gray-500"
+                className="auth-input"
                 placeholder={t("Confirm password")}
                 {...register("rePassword", {
                   required: t("Password is required"),
@@ -158,28 +165,23 @@ const SignUpForm = () => {
                 })}
               />
               {errors && errors.rePassword && (
-                <p className="label text-orange-600">
-                  {errors.rePassword.message}
-                </p>
+                <p className="auth-error-inline">{errors.rePassword.message}</p>
               )}
             </div>
-            <button className="btn w-2/4 self-center mb-6" type="submit" disabled={submitting}>
+
+            <button className="auth-button" type="submit" disabled={submitting}>
               {submitting ? i18nT("Creating account...") : i18nT("Sign Up!")}
             </button>
           </form>
-          <p className="text-base">
-            {" "}
-            {t("Already have an account?")}{" "}
-            <Link
-              to="/login"
-              className="text-lime-600 hover:text-lime-400 hover:cursor-pointer"
-            >
-              {t("click here")}
-            </Link>{" "}
+
+          <p className="auth-cta">
+            {t("Already have an account?")} {" "}
+            <Link to="/login" className="auth-link">{t("click here")}</Link>{" "}
             {t("to login")}
           </p>
         </div>
-        {error && <p className="text-orange-600">{error}</p>}
+
+        {error && <p className="auth-error">{error}</p>}
       </div>
     </div>
   );

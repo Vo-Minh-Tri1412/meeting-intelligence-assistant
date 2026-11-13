@@ -1,3 +1,168 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@keyframes float-soft {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(0, -12px, 0) scale(1.08); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.75; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.02); }
+}
+
+@layer components {
+  .auth-page {
+    @apply relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 px-4 py-10 text-slate-100;
+    background-image: radial-gradient(circle at top left, rgba(99, 102, 241, 0.3), transparent 30%),
+      radial-gradient(circle at bottom right, rgba(45, 212, 191, 0.22), transparent 28%),
+      linear-gradient(135deg, #020817 0%, #0f172a 42%, #111827 100%);
+  }
+
+  .auth-orb {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(80px);
+    opacity: 0.55;
+    animation: float-soft 12s ease-in-out infinite;
+  }
+
+  .auth-orb-one {
+    top: 10%;
+    left: 15%;
+    width: 16rem;
+    height: 16rem;
+    background: rgba(129, 140, 248, 0.42);
+  }
+
+  .auth-orb-two {
+    right: 12%;
+    bottom: 12%;
+    width: 20rem;
+    height: 20rem;
+    background: rgba(45, 212, 191, 0.25);
+    animation-delay: 1.6s;
+  }
+
+  .auth-orb-three {
+    left: 45%;
+    top: 20%;
+    width: 12rem;
+    height: 12rem;
+    background: rgba(192, 132, 252, 0.22);
+    animation-delay: 2.4s;
+  }
+
+  .auth-card {
+    @apply relative z-10 w-full max-w-xl overflow-hidden rounded-[28px] border border-white/10 bg-slate-900/65 shadow-[0_30px_80px_rgba(15,23,42,0.72)] backdrop-blur-xl;
+  }
+
+  .auth-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.18), rgba(34, 211, 238, 0.08), rgba(15, 23, 42, 0));
+    pointer-events: none;
+  }
+
+  .auth-panel {
+    @apply relative z-10 p-6 sm:p-8 md:p-10;
+  }
+
+  .auth-brand {
+    @apply flex items-center gap-3.5;
+  }
+
+  .auth-brand-mark {
+    @apply grid h-11 w-11 place-items-center rounded-2xl text-lg font-black text-white shadow-lg;
+    background: linear-gradient(135deg, #818cf8 0%, #a78bfa 45%, #5eead4 100%);
+    box-shadow: 0 12px 30px rgba(129, 140, 248, 0.35);
+  }
+
+  .auth-kicker {
+    @apply mb-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-indigo-200/80;
+  }
+
+  .auth-brand h1 {
+    @apply text-2xl font-semibold tracking-[-0.04em] text-white sm:text-3xl;
+  }
+
+  .auth-subtitle {
+    @apply mt-4 text-sm leading-6 text-slate-300;
+  }
+
+  .auth-accounts {
+    @apply mt-6 rounded-2xl border border-white/10 bg-slate-950/30 p-4;
+  }
+
+  .auth-label {
+    @apply mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-slate-300;
+  }
+
+  .auth-account-item {
+    @apply flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5 text-left transition duration-200 hover:border-indigo-300/60 hover:bg-white/10;
+  }
+
+  .auth-account-avatar {
+    @apply grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-indigo-400 to-cyan-300 text-xs font-bold text-slate-950;
+  }
+
+  .auth-divider {
+    @apply mt-4 text-center text-[11px] uppercase tracking-[0.18em] text-slate-400;
+  }
+
+  .auth-form {
+    @apply mt-6 space-y-4;
+  }
+
+  .auth-field {
+    @apply relative;
+  }
+
+  .auth-input {
+    @apply w-full rounded-2xl border border-white/10 bg-slate-950/55 px-4 py-3.5 text-sm text-slate-100 shadow-inner shadow-slate-950/30 outline-none transition duration-200 placeholder:text-slate-500 focus:border-indigo-300/80 focus:ring-2 focus:ring-indigo-400/40;
+  }
+
+  .auth-input:-webkit-autofill,
+  .auth-input:-webkit-autofill:hover,
+  .auth-input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #f8fafc;
+    -webkit-box-shadow: 0 0 0 1000px rgba(2, 6, 23, 0.9) inset;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
+  .auth-button {
+    @apply mt-2 inline-flex w-full items-center justify-center rounded-2xl border border-cyan-200/60 bg-gradient-to-r from-indigo-400 via-violet-500 to-cyan-300 px-4 py-3.5 text-sm font-semibold text-white shadow-[0_18px_50px_rgba(59,130,246,0.42)] transition duration-200 hover:translate-y-[-1px] hover:shadow-[0_22px_52px_rgba(34,211,238,0.38)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-70;
+    animation: pulse-glow 5s ease-in-out infinite;
+  }
+
+  .auth-tertiary {
+    @apply mt-5 inline-flex items-center justify-center text-sm font-medium text-indigo-200 transition hover:text-white;
+  }
+
+  .auth-cta {
+    @apply mt-5 text-center text-sm text-slate-300;
+  }
+
+  .auth-link {
+    @apply font-semibold text-cyan-300 underline decoration-cyan-400/40 underline-offset-4 transition hover:text-cyan-200;
+  }
+
+  .auth-message,
+  .auth-error {
+    @apply border-t border-white/10 px-5 py-3 text-center text-sm text-slate-200;
+  }
+
+  .auth-message {
+    @apply bg-emerald-500/10 text-emerald-300;
+  }
+
+  .auth-error {
+    @apply bg-rose-500/10 text-rose-300;
+  }
+
+  .auth-error-inline {
+    @apply mt-2 text-xs text-rose-300;
+  }
+}

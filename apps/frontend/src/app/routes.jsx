@@ -24,11 +24,12 @@ export default function AppRoutes() {
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={location.pathname}
-        className="h-full"
-        initial={{ opacity: 0 }}
+        className="h-full bg-slate-950"
+        initial={{ opacity: 0.92 }}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        exit={{ opacity: 0.96 }}
         transition={{ duration: 0.18, ease: "easeOut" }}
+        style={{ backgroundColor: "#020817" }}
       >
     <Routes location={location}>
       <Route path="/" element={<Navigate to="/workspace" replace />} />
