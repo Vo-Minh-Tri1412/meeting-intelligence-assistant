@@ -76,3 +76,8 @@ evaluation/reports/**
 **/*.out
 **/*.synctex.gz
 **/*.toc
+
+/runtime/multitrack/
+/experiments/participant_tracks_phase3_1/private_evidence/
+/experiments/participant_tracks_phase3/private_evidence/
+/experiments/participant_tracks_phase3_1/*.xml

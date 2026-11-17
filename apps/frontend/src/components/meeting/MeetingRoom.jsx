@@ -1,3 +1,4 @@
+import MultiTrackRoom from './MultiTrackRoom.jsx';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
@@ -1199,4 +1200,6 @@ function MeetingRoom() {
   );
 }
 
-export default MeetingRoom;
+export default function MeetingRoomEntry() {
+  return import.meta.env.VITE_MULTITRACK_CAPTURE_ENABLED === 'true' && new URLSearchParams(window.location.search).get('multitrack') === '1' ? <MultiTrackRoom /> : <MeetingRoom />;
+}

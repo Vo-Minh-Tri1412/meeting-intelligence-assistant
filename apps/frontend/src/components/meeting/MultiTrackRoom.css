@@ -1,0 +1,17 @@
+.meeting-room.multitrack-room { display:block; min-height:100vh; overflow:auto; background:#f4f7fa; color:#172b4d; line-height:1.55; }
+.multitrack-room h1 { font-size:1.6rem; font-weight:700; }
+.multitrack-room h2 { font-size:1.2rem; font-weight:650; margin-bottom:.5rem; }
+.multitrack-room h3,.multitrack-room h4 { font-weight:650; margin-top:1rem; }
+.multitrack-room section { padding:1rem; margin:1rem 0; border:1px solid #cbd5e1; border-radius:.65rem; background:#fff; }
+.multitrack-room button { display:inline-block; margin:.4rem .5rem .4rem 0; padding:.5rem .8rem; background:#fff; color:#16375b; border:1px solid #91a6bf; border-radius:.4rem; }
+.multitrack-room button:disabled { opacity:.5; cursor:not-allowed; }
+.multitrack-room button:not(:disabled):hover { background:#e7f1fb; }
+.multitrack-room a { color:#075fae; text-decoration:underline; }
+.multitrack-room textarea { display:block; width:min(100%,36rem); min-height:8rem; padding:.5rem; color:#172b4d; background:#fff; border:1px solid #91a6bf; }
+.multitrack-room label { display:block; margin:.5rem 0; }
+.multitrack-room input[type=checkbox] { width:auto; margin-right:.5rem; }
+.multitrack-room [role=alert] { padding:.65rem; color:#84250e; background:#fff0e9; border:1px solid #e0b3a4; }
+.multitrack-room figure { margin:.5rem; color:#172b4d; }
+.multitrack-room figure video { height:5rem; background:#e4eaf1; border-radius:.4rem; }
+.multitrack-room details { margin:1rem 0; }
+.multitrack-room summary { cursor:pointer; font-weight:600; }

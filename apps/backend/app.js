@@ -1,3 +1,4 @@
+import { installMultiTrack } from './multitrack/service.js';
 import express from "express";
 import { registerMeetingHandlers } from "./websocket/meetingHandlers.js";
 import { getStoredMeetId, updateStoredMeetInfo } from "./data/meets.js";
@@ -153,6 +154,7 @@ app.use("/meeting", meetingTrashRouter({
   isActive: (meetId) => (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0,
 }));
 app.use("/user", savedAccountsRouter({ tokens: accountTokens, getUser }));
+const multiTrack = installMultiTrack(app, io, { enabled: process.env.MULTITRACK_CAPTURE_ENABLED === 'true', root: path.resolve(fileURLToPath(new URL('../../', import.meta.url))), getMeeting: getStoredMeetId });
 configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {
@@ -169,6 +171,7 @@ io.on("connect", (socket) => {
   });
 
   const onLeave = liveAudioRelay.register(socket);
+  multiTrack.register(socket);
   registerLiveHandlers(socket, liveAnalyzer, { loadMeeting: getStoredMeetId, verifyApplied: verifyLiveApplied });
   registerMeetingHandlers(io, socket, getStoredMeetId, {
     onLeave,
