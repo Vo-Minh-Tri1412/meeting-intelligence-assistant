@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import gsap from "gsap";
 import {
   AlertCircle, Bell, BellOff, Loader2, Pause, Play, Sparkles, Zap,
 } from "lucide-react";
@@ -57,7 +58,14 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
 
   return (
     <div className="live-status">
-      <div className={`live-state live-state--${status.state}`} role="status">{stateText}</div>
+      <div className="live-status-heading">
+        <div className={`live-state live-state--${status.state}`} role="status">{stateText}</div>
+        {asrRunning && (
+          <span className="live-asr-indicator">
+            <i aria-hidden="true" /> {t("ASR live")}
+          </span>
+        )}
+      </div>
       <div className="live-status-meta">
         <span>{t("Last run:")} {clock(status.lastRunAt)}</span>
         {wait !== null && status.state !== "analyzing" && <span>{t("Next run: ~")}{wait}s</span>}
@@ -135,8 +143,24 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
   const t = useT();
   const { state } = live;
   const [tab, setTab] = useState("proposals");
+  const cardsRef = useRef(null);
+  const animatedCards = useRef(new Set());
   const cards = useMemo(() => sortedCards(state), [state]);
   const pendingCount = cards.filter((c) => c.status === "pending").length;
+
+  useLayoutEffect(() => {
+    if (tab !== "proposals" || !cardsRef.current) return;
+    const newCards = cards
+      .filter((card) => !animatedCards.current.has(card.id))
+      .map((card) => cardsRef.current.querySelector(`[data-card-id="${CSS.escape(card.id)}"]`))
+      .filter(Boolean);
+    if (!newCards.length) return;
+    newCards.forEach((card) => animatedCards.current.add(card.dataset.cardId));
+    gsap.fromTo(newCards, { opacity: 0, y: -12, scale: 0.96 }, {
+      opacity: 1, y: 0, scale: 1, duration: 0.42, stagger: 0.06,
+      ease: "power2.out", clearProps: "transform",
+    });
+  }, [cards, tab]);
 
   useEffect(() => {
     if (!focusCardId) return undefined;
@@ -159,7 +183,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
           {t("History")}
         </button>
       </div>
-      <div className="live-panel-body">
+      <div ref={cardsRef} className="live-panel-body">
         {tab === "proposals" && (
           <AnimatePresence initial={false} mode="popLayout">
             {cards.map((card) => (

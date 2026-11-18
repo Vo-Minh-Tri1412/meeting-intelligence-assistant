@@ -109,6 +109,7 @@ export default {
     "Approved workspace deliverable.": "Đầu việc đã duyệt.",
     "Approved-on date": "Ngày duyệt",
     "Approved:": "Đã duyệt:",
+    "ASR live": "ASR trực tiếp",
     "ASR server ACK (ms, p50/p95/max)": "Máy chủ ASR xác nhận (ms, p50/p95/max)",
     "ASR speed metrics": "Số đo tốc độ ASR",
     "Assign task project": "Gán dự án cho task",

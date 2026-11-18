@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import { Activity, Play, Square } from "lucide-react";
 import { friendlyAudioError } from "./audioErrors.js";
 import "./TranscriptPanel.css";
@@ -47,6 +48,7 @@ export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles =
   const t = useT();
   const listRef = useRef(null);
   const stickToBottom = useRef(true);
+  const animatedSegments = useRef(new Set());
   const [showStats, setShowStats] = useState(false);
 
   const onScroll = () => {
@@ -57,6 +59,17 @@ export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles =
   useLayoutEffect(() => {
     const el = listRef.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const newRows = liveAudio.rows
+      .filter((segment) => !animatedSegments.current.has(segment.segment_id))
+      .map((segment) => el.querySelector(`[data-segment-id="${CSS.escape(segment.segment_id)}"]`))
+      .filter(Boolean);
+    if (!newRows.length) return;
+    newRows.forEach((row) => animatedSegments.current.add(row.dataset.segmentId));
+    gsap.fromTo(newRows, { opacity: 0, x: -10 }, {
+      opacity: 1, x: 0, duration: 0.3, stagger: 0.025, ease: "power2.out",
+      clearProps: "transform",
+    });
   }, [liveAudio.rows]);
 
   useEffect(() => { stickToBottom.current = true; }, [subtitles]);
