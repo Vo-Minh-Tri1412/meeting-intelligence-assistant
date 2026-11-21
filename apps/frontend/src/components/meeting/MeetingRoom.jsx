@@ -149,7 +149,7 @@ function MeetingRoom() {
   const [selfEmail, setSelfEmail] = useState("");
   const [meetingTitle, setMeetingTitle] = useState("");
   const [projectName, setProjectName] = useState("");
-  const [isHostState, setIsHostState] = useState(true);
+  const [isHostState, setIsHostState] = useState(false);
 
   const [remotePeers, setRemotePeers] = useState([]);
   const [socketReady, setSocketReady] = useState(false);
@@ -197,7 +197,9 @@ function MeetingRoom() {
           if (matched.name) setMeetingTitle(matched.name);
           const ownerEmail = matched.owner?.emailId || "";
           hostEmailRef.current = ownerEmail;
-          const hostFlag = !ownerEmail || ownerEmail === email;
+          const normalizedOwnerEmail = String(ownerEmail).trim().toLowerCase();
+          const normalizedEmail = email.trim().toLowerCase();
+          const hostFlag = !normalizedOwnerEmail || normalizedOwnerEmail === normalizedEmail;
           isHostRef.current = hostFlag;
           setIsHostState(hostFlag);
           if (matched.projectId) {
@@ -764,12 +766,7 @@ function MeetingRoom() {
     },
   };
 
-  // Determine if Host is currently connected among remote peers
-  const hostStillConnectedRemotely =
-    !isHostState &&
-    Boolean(hostEmailRef.current) &&
-    remotePeers.some((p) => p.name === hostEmailRef.current);
-  const canSynthesizeOnExit = isHostState || !remoteEverJoinedRef.current || !hostStillConnectedRemotely;
+  const canSynthesizeOnExit = isHostState;
 
   const endMeeting = async () => {
     if (endingRef.current) return;
@@ -777,10 +774,15 @@ function MeetingRoom() {
     setError("");
 
     if (["RUNNING", "RECONNECTING"].includes(liveAudio.phase)) await liveAudio.stop();
-    const shouldSave =
-      isHostRef.current ||
-      !remoteEverJoinedRef.current ||
-      ![...peersRef.current.values()].some((p) => p.name === hostEmailRef.current);
+    if (!isHostRef.current) {
+      socketRef.current?.emit("meeting:leave", meetingId);
+      socketRef.current?.disconnect();
+      for (const entry of peersRef.current.values()) entry.pc.close();
+      peersRef.current.clear();
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      navigate("/workspace?view=meetings", { replace: true });
+      return;
+    }
 
     const captured = await capture.finalize();
 
@@ -791,7 +793,7 @@ function MeetingRoom() {
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
 
     const shouldSynthesize =
-      shouldSave &&
+      isHostRef.current &&
       captured &&
       captured.masterBlob.size > 0 &&
       captured.durationMs >= 1500 &&

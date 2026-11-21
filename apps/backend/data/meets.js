@@ -4,12 +4,16 @@ import hash from "../utils/encryption.js";
 
 export const MAX_MEETING_PARTICIPANTS = 6;
 
+export function normalizeMeetingEmail(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
 export function getMeetingParticipants(meet) {
   if (!meet) return [];
   const raw = Array.isArray(meet.participants)
     ? meet.participants
     : [meet.owner?.emailId, meet.user?.emailId];
-  return Array.from(new Set(raw.filter(Boolean)));
+  return Array.from(new Set(raw.map(normalizeMeetingEmail).filter(Boolean)));
 }
 
 export const storeMeetId = async (
@@ -94,6 +98,7 @@ export const getStoredMeetId = async (meetId) => {
 export const updateStoredMeetInfo = async (meetId, emailId) => {
   meetId = validUUID(meetId);
   emailId = validEmail(emailId);
+  emailId = normalizeMeetingEmail(emailId);
 
   const meetsCollection = await meets();
   const existing = await meetsCollection.findOne({ meetId });

@@ -1,4 +1,8 @@
-import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS } from "../data/meets.js";
+import {
+  getMeetingParticipants,
+  MAX_MEETING_PARTICIPANTS,
+  normalizeMeetingEmail,
+} from "../data/meets.js";
 
 function cleanName(value) {
   if (!value || typeof value !== "string") return "";
@@ -25,8 +29,18 @@ export function registerMeetingHandlers(
   const leave = () => {
     const room = socket.data.meetingRoom;
     if (!room) return;
+    if (socket.data.isMeetingHost) {
+      socket.to(room).emit("meeting:ended-by-host", {
+        meetingId: room.startsWith("meeting:")
+          ? room.slice("meeting:".length)
+          : null,
+        mediaId: null,
+        hostEmail: socket.data.meetingName,
+      });
+    }
     onLeave();
     socket.data.meetingRoom = undefined;
+    socket.data.isMeetingHost = false;
     socket.leave(room);
     socket.to(room).emit("meeting:peer-left", {
       socketId: socket.id,
@@ -48,17 +62,18 @@ export function registerMeetingHandlers(
       const sessionDisplayName = cleanName(socket.request.session?.user?.displayName);
       const meeting = await getMeeting(meetingId);
       let roster = getMeetingParticipants(meeting);
+      const normalizedEmail = normalizeMeetingEmail(email);
       if (!email) {
         socket.emit("meeting:error", { message: "You are not authorized to join this meeting." });
         return;
       }
-      if (!roster.includes(email) && meeting.projectId && claimProjectParticipant) {
+      if (!roster.includes(normalizedEmail) && meeting.projectId && claimProjectParticipant) {
         const claimed = await claimProjectParticipant(meeting, email).catch(() => false);
         if (claimed) {
-          roster = Array.from(new Set([...roster, email]));
+          roster = Array.from(new Set([...roster, normalizedEmail]));
         }
       }
-      if (!roster.includes(email)) {
+      if (!roster.includes(normalizedEmail)) {
         socket.emit("meeting:error", { message: "You are not authorized to join this meeting." });
         return;
       }
@@ -99,13 +114,14 @@ export function registerMeetingHandlers(
         .filter(Boolean);
       const participants = peers.map((peer) => peer.name);
       const hostEmail = meeting.owner?.emailId || "";
+      const normalizedHostEmail = normalizeMeetingEmail(hostEmail);
       const joinedPayload = {
         participants,
         peers,
         selfSocketId: socket.id,
         selfEmail: email,
         selfDisplayName: resolvedSelfName,
-        isHost: !hostEmail || hostEmail === email,
+        isHost: !normalizedHostEmail || normalizedHostEmail === normalizedEmail,
         hostEmail,
         meetingTitle: meeting.name || "",
         projectId: meeting.projectId || null,
@@ -121,6 +137,7 @@ export function registerMeetingHandlers(
       socket.data.meetingRoom = room;
       socket.data.meetingName = email;
       socket.data.displayName = resolvedSelfName;
+      socket.data.isMeetingHost = joinedPayload.isHost;
       await socket.join(room);
       socket.emit("meeting:joined", joinedPayload);
       socket.to(room).emit("meeting:peer-joined", {
@@ -175,7 +192,9 @@ export function registerMeetingHandlers(
     try {
       const meeting = await getMeeting(meetingId);
       const hostEmail = meeting?.owner?.emailId || "";
-      if (hostEmail && hostEmail !== socket.data.meetingName) return;
+      const normalizedHostEmail = normalizeMeetingEmail(hostEmail);
+      const normalizedSenderEmail = normalizeMeetingEmail(socket.data.meetingName);
+      if (normalizedHostEmail && normalizedHostEmail !== normalizedSenderEmail) return;
       socket.to(room).emit("meeting:ended-by-host", {
         meetingId,
         mediaId: typeof mediaId === "string" ? mediaId : null,

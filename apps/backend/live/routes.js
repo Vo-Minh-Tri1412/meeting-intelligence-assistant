@@ -2,7 +2,7 @@
 //   GET  /live/meetings/:meetingId/proposals            → { isHost, cards }
 //   POST /live/meetings/:meetingId/proposals/:id/decision { status: applied|dismissed|pending } (host only)
 import express from "express";
-import { getMeetingParticipants } from "../data/meets.js";
+import { getMeetingParticipants, normalizeMeetingEmail } from "../data/meets.js";
 import { isMeetingHost } from "./socketHandlers.js";
 
 export function liveRouter({ analyzer, loadMeeting, verifyApplied }) {
@@ -20,7 +20,7 @@ export function liveRouter({ analyzer, loadMeeting, verifyApplied }) {
       return null;
     }
     const isHost = isMeetingHost(meeting, email);
-    if (!isHost && !getMeetingParticipants(meeting).includes(email)) {
+    if (!isHost && !getMeetingParticipants(meeting).includes(normalizeMeetingEmail(email))) {
       res.status(403).json({ msg: "You are not part of this meeting." });
       return null;
     }

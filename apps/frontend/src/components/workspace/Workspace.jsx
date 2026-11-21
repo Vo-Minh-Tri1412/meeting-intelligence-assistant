@@ -3,7 +3,7 @@ import { gsap } from "gsap";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
   FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiPlus,
-  FiRefreshCw, FiSearch, FiUploadCloud, FiUsers, FiX,
+  FiRefreshCw, FiSearch, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -30,7 +30,6 @@ import {
 import StatusBadge, { PROCESSING_STATUSES } from "../common/StatusBadge";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
-import UploadModal from "../modals/UploadModal";
 import AccountMenu from "../shell/AccountMenu";
 import { useI18n } from "../../i18n/I18nProvider";
 import TranscriptLabPanel from "./TranscriptLabPanel";
@@ -96,7 +95,6 @@ function Workspace() {
   // Modals
   const [showNewMeeting, setShowNewMeeting] = useState(false);
   const [showJoinMeeting, setShowJoinMeeting] = useState(false);
-  const [showUpload, setShowUpload] = useState(false);
   const [showNewTask, setShowNewTask] = useState(false);
   const [showNewEvent, setShowNewEvent] = useState(false);
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -831,9 +829,6 @@ function Workspace() {
         </div>
 
         <nav className="workspace-nav" aria-label={t("Workspace views")}>
-          <button onClick={() => setShowUpload(true)}>
-            <FiUploadCloud /><span>{t("Upload video / audio")}</span>
-          </button>
           {[
             ["Projects", FiFolder, projects.length],
             ["Tasks & deadlines", FiCheckCircle, openTasksCount],
@@ -870,12 +865,6 @@ function Workspace() {
           ))}
         </nav>
       </aside>
-      <UploadModal
-        open={showUpload}
-        projects={projects}
-        defaultProjectId={selectedProjectId}
-        onClose={() => { setShowUpload(false); loadUploads(true); }}
-      />
 
       <main className="workspace-main">
         <header className="workspace-header">
@@ -905,9 +894,6 @@ function Workspace() {
             </button>
             <button className="new-meeting-button" onClick={() => selectView("Projects")}>
               <FiFolder /> {t("Projects")}
-            </button>
-            <button className="new-meeting-button" onClick={() => setShowUpload(true)}>
-              <FiUploadCloud /> {t("Upload media")}
             </button>
             <button className="new-meeting-button" onClick={() => openNewMeetingModal()}>
               <FiPlus /> {t("New meeting")}
@@ -1160,7 +1146,7 @@ function Workspace() {
                 <span className={`live-pulse ${hasBusyUploads ? "" : "offline"}`} />
                 <div>
                   <strong>{hasBusyUploads ? i18nT("Processing media in background") : i18nT("Media pipeline idle")}</strong>
-                  <span>{hasBusyUploads ? i18nT("Auto-refreshing status every 3 seconds") : i18nT("Upload an audio or video file to transcribe and analyze")}</span>
+                  <span>{hasBusyUploads ? i18nT("Auto-refreshing status every 3 seconds") : i18nT("Meeting recordings are managed here")}</span>
                 </div>
               </div>
               <div className="status-metric"><span>{t("UPLOADS")}</span><strong>{scopedUploads.length}</strong></div>
@@ -1173,7 +1159,7 @@ function Workspace() {
 
             <div className="content-toolbar">
               <div>
-                <h2>{t("Recorded & uploaded meetings")}</h2>
+                <h2>{t("Meeting recordings")}</h2>
                 <span className="section-count">{filteredUploads.length} {t("records")}</span>
               </div>
               <div className="toolbar-controls">
@@ -1268,16 +1254,12 @@ function Workspace() {
 
             {!filteredUploads.length && (
               <section className="empty-state-panel">
-                <div className="empty-icon"><FiUploadCloud /></div>
                 <h2>{query.trim() ? i18nT("No matching uploads") : i18nT("No uploaded media yet")}</h2>
                 <p>
                   {query.trim()
                     ? i18nT("No uploaded recording matched \"{value}\".", { value: query.trim() })
-                    : i18nT("Upload a meeting video or WAV/MP3 audio file to run ASR transcription and Gemini 3.5 Flash HIGH analysis.")}
+                    : i18nT("Meeting recordings will appear here after a meeting ends.")}
                 </p>
-                <button className="new-meeting-button" onClick={() => setShowUpload(true)}>
-                  <FiUploadCloud /> {t("Upload video / audio")}
-                </button>
               </section>
             )}
           </>
