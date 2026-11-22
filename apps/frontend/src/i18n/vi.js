@@ -389,6 +389,7 @@ export default {
     "Manage": "Quản lý",
     "Managed by {hostLabel}": "Do {hostLabel} quản lý",
     "Manual": "Thủ công",
+    "Voice phrase": "Cụm từ kích hoạt",
     "Map your account (": "Gắn tài khoản (",
     "Map your Gmail to your Display Name for transcripts & AI": "Gắn Gmail với tên hiển thị cho transcript & AI",
     "Mark done": "Đánh dấu xong",

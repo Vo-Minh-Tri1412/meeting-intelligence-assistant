@@ -2,11 +2,18 @@
 // runs the existing transcript job, merges proposals into persistent "cards"
 // and broadcasts changes to the meeting room over socket.io.
 import { randomUUID } from "node:crypto";
-import { draftChanged, findMatchingCard } from "./dedupe.js";
+import { draftChanged, findMatchingCard, normalizeTitle } from "./dedupe.js";
 
 export const INTERVAL_CHOICES = [30000, 60000, 120000];
 const MAX_TRANSCRIPT_CHARS = 50000;
 const HISTORY_LIMIT = 5;
+const TRIGGER_PREFIX = "tro ly phan tich";
+
+function isTriggerPhrase(text) {
+  const words = text.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu);
+  // Keep the last word's accent distinction: “ngày mai” is not “ngay”.
+  return words?.[4] === "ngay" && normalizeTitle(words.slice(0, 4).join(" ")) === TRIGGER_PREFIX;
+}
 
 export function createLiveAnalyzer({
   io,
@@ -30,7 +37,8 @@ export function createLiveAnalyzer({
     let s = states.get(meetingId);
     if (s) return s;
     s = {
-      meetingId, segments: new Map(), newFinal: 0, windowStart: null, lastRunAt: null,
+      meetingId, segments: new Map(), pending: new Map(), windowStart: null, lastRunAt: null,
+      phraseSegments: new Set(), pendingPhrase: false,
       running: false, auto: autoByDefault, intervalMs: defaultIntervalMs, lastError: null,
       originMs: null, cards: new Map(),
     };
@@ -51,9 +59,9 @@ export function createLiveAnalyzer({
       auto: s.auto,
       intervalMs: s.intervalMs,
       lastRunAt: iso(s.lastRunAt),
-      nextRunAt: s.auto && s.newFinal > 0 && base != null ? iso(base + s.intervalMs) : null,
+      nextRunAt: s.auto && s.pending.size && base != null ? iso(base + s.intervalMs) : null,
       lastError: s.lastError,
-      pendingSegments: s.newFinal,
+      pendingSegments: s.pending.size,
       segmentCount: s.segments.size,
     };
   }
@@ -61,26 +69,38 @@ export function createLiveAnalyzer({
 
   function tick(s) {
     if (!s.running && roomSize(s.meetingId) === 0) return dispose(s.meetingId);
-    if (!s.auto || s.running || s.newFinal === 0) return;
-    if (now() - (s.lastRunAt ?? s.windowStart) >= s.intervalMs) run(s, "auto", null);
+    if (!s.auto || s.running || !s.pending.size) return;
+    if (s.pendingPhrase) return run(s, "phrase", null);
+    if (now() - (s.lastRunAt ?? s.windowStart) >= s.intervalMs) return run(s, "auto", null);
+  }
+
+  function runQueuedPhrase(s) {
+    if (s.auto && !s.running && s.pendingPhrase && roomSize(s.meetingId) > 0) {
+      void run(s, "phrase", null);
+    }
   }
 
   function onTranscript(meetingId, event) {
     const seg = event?.segment;
-    if (!seg?.segment_id || typeof seg.text !== "string") return;
+    if (!seg?.segment_id || !seg.is_final || typeof seg.text !== "string" || !seg.text.trim()) return;
     const s = ensure(meetingId);
     const prev = s.segments.get(seg.segment_id);
-    s.segments.set(seg.segment_id, {
+    if (prev && seg.revision <= prev.revision) return;
+    const final = {
       segment_id: seg.segment_id, revision: seg.revision, start_ms: seg.start_ms,
       end_ms: seg.end_ms, speaker_id: seg.speaker_id, text: seg.text, is_final: seg.is_final,
-    });
+    };
+    s.segments.set(seg.segment_id, final);
     if (s.originMs == null) s.originMs = now() - (seg.start_ms || 0);
-    const changed = !prev || !prev.is_final || prev.revision !== seg.revision || prev.text !== seg.text;
-    if (seg.is_final && changed) {
-      if (s.windowStart == null) s.windowStart = now();
-      s.newFinal += 1;
-      if (s.newFinal === 1) emitStatus(s);
+    if (s.windowStart == null) s.windowStart = now();
+    const wasEmpty = !s.pending.size;
+    s.pending.set(seg.segment_id, final);
+    if (s.auto && !s.phraseSegments.has(seg.segment_id) && isTriggerPhrase(seg.text)) {
+      s.phraseSegments.add(seg.segment_id);
+      s.pendingPhrase = true;
+      runQueuedPhrase(s);
     }
+    if (wasEmpty && !s.running) emitStatus(s);
   }
 
   function buildSegments(s) {
@@ -134,8 +154,9 @@ export function createLiveAnalyzer({
     const segments = buildSegments(s);
     if (!segments.length) return { ok: false, message: "No transcript to analyze yet." };
     s.running = true;
-    const consumed = s.newFinal;
-    s.newFinal = 0;
+    const consumed = s.pending;
+    s.pending = new Map();
+    s.pendingPhrase = false;
     s.lastRunAt = now();
     emitStatus(s);
     const run = {
@@ -149,7 +170,7 @@ export function createLiveAnalyzer({
       const context = await loadContext(meeting?.owner?.emailId || "", meeting);
       const result = await runJob({
         meetingId: s.meetingId, profile, meetingStartedAt: iso(s.originMs),
-        segments, workspaceContext: context,
+        segments, workspaceContext: context, analysisMode: "live",
       });
       const batch = result?.proposal_batch;
       if (!batch && result?.assistant_error) throw new Error(String(result.assistant_error));
@@ -165,13 +186,14 @@ export function createLiveAnalyzer({
       run.status = "failed";
       run.error = String(error?.message || error).slice(0, 300);
       s.lastError = run.error;
-      s.newFinal += consumed;
+      s.pending = new Map([...consumed, ...s.pending]);
     } finally {
       run.finishedAt = iso(now());
-      s.running = false;
       await store.saveRun(run).catch(() => {});
+      s.running = false;
       emit(s.meetingId, "live:run", run);
       emitStatus(s);
+      runQueuedPhrase(s);
     }
     return { ok: run.status === "ok", run, message: run.error || undefined };
   }
@@ -189,7 +211,10 @@ export function createLiveAnalyzer({
       if (!INTERVAL_CHOICES.includes(intervalMs)) return { ok: false, message: "Invalid interval." };
       s.intervalMs = intervalMs;
     }
-    if (auto !== undefined) s.auto = Boolean(auto);
+    if (auto !== undefined) {
+      s.auto = Boolean(auto);
+      if (!s.auto) s.pendingPhrase = false;
+    }
     emitStatus(s);
     return { ok: true, status: status(s) };
   }

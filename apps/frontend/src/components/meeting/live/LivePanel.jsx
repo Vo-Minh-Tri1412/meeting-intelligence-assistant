@@ -16,7 +16,7 @@ const INTERVALS = [
 ];
 
 const NEW_WINDOW_MS = 2 * 60 * 1000;
-const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual" };
+const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual", phrase: "Voice phrase" };
 
 function clock(iso) {
   const t = Date.parse(iso || "");

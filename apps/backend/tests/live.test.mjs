@@ -29,12 +29,20 @@ test("findMatchingCard follows supersedes_proposal_id and prefers pending cards"
   assert.equal(findMatchingCard(cards, draft({ title: "khác hẳn", supersedes_proposal_id: "x" })).id, "a");
 });
 
-function fixture(results) {
+function fixture(results, options = {}) {
   const emitted = [];
   const saved = new Map();
   const runs = [];
+  const jobs = [];
+  let onRun;
   let clock = 1_000_000;
-  const io = { to: () => ({ emit: (event, payload) => emitted.push({ event, payload }) }) };
+  const io = { to: (room) => ({ emit: (event, payload) => {
+    emitted.push({ room, event, payload });
+    if (event === "live:run" && onRun) {
+      onRun(payload);
+      onRun = null;
+    }
+  } }) };
   const analyzer = createLiveAnalyzer({
     io,
     store: {
@@ -43,9 +51,11 @@ function fixture(results) {
       saveRun: async (r) => runs.push(r),
       listRuns: async () => runs,
     },
-    runJob: async () => {
-      const next = results.shift();
+    runJob: async (payload) => {
+      jobs.push(payload);
+      const next = await results.shift();
       if (next instanceof Error) throw next;
+      if (next && !Array.isArray(next)) return next;
       return { proposal_batch: { summary: "ok", result: "proposals", proposals: next } };
     },
     loadMeeting: async () => ({ owner: { emailId: "host@x.com" } }),
@@ -54,11 +64,15 @@ function fixture(results) {
     tickMs: 1e9,
     now: () => clock,
     roomSize: () => 1,
+    ...options,
   });
-  const say = (id, text) => analyzer.onTranscript("m1", {
-    segment: { segment_id: id, revision: 1, start_ms: 0, end_ms: 10, speaker_id: null, text, is_final: true },
+  const say = (id, text, fields = {}, meetingId = "m1") => analyzer.onTranscript(meetingId, {
+    segment: { segment_id: id, revision: 1, start_ms: 0, end_ms: 10, speaker_id: null, text, is_final: true, ...fields },
   });
-  return { analyzer, emitted, saved, runs, say, tick: (ms) => { clock += ms; } };
+  return {
+    analyzer, emitted, saved, runs, jobs, say, tick: (ms) => { clock += ms; },
+    nextRun: () => new Promise((resolve) => { onRun = resolve; }),
+  };
 }
 
 test("analyzer creates, merges and ignores decided proposals across runs", async () => {
@@ -108,6 +122,51 @@ test("auto run waits for the interval and respects pause", async () => {
   assert.equal(status.state, "paused");
   assert.equal(status.nextRunAt, null);
   assert.equal(f.analyzer.updateSettings("m1", { intervalMs: 45_000 }).ok, false);
+  f.analyzer.dispose("m1");
+});
+
+test("a finalized voice phrase starts one immediate room-local run", async () => {
+  const f = fixture([[], []]);
+  f.say("s1", "Trợ lý, phân tích ngay", { is_final: false });
+  f.say("s2", "Đừng nói trợ lý phân tích ngay.");
+  f.say("s3", "Trợ lý, phân tích ngày mai.");
+  f.analyzer.updateSettings("m1", { auto: false });
+  f.say("s4", "Trợ lý, phân tích ngay.");
+  assert.equal(f.jobs.length, 0);
+
+  f.analyzer.updateSettings("m1", { auto: true });
+  const first = f.nextRun();
+  f.say("command", "TRỢ LÝ! Phân tích ngay. Kiểm tra lịch họp.");
+  assert.equal((await first).trigger, "phrase");
+  assert.equal(f.jobs[0].analysisMode, "live");
+  assert.ok(!f.jobs[0].segments.some((segment) => segment.segment_id === "s1"));
+  f.say("command", "Trợ lý, phân tích ngay.");
+  f.say("command", "Trợ lý, phân tích ngay nhé.", { revision: 2 });
+  assert.equal(f.jobs.length, 1);
+
+  const otherRoom = f.nextRun();
+  f.say("command", "Tro ly, phan tich ngay!", {}, "m2");
+  assert.equal((await otherRoom).meetingId, "m2");
+  assert.deepEqual(f.emitted.filter(({ event }) => event === "live:run").map(({ room }) => room),
+    ["meeting:m1", "meeting:m2"]);
+  f.analyzer.dispose("m1");
+  f.analyzer.dispose("m2");
+});
+
+test("phrases arriving during a run are coalesced into one subsequent run", async () => {
+  let finish;
+  const f = fixture([new Promise((resolve) => { finish = resolve; }), []]);
+  f.say("s1", "Cập nhật tiến độ.");
+  const manual = f.analyzer.analyzeNow("m1", "host@x.com");
+  f.say("s2", "Trợ lý phân tích ngay.");
+  f.say("s3", "Trợ lý phân tích ngay.");
+  await new Promise(setImmediate);
+  assert.equal(f.jobs.length, 1);
+  finish([]);
+  await manual;
+  const second = await f.nextRun();
+  assert.equal(second.trigger, "phrase");
+  assert.deepEqual(f.jobs[1].segments.map((segment) => segment.segment_id), ["s1", "s2", "s3"]);
   f.analyzer.dispose("m1");
 });
 
