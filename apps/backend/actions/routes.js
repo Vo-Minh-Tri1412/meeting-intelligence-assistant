@@ -288,6 +288,7 @@ export async function buildWorkspaceContext(
         .limit(6)
         .toArray();
       for (const doc of recentMedia) {
+          if (doc.meetId) continue; // Meeting evidence requires a separate meeting-scoped grant.
         const resJson = mediaJobs.read(doc.id, "result.json");
         const summary = resJson?.proposal_batch?.summary;
         if (summary) {

@@ -1,11 +1,11 @@
-// Socket events for live LLM proposals. Everyone in the meeting room can read;
+// Meeting hosts and designated moderators can read live proposals;
 // only the meeting host can change settings, trigger runs or decide proposals.
 //   client → server: live:sync, live:settings, live:analyze-now, live:dismiss, live:restore, live:applied
 //   server → room:   live:status, live:proposals, live:run, live:proposal-status
 
 export function isMeetingHost(meeting, email) {
   const hostEmail = meeting?.owner?.emailId || "";
-  return Boolean(email) && (!hostEmail || hostEmail === email);
+  return Boolean(email) && hostEmail === email;
 }
 
 export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyApplied }) {
@@ -19,6 +19,7 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
     const email = socket.data.meetingName;
     const meeting = await loadMeeting(meetingId);
     const isHost = isMeetingHost(meeting, email);
+    if (!isHost && !meeting?.moderators?.includes(email)) throw Error('Transcript access denied');
     if (hostOnly && !isHost) throw new Error("Only the host can do this.");
     return { meetingId, email, isHost };
   };

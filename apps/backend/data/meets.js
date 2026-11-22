@@ -4,6 +4,18 @@ import hash from "../utils/encryption.js";
 
 export const MAX_MEETING_PARTICIPANTS = 6;
 
+export function captureSettings(requestedCapacity) {
+  const enabled = process.env.MULTITRACK_PRIMARY_ENABLED === "true";
+  if (!enabled) return {captureMode: "LEGACY"};
+  if (process.env.MULTITRACK_CAPTURE_ENABLED !== "true") throw Error("Multi-track capture unavailable");
+  const limit = Number(process.env.MULTITRACK_MIC_CAPACITY || 2);
+  const capacity = requestedCapacity ?? limit;
+  if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > limit) {
+    throw Error("Invalid microphone capacity");
+  }
+  return {captureMode: "MULTITRACK", micCapacity: capacity, primaryStreaming:true};
+}
+
 export function getMeetingParticipants(meet) {
   if (!meet) return [];
   const raw = Array.isArray(meet.participants)
@@ -17,13 +29,14 @@ export const storeMeetId = async (
   emailId,
   password,
   name = "",
-  { projectId = null, initialParticipants = [] } = {},
+  { projectId = null, initialParticipants = [], micCapacity } = {},
 ) => {
   emailId = validEmail(emailId);
   meetId = validUUID(meetId);
   password = validString(password, "password", 6);
   password = await hash.generateHash(password);
 
+  const capture = captureSettings(micCapacity);
   const extraEmails = [];
   for (const candidate of Array.isArray(initialParticipants) ? initialParticipants : []) {
     try {
@@ -34,7 +47,7 @@ export const storeMeetId = async (
     } catch {
       /* ignore invalid optional member email */
     }
-    if (1 + extraEmails.length >= MAX_MEETING_PARTICIPANTS) break;
+    if (capture.captureMode === 'LEGACY' && 1 + extraEmails.length >= MAX_MEETING_PARTICIPANTS) break;
   }
 
   const participants = [emailId, ...extraEmails];
@@ -44,6 +57,7 @@ export const storeMeetId = async (
     meetId,
     name,
     projectId: projectId ? String(projectId).trim() : null,
+    ...capture,
     createdAt: new Date().toISOString(),
     password,
     owner: {
@@ -122,6 +136,7 @@ export const updateStoredMeetInfo = async (meetId, emailId) => {
     {
       meetId,
       $or: [
+        { captureMode: 'MULTITRACK' },
         { participants: emailId },
         { [capField]: { $exists: false } },
       ],

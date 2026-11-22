@@ -94,13 +94,21 @@ export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles =
       )}
       {showStats && <AudioStats stats={liveAudio.stats} restarts={liveAudio.restarts} />}
       <div ref={listRef} className="meeting-transcript-rows" aria-live="polite" onScroll={onScroll}>
-        {liveAudio.rows.map((segment) => (
-          <p key={`${segment.meeting_id}:${segment.segment_id}`} data-segment-id={segment.segment_id}
+        {liveAudio.rows.map((segment) => {
+          const units = splitText(segment.text);
+          return (
+          <div key={`${segment.meeting_id}:${segment.segment_id}`} data-segment-id={segment.segment_id}
             className={segment.is_final ? "" : "is-provisional"}>
-            <time>{seconds(segment.start_ms)}</time>
-            <span><b>{segment.speaker_id || i18nT("Speaker")}:</b> {segment.text}</span>
-          </p>
-        ))}
+            <p><time>{seconds(segment.start_ms)}{segment.end_ms != null ? ` – ${seconds(segment.end_ms)}` : ''}</time>
+              <span><b>{segment.speaker_id || 'UNKNOWN / UNVERIFIED'}:</b> {units.length <= 1 ? segment.text : ''}</span>
+            </p>
+            {units.length > 1 && <>
+              {units.map(unit=><div className="whitespace-pre-wrap" key={unit.firstWord}>{unit.text}</div>)}
+              <details><summary>Original transcript segment</summary><p>{segment.text}</p></details>
+            </>}
+          </div>
+          );
+        })}
         {!liveAudio.rows.length && (
           <p className="mt-transcript-empty">
             {audioAvailable ? i18nT("Press “Start ASR” to start transcribing the meeting.") : i18nT("Turn on your microphone to transcribe.")}
@@ -110,3 +118,4 @@ export default function TranscriptPanel({ liveAudio, audioAvailable, subtitles =
     </div>
   );
 }
+import {splitText} from './splitSubtitleText.mjs';

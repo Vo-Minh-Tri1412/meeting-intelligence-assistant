@@ -1,0 +1,40 @@
+import {randomUUID} from 'node:crypto';
+
+export function privileged(state, participant) {
+  return participant === state.owner || state.moderators?.includes(participant) === true;
+}
+
+export function requestTurn(state, participant, socketId) {
+  if (state.phase !== 'OPEN') throw Error('Meeting is closed');
+  state.turns ??= [];
+  const existing = state.turns.find(t => t.socketId === socketId && !t.endedAt);
+  if (existing) return existing;
+  const turn = {turn_id:randomUUID(), participant_id:participant, socketId, requestedAt:Date.now()};
+  state.turns.push(turn);
+  return turn;
+}
+
+export function approveTurn(state, actor, turnId, capacity) {
+  if (!privileged(state, actor)) throw Error('Moderator required');
+  const turn = state.turns?.find(t => t.turn_id === turnId);
+  if (state.phase !== 'OPEN' || !turn || turn.endedAt) throw Error('Inactive request');
+  if (turn.approvedAt) return turn;
+  if (state.turns.filter(t => t.approvedAt && !t.endedAt).length >= capacity) throw Error('Microphone capacity reached');
+  Object.assign(turn,{approvedAt:Date.now(), approvedBy:actor});
+  return turn;
+}
+
+export function requireGrant(state, participant, socketId, turnId) {
+  const turn = state.turns?.find(t => t.turn_id === turnId);
+  if (!turn || !turn.approvedAt || turn.endedAt || turn.socketId !== socketId || turn.participant_id !== participant) {
+    throw Error('A current speaking grant for this session is required');
+  }
+  return turn;
+}
+
+export function endTurn(state, turnId, actor, socketId, reason) {
+  const turn = state.turns?.find(t => t.turn_id === turnId);
+  if (!turn || !(privileged(state, actor) || (turn.socketId === socketId && turn.participant_id === actor))) throw Error('Turn access denied');
+  if (!turn.endedAt) Object.assign(turn,{endedAt:Date.now(),endedBy:actor,reason});
+  return turn;
+}

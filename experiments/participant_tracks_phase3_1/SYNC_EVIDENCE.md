@@ -1,5 +1,7 @@
 # Real clock evidence intake
 
+For primary meetings use the server-relative coordinate and active-window instructions in [Multi-track primary pilot](MULTITRACK_PRIMARY.md). Historical pilot recordings use the reference-relative convention described below.
+
 This component ingests operator-verified source/reference audible-event annotations, fits offset/drift from endpoint events and checks at least3 held-out events. It does not detect real events automatically or establish physical synchronization from text/numerical agreement. No real clock evidence is currently supplied; actual synchronization remains BLOCKED.
 
 Use one complete reference track/epoch as the meeting-time origin: reference sample0 at nominal reference rate defines meeting time0. This is a reference-relative clock, not UTC or proof of absolute SI-rate calibration. Use this same reference track for all source epochs; ingestion rejects mixing references. A reconnect source requires its own hash/event annotations; an incomplete source cannot be declared continuous.

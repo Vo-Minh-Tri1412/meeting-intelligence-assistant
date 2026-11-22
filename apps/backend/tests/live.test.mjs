@@ -126,7 +126,7 @@ test("socket handlers enforce room membership and host-only actions", async () =
   const deps = { loadMeeting: async () => ({ owner: { emailId: "host@x.com" } }), verifyApplied: async () => null };
   const guest = fakeSocket("guest@x.com", "meeting:m1");
   registerLiveHandlers(guest, f.analyzer, deps);
-  assert.equal((await guest.call("live:sync", { meetingId: "m1" })).isHost, false);
+  assert.equal((await guest.call("live:sync", { meetingId: "m1" })).ok, false);
   assert.equal((await guest.call("live:analyze-now", { meetingId: "m1" })).ok, false);
 
   const outsider = fakeSocket("host@x.com", "meeting:other");
@@ -181,7 +181,7 @@ test("POST /actions/proposals/apply with sourceMeetingId is host-only", async ()
   }
 });
 
-test("REST /live routes: members read, only host decides, applied is verified", async () => {
+test("REST /live routes: only privileged readers, only host decides, applied is verified", async () => {
   const { default: express } = await import("express");
   const { once } = await import("node:events");
   const { liveRouter } = await import("../live/routes.js");
@@ -206,8 +206,8 @@ test("REST /live routes: members read, only host decides, applied is verified", 
     : { headers: { "x-user": user } });
   try {
     const guestRead = await req("guest@x.com");
-    assert.equal(guestRead.status, 200);
-    assert.equal((await guestRead.json()).cards.length, 1);
+    assert.equal(guestRead.status, 403);
+    assert.equal((await (await req('host@x.com')).json()).cards.length, 1);
     assert.equal((await req("stranger@x.com")).status, 403);
     const decision = `/${card.id}/decision`;
     assert.equal((await req("guest@x.com", decision, { status: "dismissed" })).status, 403);

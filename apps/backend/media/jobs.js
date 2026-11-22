@@ -140,10 +140,21 @@ export class MediaJobs {
     }
     return state;
   }
+  playbackFile(document, state = this.state(document.id)) {
+    const directory = this.directory(document.id);
+    if (state.status === "ready" && (state.kind || document.kind) === "audio") {
+      const wav = path.join(directory, "audio.wav");
+      if (fs.statSync(wav, { throwIfNoEntry: false })?.size > 44) return wav;
+    }
+    const indexed = path.join(directory, "playback.webm");
+    return fs.existsSync(indexed) ? indexed : path.join(directory, document.sourceFile);
+  }
+
   view(document, includeResult = true, options = {}) {
     const state = this.state(document.id);
     const result = this.read(document.id, "result.json");
-    const playback = fs.statSync(path.join(this.directory(document.id), "playback.webm"), { throwIfNoEntry: false });
+    const playbackPath = this.playbackFile(document, state);
+    const playback = fs.statSync(playbackPath, { throwIfNoEntry: false });
     const viewerEmail = options?.viewerEmail ? String(options.viewerEmail).trim().toLowerCase() : "";
     const ownerLower = String(document.ownerEmail || "").trim().toLowerCase();
     const isHost = options?.isHost !== undefined
@@ -154,7 +165,7 @@ export class MediaJobs {
       sizeBytes: document.sizeBytes, kind: state.kind || document.kind,
       durationSec: state.durationSec || document.durationSec || 0,
       status: state.status, errorMessage: state.errorMessage,
-      src: `/media/${document.id}/content${playback ? `?v=${Math.trunc(playback.mtimeMs)}` : ""}`, profile: document.profile,
+      src: `/media/${document.id}/content${playback ? `?v=${Math.trunc(playback.mtimeMs)}${path.basename(playbackPath)==="audio.wav" ? "-wav" : ""}` : ""}`, profile: document.profile,
       projectId: document.projectId || null,
       meetId: document.meetId || null,
       isHost,

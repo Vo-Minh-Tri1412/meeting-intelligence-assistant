@@ -24,7 +24,7 @@ export function createLiveAnalyzer({
 }) {
   const states = new Map();
   const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
-  const emit = (meetingId, event, payload) => io.to(`meeting:${meetingId}`).emit(event, payload);
+  const emit = (meetingId, event, payload) => io.to(`protected:meeting:${meetingId}`).emit(event, payload);
 
   function ensure(meetingId) {
     let s = states.get(meetingId);

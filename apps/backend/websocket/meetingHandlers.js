@@ -28,6 +28,7 @@ export function registerMeetingHandlers(
     onLeave();
     socket.data.meetingRoom = undefined;
     socket.leave(room);
+    socket.leave(`protected:${room}`);
     socket.to(room).emit("meeting:peer-left", {
       socketId: socket.id,
       name: socket.data.meetingName,
@@ -47,6 +48,7 @@ export function registerMeetingHandlers(
       const email = socket.request.session?.user?.emailId;
       const sessionDisplayName = cleanName(socket.request.session?.user?.displayName);
       const meeting = await getMeeting(meetingId);
+      if (meeting.captureMode === "MULTITRACK") throw Error("Use the multi-track session");
       let roster = getMeetingParticipants(meeting);
       if (!email) {
         socket.emit("meeting:error", { message: "You are not authorized to join this meeting." });
@@ -122,6 +124,7 @@ export function registerMeetingHandlers(
       socket.data.meetingName = email;
       socket.data.displayName = resolvedSelfName;
       await socket.join(room);
+      if(email===hostEmail || meeting.moderators?.includes(email)) await socket.join(`protected:${room}`);
       socket.emit("meeting:joined", joinedPayload);
       socket.to(room).emit("meeting:peer-joined", {
         socketId: socket.id,

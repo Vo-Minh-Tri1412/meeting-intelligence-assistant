@@ -30,13 +30,16 @@ def attach_completed_audio(app, rooms, room_id, coordinator, diarizer, *, histor
         nonlocal delivery_head
         # The existing signaling boundary already transports typed JSON dicts.
         # This opt-in event carries the unchanged public TranscriptSegment schema.
-        if not rooms.rooms.get(room_id):
+        # Only trusted ASGI middleware can populate connection state. Signaling membership alone grants no transcript rights.
+        recipients=[client for client in rooms.rooms.get(room_id, ())
+                    if room_id in getattr(getattr(client,'state',None),'transcript_meetings', ())]
+        if not recipients:
             raise RuntimeError("no room recipients; transcript retained for retry")
         if delivery_head is not segment:
             delivery_head = segment
             acknowledged.clear()
         message = {"type": "transcript", "segment": segment.model_dump(mode="json")}
-        for client in list(rooms.rooms[room_id]):
+        for client in recipients:
             if client not in acknowledged:
                 await rooms._send_to(client, message)
                 acknowledged.add(client)

@@ -1,5 +1,7 @@
 # Phase3.1 — six-browser pilot setup
 
+For the primary-mode worktree use [Multi-track primary pilot](MULTITRACK_PRIMARY.md). The six-account configuration and route instructions below describe the earlier pilot.
+
 Use the integration worktree `C:\file\mia-phase3-1-integration`, based on fetched origin/main6e47090. The investigation worktree is `C:\file\mia-participant-tracks-phase3-1`. Neither is deployed. Production flags remain OFF unless explicitly set in a separate operator process/build.
 
 ## Existing dependencies and local launch

@@ -46,6 +46,8 @@ def waveform(sr):
 
 class Client:
     def __init__(self):
+        from types import SimpleNamespace
+        self.state = SimpleNamespace(transcript_meetings={'room'})
         self.messages = []
         self.fail = False
 
@@ -104,8 +106,12 @@ def test_m1_startup_default_has_no_audio_attachment_or_session():
 @pytest.mark.parametrize("mode", ["untimed", "timed", "mixed"])
 async def test_m2_real_producer_listener_application_broadcast_and_schema(external, sr, mode):
     app, producer, binding, client, diarizer = attach(external, sr, mode)
+    outsider = Client()
+    outsider.state.transcript_meetings.clear()
+    app.state.rooms.rooms['room'].append(outsider)
     await binding.feed(waveform(sr))
     await binding.flush()
+    assert outsider.messages == []
     assert binding.notifications > 0
     assert client.messages and all(m["type"] == "transcript" for m in client.messages)
     validated = [TranscriptSegment.model_validate(m["segment"]) for m in client.messages]
@@ -313,6 +319,8 @@ def test_m2_real_websocket_receives_opt_in_transcript_envelope(external):
     with TestClient(app) as client:
         with client.websocket_connect("/api/ws/room") as socket:
             assert socket.receive_json()["type"] == "room-size"
+            # Trusted server state supplied by this test’s authenticated operator fixture.
+            app.state.rooms.rooms["room"][0].state.transcript_meetings = {"room"}
             client.portal.call(binding.feed, waveform(16000))
             message = socket.receive_json()
             assert message["type"] == "transcript"
@@ -403,9 +411,11 @@ async def test_m3_actual_async_completion_waits_for_source_order(external):
 
     producer._offline_service.backend.transcribe = held_first
     await binding.feed(np.concatenate([waveform(16000)]*2))
-    assert started.is_set()
-    assert not client.messages  # Later completion cannot pass its pending predecessor.
-    release.set()
+    try:
+        assert await asyncio.to_thread(started.wait, 3)
+        assert not client.messages  # Later completion cannot pass its pending predecessor.
+    finally:
+        release.set()
     assert await asyncio.to_thread(producer.wait_for_offline, 3)
     await binding.resume()
     assert [m["segment"]["sequence"] for m in client.messages] == [1, 2]

@@ -7,7 +7,7 @@ export function projectReferences(value,key=''){
   if(Array.isArray(value))return value.map(x=>projectReferences(x,key));
   if(value&&typeof value==='object'){
     const result={};for(const [k,v]of Object.entries(value)){
-      if(k==='file'&&typeof v==='string')result[k]=audioKeys.has(key)?`audio/${v}`:key==='chunks'?`original_chunks/${v}`:v;
+      if(k==='file'&&typeof v==='string')result[k]=audioKeys.has(key)&&!v.includes('/recovered-')?`audio/${v}`:key==='chunks'?`original_chunks/${v}`:v;
       else result[k]=projectReferences(v,k);
     }
     if(result.native_result&&result.individual_transcript&&!result.raw_s02_reference){

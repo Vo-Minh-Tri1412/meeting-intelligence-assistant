@@ -208,7 +208,7 @@ export function createAudioRelay(io, config, {
               timer.unref?.();
               stream.outbox.set(event.event_id, { timer });
               // The producer UI ACKs; other room members receive the same event.
-              io.to(`meeting:${meeting}`).emit("audio:transcript", event);
+              io.to(`protected:meeting:${meeting}`).emit("audio:transcript", event);
               try { onTranscript?.(meeting, event); } catch { /* live analysis must never break ASR relay */ }
               ws.send(JSON.stringify({ type: "TRANSCRIPT_RELAY_ACK", stream_id: stream.id, event_id: event.event_id }));
             } else if (event.type === "STOPPED" && stream.phase === "STOPPING") {
@@ -325,7 +325,7 @@ export function createAudioRelay(io, config, {
         if (--stream.draining.waiting <= 0) sendDrainStop(stream);
       } else if (event.type === "transcript_segment") {
         if (!validSegment(event.segment, stream.meeting, stream.id)) return close();
-        io.to(`meeting:${stream.meeting}`).emit("audio:transcript", event);
+        io.to(`protected:meeting:${stream.meeting}`).emit("audio:transcript", event);
         try { onTranscript?.(stream.meeting, event); } catch { /* never break the relay */ }
         stream.ws.send(JSON.stringify({ type: "TRANSCRIPT_RELAY_ACK", stream_id: stream.id, event_id: event.event_id }));
       } else if (event.type === "STOPPED" || event.type === "FAILED") close();
