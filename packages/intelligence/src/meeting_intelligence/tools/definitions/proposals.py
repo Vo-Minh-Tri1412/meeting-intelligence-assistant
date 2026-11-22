@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from meeting_intelligence.tools.definitions.live_advice import LlmTechnicalSuggestion
+
 PROPOSAL_PROMPT_VERSION = "meeting-proposals-v2"
 
 
@@ -97,6 +99,10 @@ class LlmProposalEnvelope(BaseModel):
         default_factory=list,
         description="Explicit English clarification questions for unresolved owners, dates, or targets.",
     )
+
+
+class LlmLiveProposalEnvelope(LlmProposalEnvelope):
+    technical_suggestions: list[LlmTechnicalSuggestion] = Field(default_factory=list, max_length=3)
 
 
 def proposal_system_instruction(timezone: str) -> str:

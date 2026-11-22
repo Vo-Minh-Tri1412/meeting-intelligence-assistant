@@ -7,6 +7,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Label = Literal["non", "fast", "deep"]
+WINDOW_SOURCE = "router_live_window"
+WINDOW_TURN = "window"
 Split = Literal["train", "validation", "test"]
 SpeakerStatus = Literal["verified_source", "thread_author", "diarized_unverified", "unknown"]
 ContextSufficiency = Literal["sufficient", "partial", "insufficient"]

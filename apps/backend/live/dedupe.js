@@ -39,6 +39,14 @@ function farApart(isoA, isoB, limitMs) {
   return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) > limitMs;
 }
 
+function sameDeliveryTask(oldDraft, newDraft) {
+  const deliveryObject = (title) => /^(?:send|submit) (.+)$/.exec(normalizeTitle(title))?.[1];
+  const subject = deliveryObject(oldDraft.title);
+  if (!subject || subject !== deliveryObject(newDraft.title) || oldDraft.owner !== newDraft.owner) return false;
+  const references = new Set((oldDraft.source_refs || []).map(({ segment_id }) => segment_id));
+  return (newDraft.source_refs || []).some(({ segment_id }) => references.has(segment_id));
+}
+
 /** True when two drafts describe the same intended action. */
 export function sameIntent(oldDraft, newDraft) {
   if (!oldDraft || !newDraft || oldDraft.operation !== newDraft.operation) return false;
@@ -46,7 +54,8 @@ export function sameIntent(oldDraft, newDraft) {
   if (farApart(oldDraft.start, newDraft.start, DAY_MS)) return false;
   if (farApart(oldDraft.deadline, newDraft.deadline, 2 * DAY_MS)) return false;
   if (oldDraft.target_id && oldDraft.target_id === newDraft.target_id) return true;
-  return titleSimilarity(oldDraft.title, newDraft.title) >= 0.6;
+  return titleSimilarity(oldDraft.title, newDraft.title) >= 0.6
+    || (oldDraft.operation === "create_task" && sameDeliveryTask(oldDraft, newDraft));
 }
 
 /** Find the existing card a new draft belongs to. Pending cards win over decided ones. */

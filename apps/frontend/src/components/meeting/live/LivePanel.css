@@ -66,6 +66,10 @@
 .live-run-counts { margin: 3px 0; color: rgb(var(--mia-accent-400)); }
 .live-run-summary { margin: 3px 0; color: var(--mt-text); opacity: 0.85; }
 .live-run-questions { margin: 3px 0; padding-left: 16px; color: #d97706; }
+.live-technical-suggestions { margin-top: 8px; }
+.live-technical-suggestions ul { margin: 4px 0; padding-left: 16px; }
+.live-technical-suggestions li + li { margin-top: 8px; }
+.live-technical-suggestions p { margin: 3px 0; overflow-wrap: anywhere; }
 
 .live-toasts { position: absolute; left: 20px; bottom: 88px; z-index: 12; display: flex; flex-direction: column; gap: 8px; width: min(340px, calc(100% - 40px)); pointer-events: none; }
 .live-toast { pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; background: var(--mt-surface); color: var(--mt-text); border: 1px solid rgb(var(--mia-accent)); border-radius: 12px; padding: 10px 12px; box-shadow: 0 12px 28px var(--mt-shadow); }

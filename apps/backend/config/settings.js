@@ -64,12 +64,19 @@ export const corsConfig = {
   credentials: true,
 };
 
+const routerBundle = process.env.LIVE_ROUTER_BUNDLE || "";
+const routerMode = process.env.LIVE_ROUTER_MODE;
+
 export const liveAnalysisConfig = {
   autoByDefault: process.env.LIVE_ANALYSIS_AUTO !== "false",
   intervalMs: [30, 60, 120].includes(Number(process.env.LIVE_ANALYSIS_INTERVAL_S))
     ? Number(process.env.LIVE_ANALYSIS_INTERVAL_S) * 1000
     : 60000,
   profile: process.env.LIVE_ANALYSIS_PROFILE === "deep" ? "deep" : "fast",
+  routerMode: ["off", "observe", "active"].includes(routerMode)
+    ? routerMode : routerBundle ? "observe" : "off",
+  routerBundle,
+  routerExecutable: process.env.LIVE_ROUTER_PYTHON_EXECUTABLE,
 };
 
 export const liveAudioConfig = {

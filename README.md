@@ -46,7 +46,7 @@ A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC me
 | Full WAV processing | Implemented; bounded blocks, one timeline, configurable upload budget | [Audio runbook](packages/audio/docs/RUNBOOK.md) |
 | Gemini CLI chat & transcript lab | Implemented; manually selected `fast`/`deep` profiles | `meeting-agent`, `/workspace?view=lab` |
 | Human/AI conversation annotation | Implemented; `non / fast / deep`, provenance and immutable exports | [Annotation Studio](apps/labeler/README.md) |
-| Router training preparation (GPU) | Implemented; PyTorch two-head baseline (`.venv-ml` / CUDA 12.8) is **untrained** | [ML workflow](packages/intelligence/docs/ml/README.md) |
+| ML router baseline | Local CPU model trained and integrated with the live backend in observe mode. Active routing requires a qualified live-window bundle. | [ML workflow](packages/intelligence/docs/ml/README.md) |
 | Live in-meeting AI, RAG & neural diarization | Designed with chunk/contract seams ready; execution/training pending | [Implementation status](docs/architecture/IMPLEMENTATION_STATUS.md) |
 
 The 21-minute Vietnamese fixture has completed file processing. Its recognition output
@@ -70,7 +70,7 @@ See the [verification record](packages/audio/docs/FULL_MEETING_TEST.md).
 |---|---|---|
 | Audio (Module 1) | NumPy, SciPy, sherpa-onnx / Zipformer, FFmpeg; optional PhoWhisper | VAD, 16 kHz normalization, streaming/offline ASR, per-speaker track merging and baseline voice clustering |
 | Intelligence (Module 2) | Google `google-genai` SDK + Pydantic v2 | Structured `ProposalBatch` v0.1 synthesis, thought summaries, CLI chat and annotation suggestions |
-| ML (GPU) | PyTorch, scikit-learn, TF-IDF/two-head MLP | Isolated `.venv-ml` / CUDA 12.8 training & router environment (GPU required for ML worker); untrained in MVP |
+| ML | PyTorch, scikit-learn, TF-IDF/two-head MLP | Isolated ML environment with CPU baseline training and worker inference |
 | Python API & workers | FastAPI, Uvicorn, Pydantic (`media_job`, `transcript_job`) | Background media/transcript workers, HTTP WAV analysis and shared contract validation |
 | Web UI | React **JavaScript/JSX**, Vite, Tailwind CSS, DaisyUI | Unified 100% English Workspace, 6-peer WebRTC `MeetingRoom` and `MediaPlayerPage` |
 | Web backend (Module 3) | Node.js, Express, Socket.IO, MongoDB | Single-port hosting (`:8000`), auth, 6-peer signaling, media queue and approved action execution |

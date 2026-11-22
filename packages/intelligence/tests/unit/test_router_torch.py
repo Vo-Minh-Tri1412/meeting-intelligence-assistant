@@ -8,7 +8,7 @@ pytest.importorskip("sklearn")
 from meeting_intelligence.ml.config import TrainConfig  # noqa: E402
 from meeting_intelligence.ml.data import RouterSample  # noqa: E402
 from meeting_intelligence.ml.features import RouterFeatures  # noqa: E402
-from meeting_intelligence.ml.model import TwoHeadRouter, masked_router_loss  # noqa: E402
+from meeting_intelligence.ml.model import JointLinearRouter, TwoHeadRouter, masked_router_loss  # noqa: E402
 
 
 def test_two_head_forward_shapes_and_masked_unknown_effort():
@@ -22,6 +22,16 @@ def test_two_head_forward_shapes_and_masked_unknown_effort():
         loss = masked_router_loss(logits, targets, mask)
         assert loss.item() == pytest.approx(2 * torch.log(torch.tensor(2.0)).item())
         assert torch.isfinite(masked_router_loss(logits, targets, torch.zeros(2, dtype=torch.bool)))
+
+
+def test_joint_route_preserves_call_and_conditional_effort_probabilities():
+    router = JointLinearRouter(2)
+    features = torch.tensor([[1., 2.], [3., 4.]])
+    with torch.inference_mode():
+        probabilities = router.outcomes(features).softmax(dim=1)
+        call, deep = router(features).sigmoid().unbind(dim=1)
+        torch.testing.assert_close(call, probabilities[:, 1:].sum(dim=1))
+        torch.testing.assert_close(call * deep, probabilities[:, 2])
 
 
 def test_feature_encoder_fits_training_only_and_roundtrips(tmp_path):

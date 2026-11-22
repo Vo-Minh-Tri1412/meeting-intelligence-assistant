@@ -12,7 +12,10 @@ import yaml
 
 from meeting_intelligence.ml.data import RouterSample, file_sha256
 from meeting_intelligence.ml.source_policy import approved_training_sources
-from meeting_labeler.models import Anchor, Conversation, position
+from meeting_intelligence.ml.vi_real_holdout import BATCH as REAL_VI_BATCH
+from meeting_intelligence.ml.vi_real_holdout import EXCLUDED_BATCH
+from meeting_intelligence.ml.vi_real_holdout import SOURCE as REAL_VI_SOURCE
+from meeting_labeler.models import WINDOW_SOURCE, WINDOW_TURN, Anchor, Conversation, Split, position
 from meeting_labeler.store import Store
 
 
@@ -22,6 +25,8 @@ def router_records(conversations: dict, labels: list[dict], human_only: bool = T
         if label["label"] is None or (human_only and label["origin"] != "human"):
             continue
         conversation = Conversation.model_validate(conversations[label["conversation_id"]])
+        if conversation.source == WINDOW_SOURCE:
+            continue
         anchor = Anchor(turn_id=label["turn_id"], start=label["start"], end=label["end"])
         turn, context, prefix = position(conversation, anchor)
         call = int(label["label"] != "non")
@@ -77,6 +82,46 @@ def router_records(conversations: dict, labels: list[dict], human_only: bool = T
             )
         )
     return result
+
+
+def reviewed_windows(store: Store, root: Path, split: Split | None = None, batch: str = "") -> list[RouterSample]:
+    conversations, labels, _ = store.snapshot()
+    registry = tomllib.loads((root / "configs/datasets.toml").read_text(encoding="utf-8"))["datasets"]
+    allowed_sources = approved_training_sources(root, registry)
+    records = []
+    batches = set()
+    for label in labels:
+        conversation = conversations[label["conversation_id"]]
+        if conversation["source"] != WINDOW_SOURCE or label["origin"] != "human" or not label["label"]:
+            continue
+        if split is not None and conversation["split"] != split:
+            continue
+        window = conversation["curation_meta"]["router_window"]
+        if window.get("batch") == EXCLUDED_BATCH:
+            continue
+        if batch and window.get("batch") != batch:
+            continue
+        batches.add(window.get("batch"))
+        is_real_vi_test = conversation["split"] == "test" and window.get("batch") == REAL_VI_BATCH
+        if window["source"] not in allowed_sources and not (is_real_vi_test and window["source"] == REAL_VI_SOURCE):
+            raise ValueError("Có nguồn cửa sổ chưa được cho phép xuất nhãn local.")
+        turns = {turn["id"]: turn["text"] for turn in conversation["turns"]}
+        call = int(label["label"] != "non")
+        records.append(RouterSample(
+            sample_id=window["sample_id"], source=window["source"],
+            source_id=conversation["source_id"], group_id=conversation["group_id"],
+            split=conversation["split"], text=turns[WINDOW_TURN],
+            context=turns.get("prior-context", ""), draft_context=turns.get("draft-context", ""),
+            call_llm=call, needs_deep=int(label["label"] == "deep") if call else None,
+            reviewed=True, reviewer=label["actor"],
+            label_reason=label["reason"] or f"Người duyệt chọn {label['label']} cho toàn bộ cửa sổ.",
+            annotation={"origin": "human", "input_policy": conversation["derivation_version"],
+                        "effort_profile": window["effort_profile"], "revision": label["revision"],
+                        "reviewed_from_event_id": label.get("reviewed_from_event_id")},
+        ))
+    if split == "test" and not batch and len(batches) > 1:
+        raise ValueError("Chọn một đợt duyệt test trước khi xuất.")
+    return sorted(records, key=lambda row: (row.group_id, row.source_id))
 
 
 def export_snapshot(store: Store, root: Path, human_only: bool = True, register_dvc: bool = True):

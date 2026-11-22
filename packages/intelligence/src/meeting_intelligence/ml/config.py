@@ -15,12 +15,16 @@ class TrainConfig(BaseModel):
     data_dir: str
     output_dir: str
     label_policy: Literal["router-v1"] = "router-v1"
+    input_policy: Literal["anchor-v1", "live-window-v1"] = "anchor-v1"
+    architecture: Literal["mlp", "window-linear"] = "mlp"
+    recent_context_chars: int = Field(default=800, ge=0, le=50000)
     seed: int = 42
     device: Literal["auto", "cpu", "cuda"] = "auto"
     epochs: int = Field(default=20, ge=1)
     batch_size: int = Field(default=32, ge=1)
     learning_rate: float = Field(default=0.001, gt=0)
     weight_decay: float = Field(default=0.0001, ge=0)
+    l2_weight: float = Field(default=0.0, ge=0)
     patience: int = Field(default=4, ge=1)
     effort_loss_weight: float = Field(default=1.0, gt=0)
     hidden_dim: int = Field(default=128, ge=1)

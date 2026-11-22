@@ -29,12 +29,28 @@ test("findMatchingCard follows supersedes_proposal_id and prefers pending cards"
   assert.equal(findMatchingCard(cards, draft({ title: "khác hẳn", supersedes_proposal_id: "x" })).id, "a");
 });
 
-function fixture(results) {
+test("delivery title paraphrases match when the owner and transcript evidence agree", () => {
+  const task = { operation: "create_task", title: "Send demo report", owner: "Linh",
+    source_refs: [{ segment_id: "s1" }] };
+  assert.ok(sameIntent(task, { ...task, title: "Submit demo report" }));
+  assert.ok(!sameIntent(task, { ...task, title: "Submit QA report" }));
+  assert.ok(!sameIntent(task, { ...task, title: "Submit demo report", source_refs: [{ segment_id: "s2" }] }));
+});
+
+function fixture(results, options = {}) {
   const emitted = [];
   const saved = new Map();
   const runs = [];
+  const jobs = [];
+  let onRun;
   let clock = 1_000_000;
-  const io = { to: () => ({ emit: (event, payload) => emitted.push({ event, payload }) }) };
+  const io = { to: (room) => ({ emit: (event, payload) => {
+    emitted.push({ room, event, payload });
+    if (event === "live:run" && onRun) {
+      onRun(payload);
+      onRun = null;
+    }
+  } }) };
   const analyzer = createLiveAnalyzer({
     io,
     store: {
@@ -43,9 +59,11 @@ function fixture(results) {
       saveRun: async (r) => runs.push(r),
       listRuns: async () => runs,
     },
-    runJob: async () => {
-      const next = results.shift();
+    runJob: async (payload) => {
+      jobs.push(payload);
+      const next = await results.shift();
       if (next instanceof Error) throw next;
+      if (next && !Array.isArray(next)) return next;
       return { proposal_batch: { summary: "ok", result: "proposals", proposals: next } };
     },
     loadMeeting: async () => ({ owner: { emailId: "host@x.com" } }),
@@ -54,11 +72,15 @@ function fixture(results) {
     tickMs: 1e9,
     now: () => clock,
     roomSize: () => 1,
+    ...options,
   });
-  const say = (id, text) => analyzer.onTranscript("m1", {
-    segment: { segment_id: id, revision: 1, start_ms: 0, end_ms: 10, speaker_id: null, text, is_final: true },
+  const say = (id, text, fields = {}, meetingId = "m1") => analyzer.onTranscript(meetingId, {
+    segment: { segment_id: id, revision: 1, start_ms: 0, end_ms: 10, speaker_id: null, text, is_final: true, ...fields },
   });
-  return { analyzer, emitted, saved, runs, say, tick: (ms) => { clock += ms; } };
+  return {
+    analyzer, emitted, saved, runs, jobs, say, tick: (ms) => { clock += ms; },
+    nextRun: () => new Promise((resolve) => { onRun = resolve; }),
+  };
 }
 
 test("analyzer creates, merges and ignores decided proposals across runs", async () => {
@@ -99,6 +121,29 @@ test("failed run keeps pending segments and reports error status", async () => {
   assert.equal(f.runs[0].status, "failed");
 });
 
+test("worker provider failures reach the room status without emitting proposals", async () => {
+  const errors = [
+    "Gemini API key lacks permission for this project or model.",
+    "Configured Gemini model is unavailable.",
+    "Gemini API quota exceeded or rate-limited.",
+    "Gemini service returned HTTP 503.",
+    "Unable to reach Gemini API or the request timed out.",
+  ];
+  const f = fixture(errors.map((assistant_error) => ({ assistant_status: "failed", assistant_error })));
+  f.say("s1", "Gửi báo cáo vào thứ Sáu.");
+  for (const message of errors) {
+    const result = await f.analyzer.analyzeNow("m1", "host@x.com");
+    assert.equal(result.ok, false);
+    assert.equal(result.run.error, message);
+    const { status, cards } = await f.analyzer.snapshot("m1");
+    assert.equal(status.lastError, message);
+    assert.equal(status.pendingSegments, 1);
+    assert.deepEqual(cards, []);
+  }
+  assert.ok(f.emitted.every(({ event }) => event !== "live:proposals"));
+  f.analyzer.dispose("m1");
+});
+
 test("auto run waits for the interval and respects pause", async () => {
   const f = fixture([[]]);
   f.say("s1", "một");
@@ -108,6 +153,152 @@ test("auto run waits for the interval and respects pause", async () => {
   assert.equal(status.state, "paused");
   assert.equal(status.nextRunAt, null);
   assert.equal(f.analyzer.updateSettings("m1", { intervalMs: 45_000 }).ok, false);
+  f.analyzer.dispose("m1");
+});
+
+test("a finalized voice phrase starts one immediate room-local run", async () => {
+  const f = fixture([[], []]);
+  f.say("s1", "Trợ lý, phân tích ngay", { is_final: false });
+  f.say("s2", "Đừng nói trợ lý phân tích ngay.");
+  f.say("s3", "Trợ lý, phân tích ngày mai.");
+  f.analyzer.updateSettings("m1", { auto: false });
+  f.say("s4", "Trợ lý, phân tích ngay.");
+  assert.equal(f.jobs.length, 0);
+
+  f.analyzer.updateSettings("m1", { auto: true });
+  const first = f.nextRun();
+  f.say("command", "TRỢ LÝ! Phân tích ngay. Kiểm tra lịch họp.");
+  assert.equal((await first).trigger, "phrase");
+  assert.equal(f.jobs[0].analysisMode, "live");
+  assert.ok(!f.jobs[0].segments.some((segment) => segment.segment_id === "s1"));
+  f.say("command", "Trợ lý, phân tích ngay.");
+  f.say("command", "Trợ lý, phân tích ngay nhé.", { revision: 2 });
+  assert.equal(f.jobs.length, 1);
+
+  const otherRoom = f.nextRun();
+  f.say("command", "Tro ly, phan tich ngay!", {}, "m2");
+  assert.equal((await otherRoom).meetingId, "m2");
+  assert.deepEqual(f.emitted.filter(({ event }) => event === "live:run").map(({ room }) => room),
+    ["meeting:m1", "meeting:m2"]);
+  f.analyzer.dispose("m1");
+  f.analyzer.dispose("m2");
+});
+
+test("phrases arriving during a run are coalesced into one subsequent run", async () => {
+  let finish;
+  const f = fixture([new Promise((resolve) => { finish = resolve; }), []]);
+  f.say("s1", "Cập nhật tiến độ.");
+  const manual = f.analyzer.analyzeNow("m1", "host@x.com");
+  f.say("s2", "Trợ lý phân tích ngay.");
+  f.say("s3", "Trợ lý phân tích ngay.");
+  await new Promise(setImmediate);
+  assert.equal(f.jobs.length, 1);
+  finish([]);
+  await manual;
+  const second = await f.nextRun();
+  assert.equal(second.trigger, "phrase");
+  assert.deepEqual(f.jobs[1].segments.map((segment) => segment.segment_id), ["s1", "s2", "s3"]);
+  f.analyzer.dispose("m1");
+});
+
+test("automatic router selects non, fast and deep and sees only captured context", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const inputs = [];
+  const decisions = ["non", "fast", "deep"];
+  const f = fixture([[], [], []], {
+    profile: "deep", tickMs: 1000,
+    router: (input) => {
+      inputs.push(input);
+      return decisions.shift();
+    },
+  });
+  f.say("prior", "Ngữ cảnh đã biết", { start_ms: 1 });
+  await f.analyzer.analyzeNow("m1", "host@x.com");
+  for (const [index, expected] of ["non", "fast", "deep"].entries()) {
+    f.say(`new-${index}`, `Đoạn mới ${index}`, { start_ms: 10 + index });
+    const next = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    const run = await next;
+    assert.equal(run.routerDecision, expected);
+    assert.equal(run.profile, expected === "non" ? null : expected);
+    assert.equal(run.status, expected === "non" ? "skipped" : "ok");
+    assert.equal(f.jobs.length, expected === "non" ? 1 : index + 1);
+    assert.equal(inputs[index].text, `Đoạn mới ${index}`);
+    assert.match(inputs[index].context, /Ngữ cảnh đã biết/);
+  }
+  assert.deepEqual(f.jobs.map((job) => job.profile), ["deep", "fast", "deep"]);
+  f.analyzer.dispose("m1");
+});
+
+test("automatic router fallback keeps new revisions arriving while it decides", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const results = [
+    () => { throw new Error("private router detail"); },
+    () => "unsupported",
+    () => new Promise(() => {}),
+  ];
+  const f = fixture([[], [], []], {
+    profile: "deep", tickMs: 1000, routerTimeoutMs: 10,
+    router: () => results.shift()(),
+  });
+  f.say("latest", "Bản đầu", { start_ms: 1 });
+  for (const [index, failure] of ["error", "invalid_decision", "timeout"].entries()) {
+    const next = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    f.say("latest", `Bản mới ${index}`, { revision: index + 2, start_ms: 1 });
+    const run = await next;
+    assert.equal(run.routerFallback, failure);
+    assert.equal(run.profile, "deep");
+    assert.equal(run.status, "ok");
+    assert.equal((await f.analyzer.snapshot("m1")).status.pendingSegments, 1);
+    assert.equal(f.jobs[index].segments[0].revision, index + 1);
+  }
+  f.analyzer.dispose("m1");
+});
+
+test("observe records model output and an unqualified bundle cannot control automatic calls", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  for (const mode of ["observe", "active", "off"]) {
+    let predictions = 0;
+    const f = fixture([[], []], {
+      tickMs: 1000, routerMode: mode,
+      router: () => {
+        predictions += 1;
+        return { decision: "non", version: "33caa26b6135", qualified: false };
+      },
+    });
+    f.say("manual", "Nội dung cho lượt thủ công");
+    await f.analyzer.analyzeNow("m1", "host@x.com");
+    assert.equal(predictions, 0);
+    f.say("auto", "Nội dung cho lượt định kỳ", { start_ms: 10 });
+    const next = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    const run = await next;
+    assert.equal(f.jobs.length, 2);
+    assert.equal(run.profile, "fast");
+    assert.equal(predictions, mode === "off" ? 0 : 1);
+    assert.equal(run.routerDecision, mode === "off" ? null : "non");
+    assert.equal(run.routerVersion, mode === "off" ? null : "33caa26b6135");
+    assert.equal(run.routerFallback, mode === "active" ? "unqualified" : null);
+    assert.equal(run.routerMode, mode === "off" ? "off" : "observe");
+    f.analyzer.dispose("m1");
+  }
+});
+
+test("analysis stores advisory items independently of approvable proposal cards", async () => {
+  const suggestion = { segment_id: "s1", runbook_id: "gemini-model-access", next_step: "Check the profile model." };
+  const f = fixture([{
+    proposal_batch: { summary: "Deployment issue", result: "no_change", proposals: [] },
+    technical_suggestions: [suggestion],
+  }]);
+  f.say("s1", "Gemini báo lỗi 404.");
+  await f.analyzer.analyzeNow("m1", "host@x.com");
+  const snapshot = await f.analyzer.snapshot("m1");
+  assert.deepEqual(snapshot.runs[0].technicalSuggestions, [suggestion]);
+  assert.deepEqual(snapshot.cards, []);
   f.analyzer.dispose("m1");
 });
 

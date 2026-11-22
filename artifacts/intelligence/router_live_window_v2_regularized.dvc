@@ -1,0 +1,7 @@
+outs:
+- md5: 7641cc3100437f2f337deffbb0bd6d05.dir
+  size: 113752
+  nfiles: 4
+  hash: md5
+  path: router_live_window_v2_regularized
+  push: false

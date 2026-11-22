@@ -1,0 +1,15 @@
+data_dir = "data/processed/intelligence/router_live_window_v1"
+output_dir = "artifacts/intelligence/router_live_window_v2"
+input_policy = "live-window-v1"
+architecture = "window-linear"
+recent_context_chars = 800
+device = "cpu"
+seed = 42
+epochs = 65
+patience = 8
+learning_rate = 0.012
+weight_decay = 0.12
+max_features = 1600
+fast_model = "gemini-3.5-flash-lite"
+deep_model = "gemini-3.5-flash"
+prompt_version = "live-proposals-v2"

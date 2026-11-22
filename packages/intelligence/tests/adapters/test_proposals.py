@@ -39,7 +39,10 @@ def make_analyzer(monkeypatch, replies, profile="fast", retry_delays=(0.0, 0.0),
     def handle(request):
         urls.append(str(request.url))
         requests.append(json.loads(request.content))
-        return replies.pop(0)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
     def client_factory(**kwargs):
         kwargs["http_options"].client_args = {"transport": httpx.MockTransport(handle)}
@@ -50,6 +53,116 @@ def make_analyzer(monkeypatch, replies, profile="fast", retry_delays=(0.0, 0.0),
     analyzer = GeminiProposalAnalyzer(settings, profile, retry_delays=retry_delays)
     analyzer._test_urls = urls
     return analyzer, requests
+
+
+@pytest.mark.parametrize(
+    ("status", "message", "attempts"),
+    [(401, "authentication failed", 1), (403, "lacks permission", 1),
+     (404, "unavailable", 1), (429, "quota", 1), (503, "HTTP 503", 3), (504, "HTTP 504", 3),
+     (httpx.ReadTimeout, "timed out", 3), (httpx.ConnectError, "Unable to reach Gemini API", 3)],
+)
+def test_live_worker_preserves_transcript_for_provider_errors(monkeypatch, status, message, attempts):
+    replies = [
+        httpx.Response(status, json={"error": {"code": status, "message": "fixture"}})
+        if isinstance(status, int) else status("fixture")
+        for _ in range(attempts)
+    ]
+    analyzer, requests = make_analyzer(monkeypatch, replies)
+    out = analyze_transcript_payload(
+        {"profile": "fast", "analysisMode": "live", "rawText": "Linh: Gửi báo cáo."},
+        agent_factory=lambda _: analyzer,
+    )
+    assert out.assistant_status == "failed"
+    assert message in out.assistant_error
+    assert out.transcripts[0].text == "Gửi báo cáo."
+    assert out.proposal_batch is None
+    assert out.technical_suggestions == []
+    assert len(requests) == attempts
+
+
+def test_missing_gemini_key_preserves_live_transcript():
+    settings = AgentSettings(_env_file=None, gemini_api_key=None, fast_llm_api_key=None)
+    out = analyze_transcript_payload(
+        {"profile": "fast", "analysisMode": "live", "rawText": "Linh: Gửi báo cáo."},
+        agent_factory=lambda profile: GeminiProposalAnalyzer(settings, profile),
+    )
+    assert out.assistant_status == "failed"
+    assert "Missing Gemini API key" in out.assistant_error
+    assert out.transcripts[0].text == "Gửi báo cáo."
+    assert out.proposal_batch is None
+
+
+def test_live_prompt_converts_transport_timestamps_to_meeting_timezone(monkeypatch):
+    analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response({
+        "result": "no_change", "summary": "No action", "proposals": [], "technical_suggestions": [],
+    }))])
+    result = analyze_transcript_payload({
+        "analysisMode": "live", "profile": "fast", "meetingStartedAt": "2026-11-22T17:30:00Z",
+        "rawText": "[00:00:10] Linh: Gửi báo cáo ngày mai.",
+    }, agent_factory=lambda _: analyzer)
+    prompt = requests[0]["contents"][0]["parts"][0]["text"]
+    assert result.assistant_status == "completed"
+    assert '"meeting_started_at":"2026-11-23T00:30:00+07:00"' in prompt
+    assert '"utterance_at":"2026-11-23T00:30:10+07:00"' in prompt
+
+
+def test_live_advice_filters_unknown_references_and_keeps_proposal_contract(monkeypatch):
+    suggestion = {
+        "observation": "Gemini responded with HTTP 404.",
+        "next_step": "Check the configured profile's model name.",
+        "runbook_id": "gemini-model-access",
+        "segment_id": "issue",
+    }
+    analyzer, requests = make_analyzer(monkeypatch, [
+        httpx.Response(200, json=structured_http_response({
+            "result": "no_change",
+            "summary": "Deployment troubleshooting",
+            "technical_suggestions": [
+                suggestion,
+                {**suggestion, "runbook_id": "made-up"},
+                {**suggestion, "segment_id": "invented"},
+                suggestion,
+                {"runbook_id": "gemini-model-access"},
+            ],
+        })),
+    ])
+    out = analyze_transcript_payload(
+        {"profile": "fast", "analysisMode": "live", "segments": [
+            {"segment_id": "issue", "text": "Gemini báo lỗi 404."},
+        ]},
+        agent_factory=lambda _: analyzer,
+    )
+    assert out.assistant_status == "completed"
+    assert out.proposal_batch.proposals == []
+    assert len(out.technical_suggestions) == 1
+    assert out.technical_suggestions[0].runbook_title == "Gemini model and API access"
+    assert "deployment_runbook" in json.dumps(requests[0])
+    assert "technical_suggestions" in requests[0]["generationConfig"]["responseSchema"]["properties"]
+
+
+def test_ordinary_transcript_analysis_omits_the_live_runbook(monkeypatch):
+    analyzer, requests = make_analyzer(monkeypatch, [
+        httpx.Response(200, json=structured_http_response({
+            "result": "no_change", "summary": "Status update",
+        })),
+    ])
+    out = analyze_transcript_payload({"rawText": "No new work."}, agent_factory=lambda _: analyzer)
+    assert out.assistant_status == "completed"
+    assert "technical_suggestions" not in out.model_dump()
+    assert "deployment_runbook" not in json.dumps(requests[0])
+
+
+def test_oversize_live_input_keeps_transcript_without_calling_provider(monkeypatch):
+    analyzer, requests = make_analyzer(monkeypatch, [])
+    text = "Nội dung dài. " * 5000
+    out = analyze_transcript_payload(
+        {"analysisMode": "live", "rawText": text},
+        agent_factory=lambda _: analyzer,
+    )
+    assert out.assistant_status == "failed"
+    assert "input character budget" in out.assistant_error
+    assert out.transcripts[0].text == text.strip()
+    assert not requests
 
 
 def test_structured_analyzer_extracts_thought_summary_and_validates_six_operations(monkeypatch):
