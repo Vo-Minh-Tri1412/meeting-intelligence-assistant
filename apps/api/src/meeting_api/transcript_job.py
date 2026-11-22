@@ -172,7 +172,8 @@ def main() -> None:
     if args.input_file is not None:
         raw = args.input_file.read_text(encoding="utf-8")
     else:
-        raw = sys.stdin.read()
+        # Express writes UTF-8 JSON even when the Windows pipe uses another encoding.
+        raw = sys.stdin.buffer.read().decode("utf-8")
     payload = json.loads(raw)
     result = analyze_transcript_payload(payload)
     sys.stdout.buffer.write(
