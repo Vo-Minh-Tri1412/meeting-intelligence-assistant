@@ -431,6 +431,8 @@ export default {
     "Meeting name *": "Tên cuộc họp *",
     "Meeting not found.": "Không tìm thấy cuộc họp.",
     "Meeting password": "Mật khẩu cuộc họp",
+    "Simultaneous microphones (Multi-track)": "Số micro đồng thời (Multi-track)",
+    "Server default": "Mặc định của máy chủ",
     "Meeting password *": "Mật khẩu cuộc họp *",
     "Meeting recording is active. Use End & Analyze to save the recording.": "Cuộc họp đang được ghi. Dùng Kết thúc & phân tích để lưu bản ghi.",
     "Meeting recordings": "Bản ghi cuộc họp",

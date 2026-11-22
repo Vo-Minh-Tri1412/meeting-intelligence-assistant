@@ -204,7 +204,7 @@ test("client-side failure drains Python gracefully: wait ACKs, STOP, relay final
   ws.fire("message", ack(s, 2));
   assert.equal(controls().filter((t) => t === "STOP").length, 1);
   ws.fire("message", segmentEvent(s, 9));
-  assert.ok(e.emitted.some(([room, name]) => room === "meeting:m" && name === "audio:transcript"));
+  assert.ok(e.emitted.some(([room, name]) => room === "protected:meeting:m" && name === "audio:transcript"));
   assert.equal(controls().at(-1), "TRANSCRIPT_RELAY_ACK");
   ws.fire("message", { type: "STOPPED", stream_id: s.id });
   assert.equal(closed, 1);

@@ -50,7 +50,8 @@ data = [
 media = ["yt-dlp[default]>=2025.11,<2027"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests", "apps/labeler/tests"]
+pythonpath = [".", "apps/api/src", "apps/labeler/src", "packages/contracts/src", "packages/audio/src", "packages/intelligence/src", "packages/workspace/src"]
+testpaths = ["tests", "packages/contracts/tests", "packages/audio/tests", "packages/intelligence/tests", "packages/workspace/tests", "apps/labeler/tests", "experiments/participant_tracks_phase3", "experiments/participant_tracks_phase3_1"]
 addopts = "-q"
 
 [tool.ruff]

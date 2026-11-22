@@ -42,6 +42,7 @@ export function registerMeetingHandlers(
     socket.data.meetingRoom = undefined;
     socket.data.isMeetingHost = false;
     socket.leave(room);
+    socket.leave(`protected:${room}`);
     socket.to(room).emit("meeting:peer-left", {
       socketId: socket.id,
       name: socket.data.meetingName,
@@ -61,6 +62,7 @@ export function registerMeetingHandlers(
       const email = socket.request.session?.user?.emailId;
       const sessionDisplayName = cleanName(socket.request.session?.user?.displayName);
       const meeting = await getMeeting(meetingId);
+      if (meeting.captureMode === "MULTITRACK") throw Error("Use the multi-track session");
       let roster = getMeetingParticipants(meeting);
       const normalizedEmail = normalizeMeetingEmail(email);
       if (!email) {
@@ -139,6 +141,7 @@ export function registerMeetingHandlers(
       socket.data.displayName = resolvedSelfName;
       socket.data.isMeetingHost = joinedPayload.isHost;
       await socket.join(room);
+      if(email===hostEmail || meeting.moderators?.includes(email)) await socket.join(`protected:${room}`);
       socket.emit("meeting:joined", joinedPayload);
       socket.to(room).emit("meeting:peer-joined", {
         socketId: socket.id,

@@ -107,6 +107,7 @@ function Workspace() {
 
   // Meeting modal state
   const [meetingName, setMeetingName] = useState("");
+  const [micCapacity,setMicCapacity]=useState("");
   const [password, setPassword] = useState("");
   const [meetingId, setMeetingId] = useState("");
 
@@ -726,10 +727,11 @@ function Workspace() {
     try {
       await createMeetApiCall({
         name: meetingName.trim(),
+        micCapacity:micCapacity?Number(micCapacity):undefined,
         password,
         projectId: modalProjectId || undefined,
       });
-      setMeetingName("");
+      setMeetingName("");setMicCapacity("");
       setPassword("");
       setShowNewMeeting(false);
       notify(t("Meeting created successfully."));
@@ -1510,6 +1512,7 @@ function Workspace() {
               </label>
             )}
             <label>{t("Meeting name *")}<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder={t("e.g. Weekly Architecture Sync")} /></label>
+            <label>{t("Simultaneous microphones (Multi-track)")}<input type="number" min="1" step="1" value={micCapacity} onChange={e=>setMicCapacity(e.target.value)} placeholder={t("Server default")} /></label>
             <label>{t("Meeting password *")}<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t("Exactly 6 characters")} /></label>
             <div className="modal-actions">
               <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("meeting", setShowNewMeeting)}>{t("Cancel")}</button>

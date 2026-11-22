@@ -1,0 +1,80 @@
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.signal import resample_poly
+
+from experiments.participant_tracks_phase3_1 import resumable_batch
+from meeting_api.multitrack_stream import SourceResampler
+
+
+@pytest.mark.parametrize('rate', [8000, 16000, 22050, 32000, 44100, 48000, 96000])
+def test_streaming_resampler_chunk_invariance(rate):
+    audio = np.random.default_rng(732).uniform(-0.3, 0.3, rate + 171).astype('float32')
+    r = SourceResampler(rate)
+    actual = np.concatenate(
+        [
+            *(r.push(audio[i : i + 387]) for i in range(0, len(audio), 387)),
+            r.push(np.empty(0, dtype='float32'), True),
+        ]
+    )
+    expected = audio if rate == 16000 else resample_poly(audio, r.up, r.down, window=r.kernel)
+    np.testing.assert_allclose(actual, expected, atol=2e-6)
+
+
+def test_cleanup_retains_held_and_unknown_scratch(tmp_path):
+    from experiments.participant_tracks_phase3_1.batch_source import (
+        clean_interrupted_scratch,
+        scratch_lock,
+    )
+
+    state = {'tracks': [{'track_id': 'fixture'}], 'job': {'status': 'COMPLETE'}}
+    (tmp_path / 'state.json').write_text(json.dumps(state))
+    folder = tmp_path / 's02-temp-v1-fixture'
+    folder.mkdir()
+    (folder / 'marker.json').write_text(json.dumps({'schema': 'mia-s02-scratch-1', 'track': 'fixture'}))
+    (folder / 'input.wav').write_bytes(b'generated scratch')
+    with scratch_lock(folder):
+        assert clean_interrupted_scratch(tmp_path) == 0
+    (folder / 'evidence.txt').write_text('retain')
+    assert clean_interrupted_scratch(tmp_path) == 0
+    (folder / 'evidence.txt').unlink()
+    assert clean_interrupted_scratch(tmp_path) == 1
+    assert not folder.exists()
+
+
+def test_batch_restart_uses_only_sealed_tracks(tmp_path, monkeypatch):
+    manifest = {
+        'meeting_id': 'fixture',
+        'tracks': [{'track_id': tid, 'clock': {}} for tid in ['first', 'second']],
+    }
+    for t in manifest['tracks']:
+        (tmp_path / t['track_id']).mkdir()
+    calls = []
+
+    def child(args):
+        attempt = Path(args[-1])
+        tid = json.loads((attempt / 'input_manifest.json').read_text())['tracks'][0]['track_id']
+        calls.append(tid)
+        if calls == ['first', 'second']:
+            return type('Result', (), {'returncode': 1})()
+        doc = {'track_id': tid, 'status': 'COMPLETE', 'segments': []}
+        (attempt / tid / 'transcript.json').write_text(json.dumps(doc))
+        (attempt / tid / 'transcript.txt').write_text('')
+        (attempt / 'native_transcripts.jsonl').write_text(json.dumps({'track_id': tid}) + '\n')
+        (attempt / 'batch_result.json').write_text(
+            json.dumps({'status': 'COMPLETE', 'tracks': [doc]})
+        )
+        return type('Result', (), {'returncode': 0})()
+
+    monkeypatch.setattr(resumable_batch.subprocess, 'run', child)
+    with pytest.raises(RuntimeError, match='Interrupted native attempt'):
+        resumable_batch.run_primary(tmp_path, manifest, Path('mock.py'))
+    assert resumable_batch.run_primary(tmp_path, manifest, Path('mock.py')) == 0
+    assert calls == ['first', 'second', 'second']
+    files = list(tmp_path.glob('*/transcript.json')) + [tmp_path / 'native_transcripts.jsonl']
+    before = [hashlib.sha256(p.read_bytes()).digest() for p in files]
+    assert resumable_batch.run_primary(tmp_path, manifest, Path('mock.py')) == 0
+    assert before == [hashlib.sha256(p.read_bytes()).digest() for p in files]

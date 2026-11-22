@@ -53,7 +53,7 @@ function smartCollection(idKey = "id") {
   });
 }
 
-test("host approves proposals while non-host meeting participants replay recordings and receive live task & calendar updates", async () => {
+test("host approves proposals while non-host meeting participants receive live task & calendar updates", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "meeting-sharing-"));
   const workers = [];
   const jobs = new MediaJobs({
@@ -119,7 +119,11 @@ test("host approves proposals while non-host meeting participants replay recordi
   const strangerHeaders = { "x-user": "stranger@example.test", "content-type": "application/json" };
 
   try {
-    // 1. Host uploads recording linked to meetId & formatted participant strings
+    const primaryId='1292432d-4b42-49e8-9877-0b6eddb74503';
+    await (await meetsCol()).insertOne({meetId:primaryId,captureMode:'MULTITRACK',owner:{emailId:'host@example.test'}});
+    const refused=await fetch(`${origin}/media/uploads?meet_id=${primaryId}`,{method:'POST',headers:{'x-user':'host@example.test','x-file-name':'primary.webm'},body:'fixture'});
+    assert.equal(refused.status,409);assert.equal(workers.length,0);
+    // Host uploads recording linked to a historical meeting.
     const participantsParam = encodeURIComponent(
       "Minh Tri <host@example.test>, Minh Quan <quan@example.test>",
     );
@@ -153,24 +157,17 @@ test("host approves proposals while non-host meeting participants replay recordi
     const meetDoc = await (await meetsCol()).findOne({ meetId });
     assert.equal(meetDoc.latestMediaId, uploaded.id);
 
-    // 2. Non-host participants (both formatted email & room participant cmm@example.test) can view & stream recording!
+    // Historical meeting membership alone cannot read transcript, audio or archive.
     for (const memberHdr of [quanHeaders, cmmHeaders]) {
       const list = await (await fetch(`${origin}/media`, { headers: memberHdr })).json();
-      assert.equal(list.length, 1);
-      assert.equal(list[0].id, uploaded.id);
-      assert.equal(list[0].isHost, false);
-      assert.equal(list[0].canApproveProposals, false);
+      assert.equal(list.length, 0);
 
       const detailRes = await fetch(`${origin}/media/${uploaded.id}`, { headers: memberHdr });
-      assert.equal(detailRes.status, 200);
-      const detail = await detailRes.json();
-      assert.equal(detail.isHost, false);
-      assert.equal(detail.canApproveProposals, false);
-      assert.equal(detail.transcript.length, 1);
+      assert.equal(detailRes.status, 404);
 
       const streamRes = await fetch(`${origin}/media/${uploaded.id}/content`, { headers: memberHdr });
-      assert.equal(streamRes.status, 200);
-      assert.equal(await streamRes.text(), "webm-recording-bytes");
+      assert.equal(streamRes.status, 404);
+      assert.equal((await fetch(`${origin}/media/${uploaded.id}/export.zip`,{headers:memberHdr})).status,404);
     }
 
     // Stranger gets 404
@@ -183,7 +180,7 @@ test("host approves proposals while non-host meeting participants replay recordi
         headers: quanHeaders,
         body: JSON.stringify({ analysisOnly: true }),
       })).status,
-      403,
+      404,
     );
 
     const forbiddenApprove = await fetch(`${origin}/actions/proposals/apply`, {

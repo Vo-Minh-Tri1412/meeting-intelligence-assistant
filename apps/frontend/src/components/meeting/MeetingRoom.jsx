@@ -1,3 +1,4 @@
+import MultiTrackRoom from './MultiTrackRoom.jsx';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
@@ -1201,4 +1202,25 @@ function MeetingRoom() {
   );
 }
 
-export default MeetingRoom;
+export default function MeetingRoomEntry() {
+  const {meetingId} = useParams();
+  const [resolved, setResolved] = useState(null);
+  const {loggedIn}=useAuth();
+  const navigate=useNavigate();
+  useEffect(() => {
+    if(!loggedIn){navigate('/login');return;}
+    const controller = new AbortController();
+    fetch(`${resolveBackendOrigin()}/meeting/${meetingId}/capture-mode`, {
+      credentials: "include", signal: controller.signal,
+    }).then(async response => {
+      if (!response.ok) throw Error("Sign in and check the meeting link.");
+      const {meeting_id, mode} = await response.json();
+      if (meeting_id !== meetingId || !["MULTITRACK", "LEGACY"].includes(mode)) throw Error("Unknown capture mode.");
+      setResolved({meetingId, mode});
+    }).catch(error => { if (!controller.signal.aborted) setResolved({meetingId, error:error.message}); });
+    return () => controller.abort();
+  }, [meetingId,loggedIn,navigate]);
+  if (resolved?.meetingId !== meetingId) return <p>Loading meeting…</p>;
+  if (resolved.error) return <p role="alert">{resolved.error}</p>;
+  return resolved.mode === "MULTITRACK" ? <MultiTrackRoom key={meetingId}/> : <MeetingRoom key={meetingId}/>;
+}

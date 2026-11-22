@@ -4,11 +4,12 @@ import TopBar from "../components/shell/TopBar";
 import SplitLayout, { PanelToggleButton } from "../layouts/SplitLayout";
 import MediaPlayer from "../components/media/MediaPlayer";
 import MediaAnalysisPanel from "../components/media/MediaAnalysisPanel";
+import MediaStatusBar from "../components/media/MediaStatusBar";
 import StatusBadge from "../components/common/StatusBadge";
 import { useMediaPlayer } from "../hooks/useMediaPlayer";
 import { findActiveLineIndex } from "../hooks/useTranscriptSync";
 import { Trash2 } from "lucide-react";
-import { getMedia, retryMedia, mediaError, trashMedia, restoreMedia } from "../service/mediaApi";
+import { getMedia, retryMedia, mediaError, mediaResultsUrl, trashMedia, restoreMedia } from "../service/mediaApi";
 import { emitMediaTrash, trashLabel } from "../service/mediaTrash";
 import { showUndo } from "../service/undoBus";
 import { useT } from "../i18n/I18nProvider";
@@ -152,6 +153,11 @@ export default function MediaPlayerPage() {
           />
         </div>
       )}
+      {media && <MediaStatusBar status={media.status}
+        asrComplete={Boolean(media.transcript?.length)} assistantStatus={media.assistantStatus}
+        onRetryAnalysis={media.isHost ? ()=>restart({analysisOnly:true,profile:media.profile || 'deep'}) : undefined}
+        onRetry={media.isHost ? ()=>restart({}) : undefined}
+        resultsUrl={media.isHost ? mediaResultsUrl(media.id) : undefined} />}
     </div>
   );
 }

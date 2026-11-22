@@ -77,17 +77,21 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
       mediaEl.currentTime = clampSeek(resume.time, mediaEl.duration);
       if (resume.play) mediaEl.play().catch(() => setError("play"));
     };
-    const onPlay = () => { playingRef.current = true; setPlaying(true); };
+    const onPlay = () => { setError(null); playingRef.current = true; setPlaying(true); };
     const onPause = () => {
       // Loading a new src pauses the element; that is not the user pausing.
       if (resumeRef.current) return;
       playingRef.current = false; setPlaying(false);
     };
-    const onError = () => setError("decode");
+    const onError = () => {
+      resumeRef.current = null;
+      onPause();
+      setError("decode");
+    };
     mediaEl.addEventListener("timeupdate", onTime);
     mediaEl.addEventListener("loadedmetadata", onMeta);
     mediaEl.addEventListener("durationchange", onMeta);
-    mediaEl.addEventListener("play", onPlay);
+    mediaEl.addEventListener("playing", onPlay);
     mediaEl.addEventListener("pause", onPause);
     mediaEl.addEventListener("ended", onPause);
     mediaEl.addEventListener("error", onError);
@@ -96,7 +100,7 @@ export function useMediaPlayer({ src = null, duration: fallbackDuration = 0, ena
       mediaEl.removeEventListener("timeupdate", onTime);
       mediaEl.removeEventListener("loadedmetadata", onMeta);
       mediaEl.removeEventListener("durationchange", onMeta);
-      mediaEl.removeEventListener("play", onPlay);
+      mediaEl.removeEventListener("playing", onPlay);
       mediaEl.removeEventListener("pause", onPause);
       mediaEl.removeEventListener("ended", onPause);
       mediaEl.removeEventListener("error", onError);

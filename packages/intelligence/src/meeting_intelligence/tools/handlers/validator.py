@@ -46,6 +46,23 @@ def normalize_proposal_batch(
     segment_revisions = {
         seg.segment_id: seg.revision for seg in (transcripts or [])
     }
+    provisional_segment_ids = {
+        seg.segment_id for seg in (transcripts or []) if not seg.is_final
+    }
+    transcript_coverage = (
+        workspace_context.get("transcript_coverage")
+        if isinstance(workspace_context, dict)
+        else None
+    )
+    unmapped_revisions = {
+        str(item.get("segment_id")).strip(): max(1, int(item.get("revision") or 1))
+        for item in (
+            transcript_coverage.get("unmapped_segments", [])
+            if isinstance(transcript_coverage, dict)
+            else []
+        )
+        if isinstance(item, dict) and str(item.get("segment_id") or "").strip()
+    }
     known_task_ids = {
         str(item.get("id"))
         for item in (workspace_context or {}).get("tasks", [])
@@ -71,19 +88,33 @@ def normalize_proposal_batch(
 
         # Validate source references against authoritative segments when supplied.
         refs: list[SourceRef] = []
+        cites_unmapped_clock = False
         for ref in raw.source_refs:
             seg_id = (ref.segment_id or "").strip()
             if not seg_id:
                 continue
-            if segment_revisions and seg_id not in segment_revisions:
+            if seg_id in segment_revisions:
+                revision = segment_revisions[seg_id]
+            elif seg_id in unmapped_revisions:
+                revision = unmapped_revisions[seg_id]
+                cites_unmapped_clock = True
+            elif segment_revisions or unmapped_revisions:
                 continue
-            revision = segment_revisions.get(seg_id, max(1, int(ref.revision or 1)))
+            else:
+                revision = max(1, int(ref.revision or 1))
             quote = ref.quote.strip() if ref.quote and ref.quote.strip() else None
             refs.append(SourceRef(segment_id=seg_id, revision=revision, quote=quote))
 
         if not refs:
             missing.append("source_refs")
             status = "needs_clarification"
+        else:
+            if cites_unmapped_clock:
+                missing.append("validated_clock")
+                status = "needs_clarification"
+            if all(r.segment_id in provisional_segment_ids for r in refs):
+                missing.append("final_transcript")
+                status = "needs_clarification"
 
         # Validate target_id for update_* and cancel_* operations.
         target_id = raw.target_id.strip() if raw.target_id and raw.target_id.strip() else None

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Brain, FolderKanban } from "lucide-react";
 import SyncedTranscript from "./SyncedTranscript";
-import MediaStatusBar from "./MediaStatusBar";
 import ProposalReviewList from "./ProposalReviewList";
 import MeetingLiveProposals from "./MeetingLiveProposals";
 import {
@@ -251,7 +250,6 @@ export default function MediaAnalysisPanel({
       {media.errorMessage && media.status === "failed" && (
         <p role="alert" className="p-3 text-sm text-error">{media.errorMessage}</p>
       )}
-      <MediaStatusBar status={media.status} onRetry={canApprove ? onRetry : undefined} />
     </aside>
   );
 }

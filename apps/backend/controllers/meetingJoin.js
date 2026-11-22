@@ -24,7 +24,7 @@ export function createMeetingJoin({
       const roster = getMeetingParticipants(meeting);
       const existingMember = roster.includes(normalizeMeetingEmail(email));
       if (!existingMember) {
-        if (roster.length >= maxParticipants) {
+        if (meeting.captureMode !== 'MULTITRACK' && roster.length >= maxParticipants) {
           return res.status(403).json({ msg: "Meeting is full" });
         }
         if (!await comparePassword(password, meeting.password)) {

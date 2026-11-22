@@ -6,6 +6,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MediaError } from "./jobs.js";
 import { createMediaTrash } from "./trash.js";
+import {sendMediaResults} from "./resultsZip.js";
 import { listAccessibleProjects } from "../data/projects.js";
 import { getMeetingParticipants } from "../data/meets.js";
 
@@ -95,6 +96,7 @@ export function mediaRouter({
   trash = createMediaTrash({ jobs, collection }),
 }) {
   const router = express.Router();
+  const configuringRetries = new Set();
   router.use((req, res, next) => {
     if (!req.session?.user?.emailId) return res.status(403).json({ msg: "Please sign in to upload or view media." });
     next();
@@ -121,6 +123,13 @@ export function mediaRouter({
     return { accessibleIds, ownedIds };
   };
 
+  async function meetingReadAllowed(doc,email){
+    if(!meetsCollection)return !doc.meetId;
+    const db=await meetsCollection();
+    const meeting=doc.meetId?await db.findOne({meetId:doc.meetId}):await db.findOne({latestMediaId:doc.id});
+    if(!meeting)return !doc.meetId;
+    return meeting.owner?.emailId===email||meeting.moderators?.includes(email)===true;
+  }
   const ownedById = async (req, id, { requireHost = false, includeDeleted = false } = {}) => {
     jobs.directory(id);
     const email = req.session.user.emailId;
@@ -133,6 +142,7 @@ export function mediaRouter({
         document = candidate;
       }
     }
+    if(document&&!await meetingReadAllowed(document,email))document=null;
     if (document?.deletedAt && !includeDeleted) document = null;
     if (!document) throw new MediaError(404, "Media not found.");
     const isHost = isUserMediaHost(document, email, ownedIds);
@@ -192,10 +202,14 @@ export function mediaRouter({
     const rawMeetId = req.query.meet_id ? String(req.query.meet_id).trim() : "";
     let meetId = null;
     let meetingRoomEmails = [];
-    if (rawMeetId && /^[a-f0-9-]{36}$/i.test(rawMeetId) && meetsCollection) {
+    if (rawMeetId) {
+      if (!/^[a-f0-9-]{36}$/i.test(rawMeetId) || !meetsCollection) throw new MediaError(400,'Unknown meeting');
       try {
         const meetsDb = await meetsCollection();
         const meetDoc = await meetsDb.findOne({ meetId: rawMeetId });
+        if (!meetDoc || meetDoc.deletedAt) throw new MediaError(404,'Meeting unavailable');
+        if (meetDoc.captureMode === 'MULTITRACK') throw new MediaError(409,'Meeting requires multi-track capture');
+        if (meetDoc.owner?.emailId !== ownerEmail) throw new MediaError(403,'Meeting host required');
         if (meetDoc) {
           meetId = rawMeetId;
           meetingRoomEmails = getMeetingParticipants(meetDoc);
@@ -203,8 +217,8 @@ export function mediaRouter({
             projectId = meetDoc.projectId;
           }
         }
-      } catch {
-        /* ignore optional meet lookup failure */
+      } catch (error) {
+        throw error;
       }
     }
 
@@ -379,6 +393,9 @@ export function mediaRouter({
       /* Fallback if custom test mock does not support $or */
     }
 
+    for (const doc of byId.values()) {
+      if(!await meetingReadAllowed(doc,email))byId.delete(doc.id);
+    }
     const merged = [...byId.values()]
       .filter((document) => !document.deletedAt)
       .sort((a, b) => String(b.uploadedAt || "").localeCompare(String(a.uploadedAt || "")))
@@ -394,12 +411,17 @@ export function mediaRouter({
     );
   }));
 
+  router.get("/:id/export.zip",route(async(req,res)=>{
+    const {document}=await owned(req,{requireHost:true});
+    const state=jobs.state(document.id);
+    if(!['ready','failed'].includes(state.status))throw new MediaError(409,'Wait for processing to finish.');
+    await sendMediaResults(res,jobs,document,state);
+  }));
+
   router.get("/:id/content", route(async (req, res) => {
     const { document } = await owned(req);
     res.set("Cache-Control", "private, no-store");
-    const directory = jobs.directory(document.id);
-    const playback = path.join(directory, "playback.webm");
-    const content = fs.existsSync(playback) ? playback : path.join(directory, document.sourceFile);
+    const content = jobs.playbackFile(document);
     res.sendFile(content, (error) => {
       if (error && !res.headersSent) res.status(404).end();
     });
@@ -430,92 +452,98 @@ export function mediaRouter({
 
   router.post("/:id/retry", route(async (req, res) => {
     const { db, document, accessibleIds, isHost } = await owned(req, { requireHost: true });
-    if (BUSY.has(jobs.state(document.id).status)) throw new MediaError(409, "Media is currently being processed.");
-    jobs.assertAvailable(document.id);
-    const profile = req.body.profile || document.profile || "deep";
-    if (!["fast", "deep"].includes(profile)) throw new MediaError(400, "Invalid Gemini profile.");
-    const analysisOnly = req.body.analysisOnly === true;
-    if (analysisOnly && !jobs.read(document.id, "result.json")) throw new MediaError(409, "A transcript is required before running AI analysis.");
+    if (configuringRetries.has(document.id)) throw new MediaError(409, "A retry is already being prepared.");
+    configuringRetries.add(document.id);
+    try {
+      if (BUSY.has(jobs.state(document.id).status)) throw new MediaError(409, "Media is currently being processed.");
+      jobs.assertAvailable(document.id);
+      const profile = req.body.profile || document.profile || "deep";
+      if (!["fast", "deep"].includes(profile)) throw new MediaError(400, "Invalid Gemini profile.");
+      const analysisOnly = req.body.analysisOnly === true;
+      if (analysisOnly && !jobs.read(document.id, "result.json")?.transcripts?.length) throw new MediaError(409, "A transcript is required before running AI analysis.");
 
-    const meetingStartedAt = req.body.meetingStartedAt !== undefined
-      ? parseMeetingStartedAt(req.body.meetingStartedAt)
-      : (document.meetingStartedAt || null);
-    const expectedSpeakers = req.body.expectedSpeakers !== undefined
-      ? parseExpectedSpeakers(req.body.expectedSpeakers)
-      : (document.expectedSpeakers ?? null);
-    const participants = req.body.participants !== undefined
-      ? parseParticipants(req.body.participants)
-      : (document.participants || []);
-    const participantEmails = [
-      ...extractMediaEmails([
-        document.ownerEmail,
-        ...(document.participantEmails || []),
-        ...participants,
-      ]),
-    ];
-    const agendaNote = req.body.agendaNote !== undefined
-      ? (req.body.agendaNote ? String(req.body.agendaNote).trim().slice(0, 1000) : null)
-      : (document.agendaNote || null);
-    const projectId = req.body.projectId !== undefined
-      ? (req.body.projectId && accessibleIds.has(String(req.body.projectId).trim())
-        ? String(req.body.projectId).trim()
-        : null)
-      : (document.projectId || null);
+      const meetingStartedAt = req.body.meetingStartedAt !== undefined
+        ? parseMeetingStartedAt(req.body.meetingStartedAt)
+        : (document.meetingStartedAt || null);
+      const expectedSpeakers = req.body.expectedSpeakers !== undefined
+        ? parseExpectedSpeakers(req.body.expectedSpeakers)
+        : (document.expectedSpeakers ?? null);
+      const participants = req.body.participants !== undefined
+        ? parseParticipants(req.body.participants)
+        : (document.participants || []);
+      const participantEmails = [
+        ...extractMediaEmails([
+          document.ownerEmail,
+          ...(document.participantEmails || []),
+          ...participants,
+        ]),
+      ];
+      const agendaNote = req.body.agendaNote !== undefined
+        ? (req.body.agendaNote ? String(req.body.agendaNote).trim().slice(0, 1000) : null)
+        : (document.agendaNote || null);
+      const projectId = req.body.projectId !== undefined
+        ? (req.body.projectId && accessibleIds.has(String(req.body.projectId).trim())
+          ? String(req.body.projectId).trim()
+          : null)
+        : (document.projectId || null);
 
-    const invokeLlm = analysisOnly || document.invokeLlm;
-    const workspaceContext = invokeLlm
-      ? await loadWorkspaceContext(req.session.user.emailId, { projectId, participants })
-      : undefined;
-    const existingRequest = jobs.read(document.id, "request.json") || {};
+      const invokeLlm = analysisOnly || document.invokeLlm;
+      const workspaceContext = invokeLlm
+        ? await loadWorkspaceContext(req.session.user.emailId, { projectId, participants })
+        : undefined;
+      const existingRequest = jobs.read(document.id, "request.json") || {};
 
-    await db.updateOne(
-      { id: document.id },
-      {
-        $set: {
-          profile,
-          invokeLlm,
-          projectId,
-          meetingStartedAt,
-          expectedSpeakers,
-          participants,
-          participantEmails,
-          agendaNote,
-        },
-      },
-    );
-    jobs.write(document.id, "request.json", {
-      ...existingRequest,
-      sourceFile: document.sourceFile,
-      title: document.title,
-      projectId,
-      meetId: document.meetId || null,
-      invokeLlm,
-      profile,
-      meetingStartedAt,
-      expectedSpeakers,
-      participants,
-      agendaNote,
-      speakerTracks: document.speakerTracks || existingRequest.speakerTracks || [],
-      workspaceContext,
-    });
-    jobs.enqueue(document.id, analysisOnly);
-    res.status(202).json(
-      jobs.view(
+      await db.updateOne(
+        { id: document.id },
         {
-          ...document,
-          profile,
-          invokeLlm,
-          projectId,
-          meetingStartedAt,
-          expectedSpeakers,
-          participants,
-          participantEmails,
-          agendaNote,
+          $set: {
+            profile,
+            invokeLlm,
+            projectId,
+            meetingStartedAt,
+            expectedSpeakers,
+            participants,
+            participantEmails,
+            agendaNote,
+          },
         },
-        true,
-        { viewerEmail: req.session.user.emailId, isHost },
-      ),
-    );
+      );
+      jobs.write(document.id, "request.json", {
+        ...existingRequest,
+        sourceFile: document.sourceFile,
+        title: document.title,
+        projectId,
+        meetId: document.meetId || null,
+        invokeLlm,
+        profile,
+        meetingStartedAt,
+        expectedSpeakers,
+        participants,
+        agendaNote,
+        speakerTracks: document.speakerTracks || existingRequest.speakerTracks || [],
+        workspaceContext,
+      });
+      jobs.enqueue(document.id, analysisOnly);
+      res.status(202).json(
+        jobs.view(
+          {
+            ...document,
+            profile,
+            invokeLlm,
+            projectId,
+            meetingStartedAt,
+            expectedSpeakers,
+            participants,
+            participantEmails,
+            agendaNote,
+          },
+          true,
+          { viewerEmail: req.session.user.emailId, isHost },
+        ),
+      );
+    } finally {
+      configuringRetries.delete(document.id);
+    }
   }));
 
   return router;

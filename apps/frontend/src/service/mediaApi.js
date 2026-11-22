@@ -5,6 +5,7 @@ import { t, tServerNow } from "../i18n/translate.js";
 const origin = resolveBackendOrigin();
 const api = axios.create({ baseURL: origin, withCredentials: true, timeout: 15000 });
 const normalize = (media) => ({ ...media, src: new URL(media.src, origin).href });
+export const mediaResultsUrl = (id) => new URL(`/media/${encodeURIComponent(id)}/export.zip`, origin).href;
 
 export const mediaError = (error) =>
   error.response?.data?.msg ? tServerNow(error.response.data.msg) : t("Unable to connect to the media service. Please try again.");

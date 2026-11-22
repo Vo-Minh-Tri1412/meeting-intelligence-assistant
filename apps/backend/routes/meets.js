@@ -1,7 +1,24 @@
 import { Router } from "express";
+import {captureModeHandler} from "../controllers/captureMode.js";
 import { createMeet, joinMeet, getWorkspace } from "../controllers/meets.js";
 
+import { meets } from '../config/mongoCollections.js';
+import { getStoredMeetId } from "../data/meets.js";
 const router = Router();
+router.post('/:id/moderators',async(req,res)=>{
+  const email=req.session?.user?.emailId, member=req.body?.participant_id;
+  if(!email)return res.sendStatus(401);
+  if(typeof member!=='string'||typeof req.body?.enabled!=='boolean')return res.sendStatus(400);
+  try{
+    const db=await meets();
+    const updated=await db.updateOne({meetId:req.params.id,'owner.emailId':email,participants:member,deletedAt:null},
+      req.body.enabled?{$addToSet:{moderators:member}}:{$pull:{moderators:member}});
+    if(!updated.matchedCount)return res.sendStatus(403);
+    req.app.locals.updateModerator?.(req.params.id,member,req.body.enabled);
+    return res.sendStatus(204);
+  }catch{return res.sendStatus(503);}
+});
+router.get("/:id/capture-mode",captureModeHandler(getStoredMeetId));
 
 router.route("/createMeet").post(createMeet);
 router.route("/join").post(joinMeet);

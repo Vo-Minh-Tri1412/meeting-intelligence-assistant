@@ -33,35 +33,90 @@ def parse_started_at(raw: str | None) -> datetime | None:
     return parsed
 
 
+def _has_unvalidated_clock_or_missing_timestamp(item: dict) -> bool:
+    clock_status = item.get("clock_status")
+    if clock_status is not None and str(clock_status) != "VALIDATED_RELATIVE":
+        return True
+    if "start_ms" in item and item.get("start_ms") is None:
+        return True
+    return False
+
+
+def _resolve_snapshot_source(payload: dict) -> dict:
+    raw_text = payload.get("rawText")
+    if (
+        payload.get("segments") is None
+        and isinstance(raw_text, str)
+        and raw_text.strip().startswith("{")
+    ):
+        try:
+            decoded = json.loads(raw_text.strip())
+            if isinstance(decoded, dict) and any(
+                k in decoded for k in ("segments", "unmapped_segments", "coverage", "namespace")
+            ):
+                merged = dict(decoded)
+                for key, val in payload.items():
+                    if val is not None or key not in merged:
+                        merged[key] = val
+                return merged
+        except json.JSONDecodeError:
+            pass
+    return payload
+
+
 def parse_transcript_input(
     meeting_id: str,
     *,
     raw_text: str | None = None,
     segments_data: list[dict] | None = None,
 ) -> list[TranscriptSegment]:
-    if segments_data:
+    if segments_data is not None:
         built: list[TranscriptSegment] = []
         for idx, item in enumerate(segments_data):
+            if str(item.get("disposition") or "CURRENT").upper() == "RETRACTED":
+                continue
+            # Never invent timestamps for unmapped or unvalidated-clock segments.
+            if _has_unvalidated_clock_or_missing_timestamp(item):
+                continue
             text = str(item.get("text") or "").strip()
             if not text:
                 continue
-            start_ms = max(0, int(item.get("start_ms", idx * 5000)))
-            end_raw = item.get("end_ms")
-            end_ms = max(start_ms, int(end_raw)) if end_raw is not None else start_ms + 4000
-            speaker = str(item.get("speaker_id") or "").strip() or None
+            if "start_ms" in item:
+                start_ms = max(0, int(round(float(item["start_ms"]))))
+            else:
+                start_ms = idx * 5000
+            if "end_ms" in item:
+                end_raw = item.get("end_ms")
+                end_ms = max(start_ms, int(round(float(end_raw)))) if end_raw is not None else None
+            else:
+                end_ms = start_ms + 4000
+            # Do not treat participant_id / track owner as a voice-verified speaker_id.
+            raw_speaker = item.get("speaker_id")
+            speaker = (
+                str(raw_speaker).strip()
+                if raw_speaker is not None and str(raw_speaker).strip()
+                else None
+            )
             seg_id = str(item.get("segment_id") or f"segment-{idx:06d}").strip()
-            revision = max(1, int(item.get("revision", 1)))
+            rev_raw = item.get("revision")
+            revision = max(1, int(rev_raw)) if rev_raw is not None else 1
+            if "is_final" in item and item.get("is_final") is not None:
+                is_final = bool(item.get("is_final"))
+            elif item.get("status") is not None:
+                is_final = str(item.get("status")).upper() == "FINAL"
+            else:
+                is_final = True
             built.append(
                 TranscriptSegment(
                     meeting_id=meeting_id,
                     segment_id=seg_id,
-                    sequence=idx,
+                    sequence=len(built),
                     revision=revision,
                     start_ms=start_ms,
                     end_ms=end_ms,
                     speaker_id=speaker,
                     text=text,
-                    is_final=True,
+                    is_final=is_final,
                 )
             )
         return built
@@ -70,12 +125,14 @@ def parse_transcript_input(
     if not content:
         return []
 
-    # Support pasting a JSON array of segment objects directly.
-    if content.startswith("["):
+    # Support pasting a JSON array of segment objects or a snapshot response object directly.
+    if content.startswith("[") or content.startswith("{"):
         try:
             decoded = json.loads(content)
             if isinstance(decoded, list) and all(isinstance(row, dict) for row in decoded):
                 return parse_transcript_input(meeting_id, segments_data=decoded)
+            if isinstance(decoded, dict) and isinstance(decoded.get("segments"), list):
+                return parse_transcript_input(meeting_id, segments_data=decoded["segments"])
         except json.JSONDecodeError:
             pass
 
@@ -113,16 +170,192 @@ def parse_transcript_input(
     return segments
 
 
+def extract_transcript_coverage(
+    source: dict, transcripts: list[TranscriptSegment]
+) -> dict | None:
+    raw_segments = [s for s in (source.get("segments") or []) if isinstance(s, dict)]
+    explicit_unmapped = [s for s in (source.get("unmapped_segments") or []) if isinstance(s, dict)]
+    coverage_rows = [c for c in (source.get("coverage") or []) if isinstance(c, dict)]
+
+    has_snapshot_envelope = any(
+        key in source
+        for key in ("coverage", "unmapped_segments", "namespace", "policy", "window", "status")
+    )
+    has_multitrack_segment_fields = any(
+        any(
+            k in item
+            for k in (
+                "clock_status",
+                "track_id",
+                "participant_id",
+                "speaker_attribution",
+                "status",
+            )
+        )
+        or ("start_ms" in item and item.get("start_ms") is None)
+        or item.get("is_final") is False
+        for item in raw_segments
+    )
+    if not has_snapshot_envelope and not has_multitrack_segment_fields:
+        return None
+
+    skipped_unvalidated = [
+        item
+        for item in raw_segments
+        if str(item.get("disposition") or "CURRENT").upper() != "RETRACTED"
+        and _has_unvalidated_clock_or_missing_timestamp(item)
+        and str(item.get("text") or "").strip()
+    ]
+    seen_unmapped: set[tuple[str, int]] = set()
+    unmapped_segments: list[dict] = []
+    for item in [*explicit_unmapped, *skipped_unvalidated]:
+        if str(item.get("disposition") or "CURRENT").upper() == "RETRACTED":
+            continue
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        seg_id = str(item.get("segment_id") or "").strip()
+        revision = max(1, int(item.get("revision") or 1))
+        key = (seg_id, revision)
+        if seg_id and key in seen_unmapped:
+            continue
+        if seg_id:
+            seen_unmapped.add(key)
+        unmapped_segments.append(
+            {
+                "segment_id": seg_id or None,
+                "revision": revision,
+                "track_id": item.get("track_id"),
+                "track_owner_participant_id": item.get("participant_id"),
+                "recording_epoch": item.get("recording_epoch"),
+                "turn_id": item.get("turn_id"),
+                "speaker_id": item.get("speaker_id") or None,
+                "speaker_attribution": (
+                    item.get("speaker_attribution") or "UNVERIFIED_TRACK_OWNER_ONLY"
+                ),
+                "clock_status": item.get("clock_status") or "UNSYNCHRONIZED",
+                "status": item.get("status") or ("FINAL" if item.get("is_final", True) else "PARTIAL"),
+                "source_sample_start": item.get("source_sample_start"),
+                "source_sample_end": item.get("source_sample_end"),
+                "start_ms": None,
+                "end_ms": None,
+                "text": text,
+            }
+        )
+
+    audio_gaps: list[dict] = []
+    uncovered_tracks: list[dict] = []
+    unvalidated_clock_tracks: list[str] = []
+    for row in coverage_rows:
+        track_ref = str(row.get("track_id") or row.get("turn_id") or "unknown")
+        clock_status = row.get("clock_status")
+        if clock_status is not None and str(clock_status) != "VALIDATED_RELATIVE":
+            if track_ref not in unvalidated_clock_tracks:
+                unvalidated_clock_tracks.append(track_ref)
+        row_gaps = [g for g in (row.get("gaps") or []) if isinstance(g, dict)]
+        for gap in row_gaps:
+            audio_gaps.append(
+                {
+                    "track_id": row.get("track_id"),
+                    "turn_id": row.get("turn_id"),
+                    "status": gap.get("status") or "MISSING_AUDIO",
+                    "source_sample_start": gap.get("source_sample_start", gap.get("start")),
+                    "source_sample_end": gap.get("source_sample_end", gap.get("end")),
+                    "start_ms": gap.get("start_ms"),
+                    "end_ms": gap.get("end_ms"),
+                }
+            )
+        row_status = str(row.get("status") or "")
+        if not row_gaps and (
+            row_status in {"MISSING_AUDIO", "PENDING_CAPTURE"}
+            or row_status.startswith("BLOCKED")
+        ):
+            audio_gaps.append(
+                {
+                    "track_id": row.get("track_id"),
+                    "turn_id": row.get("turn_id"),
+                    "status": row_status,
+                    "source_sample_start": None,
+                    "source_sample_end": None,
+                    "start_ms": row.get("start_ms"),
+                    "end_ms": row.get("end_ms"),
+                }
+            )
+        if not bool(row.get("covered", True)):
+            uncovered_tracks.append(
+                {
+                    "turn_id": row.get("turn_id"),
+                    "track_id": row.get("track_id"),
+                    "status": row.get("status"),
+                    "clock_status": clock_status,
+                    "covered": False,
+                    "start_ms": row.get("start_ms"),
+                    "end_ms": row.get("end_ms"),
+                    "processing_watermark": row.get("processing_watermark"),
+                }
+            )
+
+    for u in unmapped_segments:
+        track_ref = str(u.get("track_id") or u.get("turn_id") or u.get("segment_id") or "unmapped")
+        if track_ref not in unvalidated_clock_tracks:
+            unvalidated_clock_tracks.append(track_ref)
+
+    provisional_segment_ids = [seg.segment_id for seg in transcripts if not seg.is_final]
+    has_more = bool(source.get("has_more", False))
+    raw_status = str(source.get("status") or "").upper()
+    has_incomplete_signals = bool(
+        audio_gaps
+        or uncovered_tracks
+        or unvalidated_clock_tracks
+        or unmapped_segments
+        or provisional_segment_ids
+        or has_more
+    )
+    snapshot_status = (
+        "PARTIAL"
+        if (raw_status == "PARTIAL" or has_incomplete_signals)
+        else (raw_status or "COMPLETE")
+    )
+    is_complete = snapshot_status == "COMPLETE" and not has_incomplete_signals
+
+    return {
+        "snapshot_status": snapshot_status,
+        "is_complete": is_complete,
+        "policy": source.get("policy"),
+        "window": source.get("window"),
+        "has_more": has_more,
+        "has_audio_gaps": bool(audio_gaps),
+        "audio_gaps": audio_gaps,
+        "uncovered_tracks": uncovered_tracks,
+        "unvalidated_clock_tracks": unvalidated_clock_tracks,
+        "provisional_segment_ids": provisional_segment_ids,
+        "unmapped_segment_count": len(unmapped_segments),
+        "unmapped_segments": unmapped_segments,
+    }
+
+
 def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> AudioAnalysisResult:
-    meeting_id = str(payload.get("meetingId") or "transcript-lab").strip() or "transcript-lab"
-    profile = payload.get("profile") if payload.get("profile") in {"fast", "deep"} else "deep"
-    meeting_started_at = parse_started_at(payload.get("meetingStartedAt"))
+    source = _resolve_snapshot_source(payload)
+    meeting_id = (
+        str(source.get("meetingId") or source.get("meeting_id") or "transcript-lab").strip()
+        or "transcript-lab"
+    )
+    profile = source.get("profile") if source.get("profile") in {"fast", "deep"} else "deep"
+    meeting_started_at = parse_started_at(source.get("meetingStartedAt"))
     transcripts = parse_transcript_input(
         meeting_id,
-        raw_text=payload.get("rawText"),
-        segments_data=payload.get("segments"),
+        raw_text=source.get("rawText"),
+        segments_data=source.get("segments"),
     )
-    if not transcripts:
+    transcript_coverage = extract_transcript_coverage(source, transcripts)
+
+    if not transcripts and (
+        transcript_coverage is None
+        or (
+            transcript_coverage.get("is_complete", True)
+            and not transcript_coverage.get("unmapped_segments")
+        )
+    ):
         return AudioAnalysisResult(
             meeting_id=meeting_id,
             transcripts=[],
@@ -130,18 +363,65 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
             profile=profile,
         )
 
+    raw_by_id: dict[str, dict] = {}
+    for raw_item in source.get("segments") or []:
+        if isinstance(raw_item, dict) and raw_item.get("segment_id"):
+            raw_by_id[str(raw_item["segment_id"]).strip()] = raw_item
+
     dialogue = []
     for segment in transcripts:
         item = segment.model_dump(
             include={"segment_id", "revision", "start_ms", "end_ms", "speaker_id", "text"}
         )
+        raw_seg = raw_by_id.get(segment.segment_id)
+        if raw_seg is not None:
+            if (
+                "is_final" in raw_seg
+                or "status" in raw_seg
+                or not segment.is_final
+            ):
+                item["is_final"] = segment.is_final
+            if raw_seg.get("status") is not None:
+                item["status"] = raw_seg.get("status")
+            if raw_seg.get("end_provisional") is not None:
+                item["end_provisional"] = bool(raw_seg.get("end_provisional"))
+            if (
+                raw_seg.get("track_id") is not None
+                or raw_seg.get("participant_id") is not None
+                or raw_seg.get("speaker_attribution") is not None
+            ):
+                item["track_id"] = raw_seg.get("track_id")
+                item["track_owner_participant_id"] = raw_seg.get("participant_id")
+                if raw_seg.get("recording_epoch") is not None:
+                    item["recording_epoch"] = raw_seg.get("recording_epoch")
+                if raw_seg.get("turn_id") is not None:
+                    item["turn_id"] = raw_seg.get("turn_id")
+                item["speaker_attribution"] = raw_seg.get("speaker_attribution") or (
+                    "UNVERIFIED_TRACK_OWNER_ONLY"
+                    if segment.speaker_id is None
+                    else "VERIFIED_OR_DECLARED"
+                )
+            if raw_seg.get("clock_status") is not None:
+                item["clock_status"] = raw_seg.get("clock_status")
+            if raw_seg.get("uncertainty_ms") is not None:
+                item["uncertainty_ms"] = raw_seg.get("uncertainty_ms")
         if meeting_started_at is not None:
             item["utterance_at"] = (
                 meeting_started_at + timedelta(milliseconds=segment.start_ms)
             ).isoformat()
         dialogue.append(item)
 
-    live = payload.get("analysisMode") == "live"
+    workspace_context = source.get("workspaceContext")
+    if transcript_coverage is not None:
+        base_ctx = (
+            dict(workspace_context)
+            if isinstance(workspace_context, dict)
+            else {"tasks": [], "events": []}
+        )
+        base_ctx["transcript_coverage"] = transcript_coverage
+        workspace_context = base_ctx
+
+    live = source.get("analysisMode") == "live"
     result_fields = {
         "meeting_id": meeting_id,
         "transcripts": transcripts,
@@ -161,7 +441,7 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
             transcripts=transcripts,
             dialogue=dialogue,
             meeting_started_at=meeting_started_at,
-            workspace_context=payload.get("workspaceContext"),
+            workspace_context=workspace_context,
             **({"include_technical_suggestions": True} if live else {}),
         )
         result.thought_summary = structured.thought_summary

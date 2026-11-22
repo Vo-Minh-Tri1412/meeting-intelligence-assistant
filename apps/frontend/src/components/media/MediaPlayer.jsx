@@ -49,6 +49,7 @@ export default function MediaPlayer({ media, player, captionText, markers = [], 
       </div>
 
       <div className="mx-auto w-full max-w-5xl shrink-0 space-y-2">
+        {player.error && <p role="alert" className="text-sm text-white">Audio/video could not start. Reload this page and try Play again.</p>}
         <SeekBar
           currentTime={player.currentTime}
           duration={player.duration}

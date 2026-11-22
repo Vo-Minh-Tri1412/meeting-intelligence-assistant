@@ -229,15 +229,10 @@ def process_job(
             playback_preparer(directory / request["sourceFile"], audio_settings)
         attribution_mode = "unspecified"
         if analysis_only:
-            previous = AudioAnalysisResult.model_validate_json(
-                (directory / "result.json").read_text(encoding="utf-8")
-            )
+            previous_payload = json.loads((directory / "result.json").read_text(encoding="utf-8"))
+            previous = AudioAnalysisResult.model_validate(previous_payload)
             reused = previous.transcripts
             attribution_mode = previous.speaker_attribution_mode or "unspecified"
-            if attribution_mode != "isolated_tracks" and expected_speakers:
-                reused, attribution_mode = _apply_speaker_hint(
-                    directory / "audio.wav", reused, expected_speakers, participants
-                )
             service = service_factory(transcriber=lambda *_: reused)
         elif speaker_tracks:
             metadata.update(prepare(directory / request["sourceFile"], directory / "audio.wav", audio_settings))
@@ -309,10 +304,16 @@ def process_job(
             meeting_started_at=meeting_started_at,
             workspace_context=request.get("workspaceContext"),
             meeting_metadata=meeting_metadata,
-            on_stage=stage,
-            on_transcript=lambda result: atomic_json(directory / "result.json", result.model_dump(mode="json")),
+            on_stage=lambda name: stage(name) if not analysis_only or name == "analyzing" else None,
+            on_transcript=None if analysis_only else lambda result: atomic_json(directory / "result.json", result.model_dump(mode="json")),
         )
-        atomic_json(directory / "result.json", result.model_dump(mode="json"))
+        payload = result.model_dump(mode="json")
+        if analysis_only:
+            # Replace the AI result only. Retain the original serialized S02 rows and attribution.
+            payload = {**previous_payload, **{key: payload[key] for key in (
+                "assistant_status", "assistant_response", "assistant_error", "thought_summary", "proposal_batch", "profile",
+            )}}
+        atomic_json(directory / "result.json", payload)
         stage("ready")
     except Exception as exc:
         # Keep any prior transcript and source. Do not expose credentials or provider internals.

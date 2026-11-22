@@ -60,8 +60,10 @@ test('media requires authentication and isolates source, result and library by o
     const reopened = await (await fetch(base+'/'+media.id,{headers:owner})).json();
     assert.equal(reopened.transcript[0].text,'Fictional'); assert.equal(reopened.assistantStatus,'failed');
     assert.equal(reopened.durationSec,1280); assert.equal(reopened.ownerEmail,undefined);
-    const retry = await fetch(base+'/'+media.id+'/retry',{method:'POST',headers:{...owner,'content-type':'application/json'},body:JSON.stringify({analysisOnly:true,profile:'deep'})});
-    assert.equal(retry.status,202); assert.equal(workers.length,2);
+    const retry = () => fetch(base+'/'+media.id+'/retry',{method:'POST',headers:{...owner,'content-type':'application/json'},body:JSON.stringify({analysisOnly:true,profile:'deep'})});
+    const retryResponses = await Promise.all([retry(), retry()]);
+    assert.deepEqual(retryResponses.map(({ status }) => status).sort(), [202, 409]);
+    assert.equal(workers.length,2);
     assert.equal(jobs.read(media.id,'request.json').profile,'deep');
     workers[1].emit('close',1);
     assert.equal((await (await fetch(base+'/'+media.id,{headers:owner})).json()).status,'failed');
@@ -104,6 +106,17 @@ test('indexed playback replaces the streamed source with authenticated byte-rang
     assert.equal(response.headers.get('content-range'), 'bytes 8-11/16');
     assert.equal(await response.text(), 'play');
     assert.equal(fs.readFileSync(path.join(directory, 'source.webm'), 'utf8'), 'streamed-source');
+    const wav = Buffer.alloc(64,42);
+    fs.writeFileSync(path.join(directory,'audio.wav'),wav);
+    jobs.write(media.id,'status.json',{status:'ready',kind:'audio'});
+    const updated = await (await fetch(`${base}/${media.id}`,{headers:owner})).json();
+    assert.match(updated.src, /\/content\?v=\d+-wav$/);
+    const pcm = await fetch(`${base}/${media.id}/content`,{headers:{...owner,Range:'bytes=44-47'}});
+    assert.equal(pcm.status,206);
+    assert.match(pcm.headers.get('content-type'),/audio\/(?:x-)?wav/);
+    assert.deepEqual(Buffer.from(await pcm.arrayBuffer()),wav.subarray(44,48));
+    jobs.write(media.id,'status.json',{status:'ready',kind:'video'});
+    assert.equal(await (await fetch(`${base}/${media.id}/content`,{headers:owner})).text(),'indexed-playback');
     const denied = await fetch(`${base}/${media.id}/content`, { headers: { 'x-user': 'other@example.test' } });
     assert.equal(denied.status, 404);
   } finally { await new Promise(resolve => server.close(resolve)); cleanup(root); }

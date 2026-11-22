@@ -48,10 +48,10 @@ export const createMeet = async(req, res)=>{
             emailId,
             password,
             typeof name === "string" ? name.trim() : "",
-            { projectId: resolvedProjectId, initialParticipants },
+            { projectId: resolvedProjectId, initialParticipants, micCapacity: req.body.micCapacity },
         );
     } catch (error) {
-       return res.status(400).json({msg: error});
+       return res.status(400).json({msg: error?.message||String(error)});
     }
 
     req.session.user.meetId = meetId;

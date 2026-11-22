@@ -1,0 +1,7 @@
+private_evidence/
+__pycache__/
+*.xml
+BROWSER_*.json
+NATIVE_*REPORT.json
+NATIVE_SMOKE_SUMMARY.json
+*ZIP_REFERENCE_AUDIT.json

@@ -362,7 +362,7 @@ def test_deep_profile_retries_non_lite_flash_with_high_thinking_and_never_falls_
     analyzer, requests = make_analyzer(
         monkeypatch,
         [
-            httpx.Response(503, json={"error": {"code": 503, "message": "Service overloaded"}}),
+            httpx.Response(503, json={"error": {"code": 503, "status": "UNAVAILABLE", "message": "Service overloaded"}}),
             httpx.Response(200, json=structured_http_response(envelope, thought="Resolved Cơm Rang via project roster.")),
         ],
         profile="deep",
@@ -395,5 +395,347 @@ def test_deep_profile_retries_non_lite_flash_with_high_thinking_and_never_falls_
         assert requests[1]["generationConfig"]["thinkingConfig"]["thinking_level"] == "HIGH"
         assert "Cơm Rang" in requests[1]["contents"][0]["parts"][0]["text"]
         assert out.proposal_batch.proposals[0].owner == "Hải Hiên <cmm@gmail.com>"
+    finally:
+        analyzer.close()
+
+
+def test_multitrack_s01_snapshot_contract_parses_into_gemini_proposal_analyzer(monkeypatch):
+    snapshot_payload = {
+        "request_id": "req-window-001",
+        "window": {"start_ms": 0, "end_ms": 20000},
+        "overlap_policy": "PRESERVE_INDEPENDENT_UTTERANCES",
+        "meeting_id": "22222222-2222-4222-8222-222222222222",
+        "namespace": "streaming_s01",
+        "policy": "INCLUDE_PARTIAL",
+        "status": "PARTIAL",
+        "coverage": [
+            {
+                "turn_id": "turn-1",
+                "track_id": "track-host",
+                "recording_epoch": 0,
+                "saved_source_end": 96000,
+                "processed_source_end": 96000,
+                "status": "RUNNING",
+                "persisted_samples": 96000,
+                "vad_processed_samples": 96000,
+                "s01_accounted_samples": 96000,
+                "finalized_samples": 48000,
+                "processing_watermark": 1000,
+                "clock_status": "VALIDATED_RELATIVE",
+                "start_ms": 0,
+                "end_ms": 2000,
+                "gaps": [
+                    {
+                        "status": "MISSING_AUDIO",
+                        "start": 48000,
+                        "end": 64000,
+                        "source_sample_start": 48000,
+                        "source_sample_end": 64000,
+                        "start_ms": 1000,
+                        "end_ms": 1333,
+                    }
+                ],
+                "covered": False,
+            }
+        ],
+        "segments": [
+            {
+                "meeting_id": "22222222-2222-4222-8222-222222222222",
+                "namespace": "streaming_s01",
+                "track_id": "track-host",
+                "participant_id": "host@example.com",
+                "recording_epoch": 0,
+                "turn_id": "turn-1",
+                "segment_id": "track-host:0",
+                "revision": 3,
+                "status": "FINAL",
+                "text": "Tri chot bao cao ASR truoc thu Sau.",
+                "disposition": "CURRENT",
+                "superseded_by": None,
+                "source_sample_start": 0,
+                "source_sample_end": 48000,
+                "source_sample_rate": 48000,
+                "source_provenance": "COMMITTED_PCM_VAD_S01",
+                "end_provisional": False,
+                "speaker_id": None,
+                "speaker_attribution": "UNVERIFIED_TRACK_OWNER_ONLY",
+                "start_ms": 0,
+                "end_ms": 1000,
+                "uncertainty_ms": 2.0,
+                "clock_status": "VALIDATED_RELATIVE",
+                "intersects_window": True,
+                "crosses_window_boundary": False,
+            },
+            {
+                "meeting_id": "22222222-2222-4222-8222-222222222222",
+                "namespace": "streaming_s01",
+                "track_id": "track-host",
+                "participant_id": "host@example.com",
+                "recording_epoch": 0,
+                "turn_id": "turn-1",
+                "segment_id": "track-host:1600",
+                "revision": 2,
+                "status": "PARTIAL",
+                "text": "doan nhap da bi thu hoi",
+                "disposition": "RETRACTED",
+                "superseded_by": "track-host:0",
+                "source_sample_start": 4800,
+                "source_sample_end": 24000,
+                "source_sample_rate": 48000,
+                "source_provenance": "COMMITTED_PCM_VAD_S01",
+                "end_provisional": True,
+                "speaker_id": None,
+                "speaker_attribution": "UNVERIFIED_TRACK_OWNER_ONLY",
+                "start_ms": 100,
+                "end_ms": 500,
+                "uncertainty_ms": 2.0,
+                "clock_status": "VALIDATED_RELATIVE",
+                "intersects_window": None,
+            },
+            {
+                "meeting_id": "22222222-2222-4222-8222-222222222222",
+                "namespace": "streaming_s01",
+                "track_id": "track-mod",
+                "participant_id": "mod@example.com",
+                "recording_epoch": 0,
+                "turn_id": "turn-2",
+                "segment_id": "track-mod:4800",
+                "revision": 2,
+                "status": "PARTIAL",
+                "text": "Quan kiem tra pipeline CI chieu nay.",
+                "disposition": "CURRENT",
+                "superseded_by": None,
+                "source_sample_start": 14400,
+                "source_sample_end": 62400,
+                "source_sample_rate": 48000,
+                "source_provenance": "COMMITTED_PCM_VAD_S01",
+                "end_provisional": True,
+                "speaker_id": None,
+                "speaker_attribution": "UNVERIFIED_TRACK_OWNER_ONLY",
+                "start_ms": 300,
+                "end_ms": 1300,
+                "uncertainty_ms": 3.5,
+                "clock_status": "VALIDATED_RELATIVE",
+                "intersects_window": True,
+                "crosses_window_boundary": False,
+            },
+        ],
+        "unmapped_segments": [
+            {
+                "meeting_id": "22222222-2222-4222-8222-222222222222",
+                "track_id": "track-uncalibrated",
+                "participant_id": "guest@example.com",
+                "segment_id": "track-uncalibrated:0",
+                "revision": 2,
+                "status": "FINAL",
+                "text": "Long chuan bi slide bao cao.",
+                "disposition": "CURRENT",
+                "speaker_id": None,
+                "speaker_attribution": "UNVERIFIED_TRACK_OWNER_ONLY",
+                "start_ms": None,
+                "end_ms": None,
+                "clock_status": "UNSYNCHRONIZED",
+                "window_membership": "UNKNOWN",
+            }
+        ],
+        "has_more": False,
+        "next_cursor": "eyJpZCI6IjIyIn0.sig",
+    }
+
+    parsed_from_json = parse_transcript_input(
+        snapshot_payload["meeting_id"],
+        raw_text=json.dumps(snapshot_payload, ensure_ascii=False),
+    )
+    assert len(parsed_from_json) == 2
+    assert [s.segment_id for s in parsed_from_json] == ["track-host:0", "track-mod:4800"]
+    assert parsed_from_json[0].is_final is True
+    assert parsed_from_json[0].revision == 3
+    # Track owner (participant_id) must NEVER be promoted to voice-verified speaker_id.
+    assert parsed_from_json[0].speaker_id is None
+    assert parsed_from_json[1].is_final is False
+    assert parsed_from_json[1].speaker_id is None
+
+    # Unmapped segments (clock_status != VALIDATED_RELATIVE or start_ms=None) must NEVER
+    # have fabricated timestamps invented for them.
+    unmapped = parse_transcript_input(
+        snapshot_payload["meeting_id"],
+        segments_data=snapshot_payload["unmapped_segments"],
+    )
+    assert unmapped == []
+
+    envelope = {
+        "result": "proposals",
+        "summary": "Tri finalizes ASR report, Quan checks CI pipeline, and Long prepares slides.",
+        "proposals": [
+            {
+                "proposal_id": "prop-s01-1",
+                "operation": "create_task",
+                "title": "Chot bao cao ASR",
+                "owner": "Tri",
+                "deadline": "2026-11-27T17:00:00+07:00",
+                "source_refs": [{"segment_id": "track-host:0", "revision": 1}],
+                "missing_fields": [],
+                "status": "ready",
+            },
+            {
+                "proposal_id": "prop-s01-2",
+                "operation": "create_task",
+                "title": "Kiem tra pipeline CI",
+                "owner": "Quan",
+                "source_refs": [{"segment_id": "track-mod:4800", "revision": 2}],
+                "missing_fields": [],
+                "status": "ready",
+            },
+            {
+                "proposal_id": "prop-s01-3",
+                "operation": "create_task",
+                "title": "Chuan bi slide bao cao",
+                "owner": "Long",
+                "source_refs": [{"segment_id": "track-uncalibrated:0", "revision": 1}],
+                "missing_fields": [],
+                "status": "ready",
+            },
+        ],
+        "questions": [],
+    }
+    analyzer, requests = make_analyzer(
+        monkeypatch,
+        [httpx.Response(200, json=structured_http_response(envelope))],
+        profile="fast",
+    )
+    try:
+        res = analyze_transcript_payload(snapshot_payload, agent_factory=lambda _: analyzer)
+        assert res.meeting_id == "22222222-2222-4222-8222-222222222222"
+        assert res.assistant_status == "completed"
+        assert len(res.transcripts) == 2
+        assert all(seg.speaker_id is None for seg in res.transcripts)
+
+        prompt_text = requests[0]["contents"][0]["parts"][0]["text"]
+        assert "IMPORTANT: transcript_coverage.is_complete is false" in prompt_text
+        prompt_json = json.loads(prompt_text.splitlines()[-1])
+
+        # Verify dialogue provenance preserves track owner separately from unverified speaker_id.
+        turn0 = prompt_json["transcripts"][0]
+        assert turn0["segment_id"] == "track-host:0"
+        assert turn0["speaker_id"] is None
+        assert turn0["track_id"] == "track-host"
+        assert turn0["track_owner_participant_id"] == "host@example.com"
+        assert turn0["speaker_attribution"] == "UNVERIFIED_TRACK_OWNER_ONLY"
+        assert turn0["is_final"] is True
+        assert turn0["status"] == "FINAL"
+
+        # Verify ML receives full coverage, audio gap, provisional and unmapped-clock awareness.
+        cov = prompt_json["transcript_coverage"]
+        assert cov["snapshot_status"] == "PARTIAL"
+        assert cov["is_complete"] is False
+        assert cov["has_audio_gaps"] is True
+        assert cov["audio_gaps"][0]["status"] == "MISSING_AUDIO"
+        assert cov["audio_gaps"][0]["start_ms"] == 1000
+        assert len(cov["uncovered_tracks"]) == 1
+        assert "track-uncalibrated" in cov["unvalidated_clock_tracks"]
+        assert cov["provisional_segment_ids"] == ["track-mod:4800"]
+        assert cov["unmapped_segment_count"] == 1
+        assert cov["unmapped_segments"][0]["segment_id"] == "track-uncalibrated:0"
+        assert cov["unmapped_segments"][0]["start_ms"] is None
+        assert cov["unmapped_segments"][0]["end_ms"] is None
+        assert cov["unmapped_segments"][0]["speaker_id"] is None
+        assert cov["unmapped_segments"][0]["track_owner_participant_id"] == "guest@example.com"
+        assert cov["unmapped_segments"][0]["speaker_attribution"] == "UNVERIFIED_TRACK_OWNER_ONLY"
+
+        assert res.proposal_batch is not None
+        p1, p2, p3 = res.proposal_batch.proposals
+        # Authoritative S01 revision (3) from snapshot overrides LLM's guessed revision (1).
+        assert p1.source_refs[0].segment_id == "track-host:0"
+        assert p1.source_refs[0].revision == 3
+        assert p1.status == "ready"
+        # Proposal citing only a PARTIAL (is_final=False) segment is downgraded to needs_clarification.
+        assert p2.source_refs[0].segment_id == "track-mod:4800"
+        assert p2.source_refs[0].revision == 2
+        assert p2.status == "needs_clarification"
+        assert "final_transcript" in p2.missing_fields
+        # Proposal citing an unmapped/unvalidated-clock segment keeps its SourceRef with authoritative
+        # revision (2) and is downgraded to needs_clarification with "validated_clock".
+        assert p3.source_refs[0].segment_id == "track-uncalibrated:0"
+        assert p3.source_refs[0].revision == 2
+        assert p3.status == "needs_clarification"
+        assert "validated_clock" in p3.missing_fields
+    finally:
+        analyzer.close()
+
+
+def test_unvalidated_clock_only_snapshot_never_fabricates_timestamps_or_reports_no_speech(
+    monkeypatch,
+):
+    snapshot_payload = {
+        "request_id": "req-uncalibrated-only",
+        "window": {"start_ms": 0, "end_ms": 15000},
+        "meeting_id": "33333333-3333-4333-8333-333333333333",
+        "namespace": "streaming_s01",
+        "policy": "FINAL_ONLY",
+        "status": "PARTIAL",
+        "coverage": [
+            {
+                "turn_id": "turn-u1",
+                "track_id": "track-u1",
+                "status": "RUNNING",
+                "clock_status": "UNSYNCHRONIZED",
+                "start_ms": 0,
+                "end_ms": 15000,
+                "gaps": [],
+                "covered": False,
+            }
+        ],
+        "segments": [],
+        "unmapped_segments": [
+            {
+                "meeting_id": "33333333-3333-4333-8333-333333333333",
+                "track_id": "track-u1",
+                "participant_id": "member@example.com",
+                "segment_id": "track-u1:0",
+                "revision": 1,
+                "status": "FINAL",
+                "text": "Minh chuan bi moi truong pilot.",
+                "disposition": "CURRENT",
+                "speaker_id": None,
+                "start_ms": None,
+                "end_ms": None,
+                "clock_status": "UNSYNCHRONIZED",
+            }
+        ],
+        "has_more": False,
+    }
+    envelope = {
+        "result": "proposals",
+        "summary": "Minh prepares pilot environment (clock unvalidated).",
+        "proposals": [
+            {
+                "proposal_id": "prop-u1",
+                "operation": "create_task",
+                "title": "Prepare pilot environment",
+                "owner": "Minh",
+                "source_refs": [{"segment_id": "track-u1:0", "revision": 1}],
+                "missing_fields": [],
+                "status": "ready",
+            }
+        ],
+        "questions": [],
+    }
+    analyzer, requests = make_analyzer(
+        monkeypatch,
+        [httpx.Response(200, json=structured_http_response(envelope))],
+        profile="fast",
+    )
+    try:
+        res = analyze_transcript_payload(snapshot_payload, agent_factory=lambda _: analyzer)
+        assert res.transcripts == []
+        assert res.assistant_status == "completed"
+        assert res.proposal_batch is not None
+        assert res.proposal_batch.result == "needs_clarification"
+        draft = res.proposal_batch.proposals[0]
+        assert draft.status == "needs_clarification"
+        assert "validated_clock" in draft.missing_fields
+        prompt_json = json.loads(requests[0]["contents"][0]["parts"][0]["text"].splitlines()[-1])
+        assert prompt_json["transcripts"] == []
+        assert prompt_json["transcript_coverage"]["unmapped_segments"][0]["start_ms"] is None
     finally:
         analyzer.close()
