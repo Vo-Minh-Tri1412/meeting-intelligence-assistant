@@ -29,6 +29,14 @@ test("findMatchingCard follows supersedes_proposal_id and prefers pending cards"
   assert.equal(findMatchingCard(cards, draft({ title: "khác hẳn", supersedes_proposal_id: "x" })).id, "a");
 });
 
+test("delivery title paraphrases match when the owner and transcript evidence agree", () => {
+  const task = { operation: "create_task", title: "Send demo report", owner: "Linh",
+    source_refs: [{ segment_id: "s1" }] };
+  assert.ok(sameIntent(task, { ...task, title: "Submit demo report" }));
+  assert.ok(!sameIntent(task, { ...task, title: "Submit QA report" }));
+  assert.ok(!sameIntent(task, { ...task, title: "Submit demo report", source_refs: [{ segment_id: "s2" }] }));
+});
+
 function fixture(results, options = {}) {
   const emitted = [];
   const saved = new Map();

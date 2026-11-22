@@ -92,6 +92,20 @@ def test_missing_gemini_key_preserves_live_transcript():
     assert out.proposal_batch is None
 
 
+def test_live_prompt_converts_transport_timestamps_to_meeting_timezone(monkeypatch):
+    analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response({
+        "result": "no_change", "summary": "No action", "proposals": [], "technical_suggestions": [],
+    }))])
+    result = analyze_transcript_payload({
+        "analysisMode": "live", "profile": "fast", "meetingStartedAt": "2026-11-22T17:30:00Z",
+        "rawText": "[00:00:10] Linh: Gửi báo cáo ngày mai.",
+    }, agent_factory=lambda _: analyzer)
+    prompt = requests[0]["contents"][0]["parts"][0]["text"]
+    assert result.assistant_status == "completed"
+    assert '"meeting_started_at":"2026-11-23T00:30:00+07:00"' in prompt
+    assert '"utterance_at":"2026-11-23T00:30:10+07:00"' in prompt
+
+
 def test_live_advice_filters_unknown_references_and_keeps_proposal_contract(monkeypatch):
     suggestion = {
         "observation": "Gemini responded with HTTP 404.",

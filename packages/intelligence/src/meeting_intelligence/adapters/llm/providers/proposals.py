@@ -4,6 +4,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 from google import genai
@@ -93,6 +94,7 @@ class GeminiProposalAnalyzer:
             self._model = selected.model
         self._retry_delays = retry_delays
         self._limit = settings.gemini_max_history_chars
+        self._meeting_timezone = ZoneInfo(settings.meeting_timezone)
         self._instruction = proposal_system_instruction(settings.meeting_timezone)
         output_budget = (
             max(settings.gemini_max_output_tokens, 8192)
@@ -135,6 +137,14 @@ class GeminiProposalAnalyzer:
         workspace_context: dict | None = None,
         include_technical_suggestions: bool = False,
     ) -> StructuredAnalysisOutput:
+        if include_technical_suggestions and meeting_started_at is not None:
+            meeting_started_at = meeting_started_at.astimezone(self._meeting_timezone)
+            dialogue = [
+                {**turn, "utterance_at": datetime.fromisoformat(turn["utterance_at"])
+                 .astimezone(self._meeting_timezone).isoformat()}
+                if turn.get("utterance_at") else turn
+                for turn in dialogue
+            ]
         payload = {
             "meeting_id": meeting_id,
             "meeting_started_at": meeting_started_at.isoformat() if meeting_started_at else None,
