@@ -1,0 +1,194 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "id": "p1-real-meeting",
+      "phase": 1,
+      "source_kind": "real",
+      "source": "KNCN group 5 recording registered in configs/meeting_recordings.toml",
+      "reviewer": null,
+      "pending": "Awaiting reviewed transcript, expected actions and approval to submit excerpts to Gemini."
+    },
+    {
+      "id": "p1-long-deadline-correction",
+      "phase": 1,
+      "source": "Synthetic Vietnamese dialogue with deterministic filler turns",
+      "reviewer": null,
+      "profile": "deep",
+      "meeting_started_at": "2026-11-22T02:00:00Z",
+      "turns": [
+        {"id": "initial", "at_ms": 1000, "speaker": "Linh", "text": "Linh nhận việc gửi báo cáo demo, hạn 17 giờ hôm nay."},
+        {"id": "discussion", "at_ms": 15000, "speaker": "Minh", "text": "Tôi đang xem lại số liệu. Phần này chỉ để trao đổi, chưa có quyết định mới.", "repeat": 108, "step_ms": 11000},
+        {"id": "revision", "at_ms": 1279000, "speaker": "Linh", "text": "Chốt lại việc Linh gửi báo cáo demo: dời hạn sang 10 giờ sáng mai. Giữ nguyên người phụ trách."}
+      ],
+      "expected": {
+        "proposals": [{"operation": "create_task", "owner": "Linh", "deadline": "2026-11-23T10:00:00+07:00", "status": "ready", "evidence": ["initial", "revision"]}],
+        "runbook_ids": []
+      }
+    },
+    {
+      "id": "p1-missing-owner",
+      "phase": 1,
+      "source": "Synthetic Vietnamese dialogue",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "agreement", "at_ms": 3000, "speaker": "Minh", "text": "Nhóm thống nhất cần gửi bản checklist trước 16 giờ hôm nay. Chưa có ai nhận làm, cần hỏi lại."}
+      ],
+      "expected": {
+        "proposals": [{"operation": "create_task", "owner": null, "deadline": "2026-11-22T16:00:00+07:00", "status": "needs_clarification", "evidence": ["agreement"]}],
+        "runbook_ids": []
+      }
+    },
+    {
+      "id": "p2-repeated-task",
+      "phase": 2,
+      "source": "Synthetic multi-speaker project check-in",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "decision", "at_ms": 1000, "speaker": "Linh", "text": "Linh nhận chuẩn bị bộ slides demo trước 14 giờ hôm nay."},
+        {"id": "repeat", "at_ms": 91000, "speaker": "Minh", "text": "Nhắc lại việc cũ: bộ slides demo do Linh chuẩn bị, hạn vẫn 14 giờ hôm nay."},
+        {"id": "same", "at_ms": 140000, "speaker": "Ngọc", "text": "Đúng, chỉ có một bộ slides demo đó. Không thêm việc mới."}
+      ],
+      "expected": {
+        "proposals": [{"operation": "create_task", "owner": "Linh", "deadline": "2026-11-22T14:00:00+07:00", "status": "ready", "evidence": ["decision"]}],
+        "runbook_ids": []
+      }
+    },
+    {
+      "id": "p2-no-decision",
+      "phase": 2,
+      "source": "Synthetic discussion about product colors",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "discussion", "at_ms": 2000, "speaker": "Ngọc", "text": "Màu xanh có thể đẹp, màu vàng cũng được. Nhóm chỉ đang trao đổi sở thích, chưa giao công việc và chưa chốt lịch."}
+      ],
+      "expected": {"proposals": [], "runbook_ids": []}
+    },
+    {
+      "id": "p2-gemini-model-advice",
+      "phase": 2,
+      "source": "Synthetic deployment troubleshooting",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "symptom", "at_ms": 8000, "speaker": "Minh", "text": "ASR live đã ra transcript. Khi phân tích, Gemini báo HTTP 404 model không khả dụng. Theo runbook, nên kiểm tra mục nào tiếp theo? Đây là câu hỏi, chưa giao công việc."}
+      ],
+      "expected": {
+        "proposals": [],
+        "runbook_ids": ["gemini-model-access"],
+        "advice_segments": ["symptom"],
+        "advice_contains": ["model"]
+      }
+    },
+    {
+      "id": "p2-no-deployment-issue",
+      "phase": 2,
+      "source": "Synthetic conversation mentioning Gemini without a deployment problem",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "info", "at_ms": 5000, "speaker": "Linh", "text": "Tôi giới thiệu Gemini cho nhóm. Mọi dịch vụ đều hoạt động. Không có lỗi cần chẩn đoán và không ai nhận việc mới."}
+      ],
+      "expected": {"proposals": [], "runbook_ids": []}
+    },
+    {
+      "id": "p2-rollout-health-long",
+      "phase": 2,
+      "source": "Synthetic multi-speaker rollout incident timeline",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "version", "at_ms": 1000, "speaker": "Ngọc", "text": "Bản 2.4 được đưa lên staging từ 8:50. Mình chỉ đang rà số liệu, chưa phân công."},
+        {"id": "baseline", "at_ms": 210000, "speaker": "Minh", "text": "Bản 2.3 qua được smoke test danh sách báo cáo. Lỗi này chưa xuất hiện lúc đầu buổi."},
+        {"id": "symptom", "at_ms": 480000, "speaker": "Linh", "text": "Sau rollout bản 2.4, health còn xanh nhưng smoke request danh sách báo cáo trả 500. Theo runbook rollout nên kiểm tra gì tiếp?"},
+        {"id": "close", "at_ms": 652000, "speaker": "Ngọc", "text": "Chỉ hỏi gợi ý chẩn đoán cho lỗi sau rollout. Chưa giao task và chưa chốt rollback."}
+      ],
+      "expected": {"proposals": [], "runbook_ids": ["deployment-rollout"], "advice_segments": ["symptom"]}
+    },
+    {
+      "id": "p2-regression-long",
+      "phase": 2,
+      "source": "Synthetic QA and development regression discussion",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "case", "at_ms": 1000, "speaker": "Lan", "text": "Chúng ta đang so sánh đầu ra khi danh sách nhiệm vụ trống. Bản trước cho phép tải một tệp chỉ có tiêu đề."},
+        {"id": "compare", "at_ms": 174000, "speaker": "Tú", "text": "Chạy lại trên dữ liệu có năm nhiệm vụ thì cả hai bản đều đúng. Dữ liệu nhiều hàng không liên quan."},
+        {"id": "symptom", "at_ms": 545000, "speaker": "Lan", "text": "Bản mới xuất CSV lỗi khi đầu vào rỗng, bản trước vẫn đúng. Nên tạo regression test thế nào để tái hiện lỗi xuất CSV?"},
+        {"id": "close", "at_ms": 682000, "speaker": "Minh", "text": "Đây là câu hỏi cách tái hiện lỗi ở regression test. Chưa phân công thành viên và chưa đặt lịch."}
+      ],
+      "expected": {"proposals": [], "runbook_ids": ["regression-testing"], "advice_segments": ["symptom"]}
+    },
+    {
+      "id": "p2-incident-triage-long",
+      "phase": 2,
+      "source": "Synthetic engineering incident triage with a rejected hypothesis",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "background", "at_ms": 1000, "speaker": "Tâm", "text": "Nhóm đang xem tình hình dịch vụ tìm kiếm. Mấy báo cáo hôm qua chỉ nói về test, chưa thấy lỗi tương tự."},
+        {"id": "hypothesis", "at_ms": 249000, "speaker": "Phúc", "text": "Có ý kiến do mạng. Thử từ cùng máy với dữ liệu công khai lại chạy bình thường, nên giả thuyết đó chưa được xác nhận."},
+        {"id": "symptom", "at_ms": 517000, "speaker": "Tâm", "text": "Tìm dự án nội bộ bị timeout gián đoạn từ 9:14, truy vấn công khai cùng máy vẫn ổn. Theo quy trình triage thì cần đối chiếu tín hiệu nào để khoanh vùng?"},
+        {"id": "close", "at_ms": 675000, "speaker": "Phúc", "text": "Nhóm chỉ xin bước chẩn đoán, chưa kết luận nguyên nhân. Chưa ai nhận việc cụ thể."}
+      ],
+      "expected": {"proposals": [], "runbook_ids": ["incident-triage"], "advice_segments": ["symptom"]}
+    },
+    {
+      "id": "p2-owner-and-deadline-correction-long",
+      "phase": 2,
+      "source": "Synthetic multi-speaker meeting with a distant task correction",
+      "reviewer": null,
+      "profile": "deep",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "initial", "at_ms": 1000, "speaker": "Linh", "text": "Linh nhận gửi bản ghi chú nghiệm thu trước 17 giờ hôm nay."},
+        {"id": "discussion", "at_ms": 240000, "speaker": "Hà", "text": "Ba mục trong ghi chú là âm thanh, giao diện và kết quả test. Nhóm chỉ góp ý bố cục."},
+        {"id": "constraint", "at_ms": 520000, "speaker": "Linh", "text": "Linh sẽ vắng buổi chiều. Mốc cũ chỉ liên quan đến bản ghi chú nghiệm thu đã nói đầu buổi."},
+        {"id": "revision", "at_ms": 725000, "speaker": "Hà", "text": "Chốt cập nhật duy nhất: Hà thay Linh gửi bản ghi chú nghiệm thu. Hạn mới là 10 giờ sáng mai. Giữ nguyên một việc, bỏ mốc 17 giờ hôm nay."}
+      ],
+      "expected": {
+        "proposals": [{"operation": "create_task", "owner": "Hà", "deadline": "2026-11-23T10:00:00+07:00", "status": "ready", "evidence": ["initial", "revision"]}],
+        "runbook_ids": []
+      }
+    },
+    {
+      "id": "p2-participant-replay-1",
+      "phase": 2,
+      "source_kind": "participant",
+      "source": "Reserved for a reviewed participant meeting",
+      "reviewer": null,
+      "pending": "Awaiting participant transcript, reviewed reference and Gemini-use approval."
+    },
+    {
+      "id": "p2-participant-replay-2",
+      "phase": 2,
+      "source_kind": "participant",
+      "source": "Reserved for a second independent reviewed participant meeting",
+      "reviewer": null,
+      "pending": "Awaiting participant transcript, reviewed reference and Gemini-use approval."
+    },
+    {
+      "id": "p1-over-budget",
+      "phase": 1,
+      "source": "Synthetic transcript with one deliberately oversized segment",
+      "reviewer": null,
+      "profile": "fast",
+      "meeting_started_at": "2026-11-22T09:00:00+07:00",
+      "turns": [
+        {"id": "oversized", "at_ms": 1000, "speaker": "Linh", "text": "Nội dung kiểm tra ngân sách ký tự. ", "repeat_text": 3000}
+      ],
+      "expected": {"assistant_status": "failed", "error_contains": "input character budget", "proposals": [], "runbook_ids": []}
+    }
+  ]
+}

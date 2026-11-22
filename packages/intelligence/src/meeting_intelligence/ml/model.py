@@ -4,6 +4,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from meeting_intelligence.ml.config import TrainConfig
+
 
 class TwoHeadRouter(nn.Module):
     def __init__(self, input_dim: int, hidden_dim: int, dropout: float = 0.1) -> None:
@@ -15,6 +17,26 @@ class TwoHeadRouter(nn.Module):
     def forward(self, features: torch.Tensor) -> torch.Tensor:
         hidden = self.shared(features)
         return torch.cat([self.call_head(hidden), self.deep_head(hidden)], dim=1)
+
+
+class JointLinearRouter(nn.Module):
+    """Three outcome scores exposed as call and conditional effort logits."""
+
+    def __init__(self, input_dim: int) -> None:
+        super().__init__()
+        self.outcomes = nn.Linear(input_dim, 3)
+
+    def forward(self, features: torch.Tensor) -> torch.Tensor:
+        scores = self.outcomes(features)
+        call = torch.logsumexp(scores[:, 1:], dim=1) - scores[:, 0]
+        effort = scores[:, 2] - scores[:, 1]
+        return torch.stack((call, effort), dim=1)
+
+
+def make_router(config: TrainConfig, input_dim: int) -> nn.Module:
+    if config.architecture == "window-linear":
+        return JointLinearRouter(input_dim)
+    return TwoHeadRouter(input_dim, config.hidden_dim, config.dropout)
 
 
 def masked_router_loss(

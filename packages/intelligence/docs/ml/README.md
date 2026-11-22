@@ -19,7 +19,7 @@ For an isolated environment, run from the repository root in PowerShell:
 Select another wheel backend through a reviewed manifest/lock update if deployment hardware
 requires it. GPU-heavy inference is isolated in a worker process behind the agreed interfaces.
 
-## Implemented baseline (not trained)
+## CPU baseline and live inference
 
 `configs/router_baseline.toml` configures a character TF-IDF encoder and PyTorch MLP with
 a shared hidden layer and separate call/effort heads. Current utterance and dialogue/draft
@@ -51,8 +51,9 @@ See the [dataset registry](../../../../docs/data/INTELLIGENCE_DATASETS.md).
   model runs and reviewed expected outputs. Record model/prompt versions because the meaning
   of effort depends on the selected pair.
 
-All exported candidates currently have unknown router labels. Training refuses them until
-the team supplies reviewed examples. There is no silent auto-labeling step.
+New candidates have unknown router labels until human review. The current local anchor
+baseline uses 112 reviewed examples. Live-window candidates use a separate input policy
+and need independent review before they can qualify a model for active routing.
 
 The [Context Annotation Studio](../../../../apps/labeler/README.md) supports manual labels
 and explicit AI suggestions at selected text positions. `non / fast / deep` map to the two
@@ -77,11 +78,9 @@ uv run --locked --all-packages --extra ml pytest packages/intelligence/tests --t
 Remove-Item Env:UV_PROJECT_ENVIRONMENT
 ```
 
-Preflight reports missing reviewed/prepared data until it exists. A future explicitly
-authorized training invocation must append `--execute`; setup has not invoked that flag.
-Existing output directories are refused to preserve previous runs.
-
-The future bundle contains weights, fitted features, complete config, dimensions, data/config
-hashes, package versions, epoch history and validation/test metrics. Register the complete
-bundle in `artifacts/intelligence/` with DVC after that run and preserve source restrictions.
+To create a new bundle, run the training command with `--execute` and a new output version.
+The baseline bundle in `artifacts/intelligence/router_baseline_v1` includes weights, fitted
+features, configuration, hashes, epoch history and metrics. Its DVC output is local-only.
+See the [evaluation workflow](../../../../evaluation/README.md) for live-window review,
+training, the eligibility gate and the backend observe/active settings.
 `features.joblib` is Python serialization: load only bundles produced by trusted code.

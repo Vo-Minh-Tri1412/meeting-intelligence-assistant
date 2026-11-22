@@ -68,13 +68,16 @@ def write_samples(path: Path, samples: list[RouterSample]) -> None:
     path.write_text("".join(row.model_dump_json() + "\n" for row in samples), encoding="utf-8")
 
 
-def validate_splits(samples: list[RouterSample], allowed_sources: set[str]) -> dict:
+def validate_splits(samples: list[RouterSample], allowed_sources: set[str], *, development: bool = False) -> dict:
+    expected = ("train", "validation") if development else ("train", "validation", "test")
     ids: set[str] = set()
     groups: dict[str, str] = {}
     texts: dict[str, str] = {}
     labels: dict[str, tuple[int, int | None]] = {}
     counts = Counter()
     for row in samples:
+        if row.split not in expected:
+            raise ValueError(f"Split is outside the allowed scope: {row.split}")
         if row.source not in allowed_sources:
             raise ValueError(f"Source not approved for training: {row.source}")
         if not row.reviewed or row.call_llm is None or row.label_policy != "router-v1":
@@ -101,8 +104,8 @@ def validate_splits(samples: list[RouterSample], allowed_sources: set[str]) -> d
                 raise ValueError(f"Cross-split {kind} leakage: {row.sample_id}")
             index[key] = row.split
         counts[row.split] += 1
-    if any(counts[split] == 0 for split in ("train", "validation", "test")):
-        raise ValueError("Reviewed train, validation and test splits must all be nonempty")
+    if any(counts[split] == 0 for split in expected):
+        raise ValueError(f"Reviewed splits must all be nonempty: {', '.join(expected)}")
     train = [row for row in samples if row.split == "train"]
     if {row.call_llm for row in train} != {0, 1}:
         raise ValueError("Training call labels must contain both 0 and 1")
@@ -114,7 +117,7 @@ def validate_splits(samples: list[RouterSample], allowed_sources: set[str]) -> d
         "samples": counts[split],
         "call_positive": sum(row.call_llm == 1 for row in samples if row.split == split),
         "effort_known": sum(row.needs_deep is not None for row in samples if row.split == split),
-    } for split in ("train", "validation", "test")}
+    } for split in expected}
 
 
 def file_sha256(path: Path) -> str:
@@ -122,13 +125,29 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def read_manifest(directory: Path) -> dict:
+def read_locked_test(path: Path) -> tuple[list[RouterSample], bytes, str]:
+    manifest = json.loads(path.with_name(path.stem + ".manifest.json").read_text(encoding="utf-8"))
+    payload = path.read_bytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    if (manifest.get("split"), manifest.get("input_policy"), manifest.get("test_sha256")) != (
+        "test", "live-window-v1", digest,
+    ):
+        raise ValueError("Locked Phase 2 test digest or input policy does not match")
+    rows = [RouterSample.model_validate_json(line)
+            for line in payload.decode("utf-8-sig").splitlines() if line.strip()]
+    if len(rows) != manifest.get("windows") or any(row.split != "test" for row in rows):
+        raise ValueError("Locked Phase 2 test row count or split does not match")
+    return rows, payload, digest
+
+
+def read_manifest(directory: Path, *, development: bool = False) -> dict:
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    for name, digest in manifest["files"].items():
-        if name not in {"train.jsonl", "validation.jsonl", "test.jsonl"}:
-            raise ValueError("Unexpected file in prepared manifest")
-        if file_sha256(directory / name) != digest:
-            raise ValueError(f"Prepared data changed since validation: {name}")
-    if set(manifest["files"]) != {"train.jsonl", "validation.jsonl", "test.jsonl"}:
+    expected = {"train.jsonl", "validation.jsonl", "test.jsonl"}
+    if set(manifest["files"]) - expected:
+        raise ValueError("Unexpected file in prepared manifest")
+    if set(manifest["files"]) != expected:
         raise ValueError("Prepared manifest must cover all three splits")
+    for name in expected - ({"test.jsonl"} if development else set()):
+        if file_sha256(directory / name) != manifest["files"][name]:
+            raise ValueError(f"Prepared data changed since validation: {name}")
     return manifest

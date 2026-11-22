@@ -58,6 +58,17 @@ test("worklet rejects non-16k and invalid PCM", () => {
   const w = worklet(); w.message({ type: "start" }); w.processor.process([[new Float32Array([NaN])]]);
   assert.equal(w.sent.at(-1).type, "error");
 });
+
+test("worklet clips finite microphone overshoot before transport", () => {
+  const w = worklet();
+  w.message({ type: "start" });
+  const samples = new Float32Array(1600);
+  samples.set([1.05, -1.05, 0.25]);
+  w.processor.process([[samples]]);
+  const frame = w.sent.find((message) => message.type === "pcm");
+  assert.deepEqual(Array.from(frame.pcm.subarray(0, 3)), [1, -1, 0.25]);
+  assert.ok(w.sent.every((message) => message.type !== "error"));
+});
 test("missing permission and invalid context rate fail before sending PCM", async () => {
   const states = [], env = { crypto: { randomUUID: () => "clock" } };
   const c = new LiveAudioCapture({}, "m", () => null, (s) => states.push(s), env);

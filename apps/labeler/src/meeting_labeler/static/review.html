@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Duyệt nhãn router · Context Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/review.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">C<span></span></span><div>context<span class="brand-light">studio</span><small>CONVERSATION ANNOTATION</small></div></div>
+    <div class="top-actions"><a class="button studio-link" href="/">Về hội thoại</a></div>
+  </header>
+  <main class="review-page">
+    <div class="review-heading">
+      <div>
+        <h1>Duyệt nhãn router</h1>
+        <p>Giữ nhãn đề xuất hoặc chọn nhãn khác, rồi xác nhận từng mẫu.</p>
+        <p id="review-scope" class="review-scope" hidden>Các mẫu trong nguồn này lấy từ kịch bản họp mô phỏng.</p>
+        <p id="window-summary" class="review-scope" hidden></p>
+        <p id="window-rubric" class="review-scope" hidden><strong>non</strong> tiếp tục theo dõi · <strong>fast</strong> xử lý hoặc làm rõ trực tiếp · <strong>deep</strong> đối chiếu nhiều lượt, quyết định xung đột hoặc chẩn đoán phức tạp.</p>
+        <nav id="window-splits" aria-label="Tập dữ liệu Phase 2" hidden>
+          <a class="button" data-split="test" href="?source=router_live_window&amp;split=test">Test</a>
+          <a class="button" data-split="train" href="?source=router_live_window&amp;split=train">Train</a>
+          <a class="button" data-split="validation" href="?source=router_live_window&amp;split=validation">Validation</a>
+        </nav>
+        <label id="window-batches" hidden>Đợt duyệt <select id="window-batch"></select></label>
+        <a class="button" id="window-export" href="/api/review/windows/export" download hidden>Tải nhãn Phase 2 đã duyệt</a>
+      </div>
+      <div class="review-progress">
+        <strong id="progress-text">Đang tải nhãn…</strong>
+        <progress id="progress" aria-label="Tiến độ duyệt nhãn" max="1" value="0"></progress>
+      </div>
+    </div>
+
+    <div class="review-filters" aria-label="Điều khiển duyệt nhãn">
+      <label>Tên người duyệt <input id="reviewer" type="text" maxlength="100" autocomplete="name"></label>
+      <label>Nguồn <select id="filter-source"><option value="">Tất cả nguồn</option></select></label>
+      <label>Nhãn đề xuất <select id="filter-label"><option value="">Tất cả nhãn</option><option>non</option><option>fast</option><option>deep</option></select></label>
+      <label>Trạng thái <select id="filter-status"><option value="">Tất cả</option><option value="pending">Chờ duyệt</option><option value="reviewed">Đã duyệt</option><option value="priority">Ưu tiên duyệt</option></select></label>
+    </div>
+
+    <div class="review-feedback" id="review-feedback" role="status" hidden></div>
+    <div id="review-items" class="review-items"></div>
+    <nav class="review-pages" aria-label="Phân trang nhãn" hidden>
+      <button type="button" id="page-prev" class="button">Trang trước</button>
+      <span id="page-position"></span>
+      <button type="button" id="page-next" class="button">Trang sau</button>
+    </nav>
+  </main>
+  <script type="module" src="/review.js"></script>
+</body>
+</html>

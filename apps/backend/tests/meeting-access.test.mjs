@@ -81,6 +81,19 @@ test('a failed meeting lookup produces a safe error instead of a rejected promis
   await assert.doesNotReject(()=>s.fire('meeting:join','missing'));
   assert.equal(s.sent.at(-1).event,'meeting:error');
 });
+test('email matching is case-insensitive and host leave ends the shared room',async()=>{
+  const e=environment();
+  const host=e.socket('host','OWNER@EXAMPLE.TEST');
+  const guest=e.socket('guest','guest@example.test');
+  await host.fire('meeting:join','room-a');
+  await guest.fire('meeting:join','room-a');
+  const hostJoined=host.sent.find((entry)=>entry.event==='meeting:joined');
+  assert.equal(hostJoined.payload.isHost,true);
+  guest.fire('meeting:leave','room-a');
+  assert.equal(e.broadcasts.some((entry)=>entry.event==='meeting:ended-by-host'),false);
+  host.fire('meeting:leave','room-a');
+  assert.equal(e.broadcasts.some((entry)=>entry.event==='meeting:ended-by-host'),true);
+});
 
 function response(){return {statusCode:200,status(value){this.statusCode=value;return this;},json(value){this.body=value;return this;}};}
 function joinHandler(comparePassword,claimParticipant=async()=>{}){

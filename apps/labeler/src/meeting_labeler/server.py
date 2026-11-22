@@ -7,19 +7,22 @@ from urllib.parse import urlparse
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from meeting_intelligence.ports.chat import AgentError
 from meeting_intelligence.settings import AgentSettings
 from meeting_labeler.ai import PROMPT_VERSION, suggest
-from meeting_labeler.exporter import export_snapshot
+from meeting_labeler.exporter import export_snapshot, reviewed_windows
 from meeting_labeler.importers import import_registry
 from meeting_labeler.models import (
+    WINDOW_SOURCE,
     Anchor,
     ConflictError,
     HumanLabel,
     RemoveLabel,
+    Split,
     audit_anchor_ai_suggestion,
     build_prefix_payload_and_snapshot,
     position,
@@ -118,6 +121,20 @@ def create_app(root: Path = ROOT, database: Path | None = None, ai_suggest=None)
             "history": store.history(identifier),
         }
 
+    @app.get("/api/review")
+    def review():
+        return {"items": store.review_items()}
+
+    @app.get("/api/review/windows/export")
+    def export_reviewed_windows(split: Split = "test", batch: str = ""):
+        rows = reviewed_windows(store, root, split, batch)
+        return Response(
+            "".join(row.model_dump_json() + "\n" for row in rows),
+            media_type="application/x-ndjson",
+            headers={"Content-Disposition": f'attachment; filename="phase2-{split}-reviewed.jsonl"',
+                     "Cache-Control": "no-store"},
+        )
+
     @app.put("/api/conversations/{identifier}/annotations")
     def human(identifier: str, body: HumanLabel):
         return store.save(
@@ -133,6 +150,8 @@ def create_app(root: Path = ROOT, database: Path | None = None, ai_suggest=None)
     @app.post("/api/conversations/{identifier}/ai")
     def ai_label(identifier: str, body: Anchor):
         conversation = store.get(identifier)
+        if conversation.source == WINDOW_SOURCE:
+            raise ValueError("Hãy duyệt cửa sổ Phase 2 từ hàng chờ local.")
         position(conversation, body)
         current = next(
             (

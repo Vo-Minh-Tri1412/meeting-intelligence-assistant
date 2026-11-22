@@ -1,4 +1,4 @@
-import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS } from "../data/meets.js";
+import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS, normalizeMeetingEmail } from "../data/meets.js";
 
 /** Dependency-injected join use case, with authorization before session mutation (up to 6 participants). */
 export function createMeetingJoin({
@@ -22,7 +22,7 @@ export function createMeetingJoin({
     try {
       const meeting = await getMeeting(meetingId);
       const roster = getMeetingParticipants(meeting);
-      const existingMember = roster.includes(email);
+      const existingMember = roster.includes(normalizeMeetingEmail(email));
       if (!existingMember) {
         if (meeting.captureMode !== 'MULTITRACK' && roster.length >= maxParticipants) {
           return res.status(403).json({ msg: "Meeting is full" });

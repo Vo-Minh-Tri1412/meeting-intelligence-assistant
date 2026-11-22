@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import gsap from "gsap";
 import {
   AlertCircle, Bell, BellOff, Loader2, Pause, Play, Sparkles, Zap,
 } from "lucide-react";
@@ -15,7 +16,14 @@ const INTERVALS = [
 ];
 
 const NEW_WINDOW_MS = 2 * 60 * 1000;
-const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual" };
+const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual", phrase: "Voice phrase" };
+const ROUTER_FALLBACK_LABEL = {
+  unavailable: "Router unavailable",
+  error: "Router failed",
+  timeout: "Router timed out",
+  invalid_decision: "Invalid router decision",
+  unqualified: "Router still in evaluation",
+};
 
 function clock(iso) {
   const t = Date.parse(iso || "");
@@ -57,13 +65,20 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
 
   return (
     <div className="live-status">
-      <div className={`live-state live-state--${status.state}`} role="status">{stateText}</div>
+      <div className="live-status-heading">
+        <div className={`live-state live-state--${status.state}`} role="status">{stateText}</div>
+        {asrRunning && (
+          <span className="live-asr-indicator">
+            <i aria-hidden="true" /> {t("ASR live")}
+          </span>
+        )}
+      </div>
       <div className="live-status-meta">
         <span>{t("Last run:")} {clock(status.lastRunAt)}</span>
         {wait !== null && status.state !== "analyzing" && <span>{t("Next run: ~")}{wait}s</span>}
         {status.pendingSegments > 0 && <span>{status.pendingSegments} {t("new lines waiting for analysis")}</span>}
       </div>
-      {status.state === "error" && status.lastError && <p className="live-error">{status.lastError}</p>}
+      {status.state === "error" && status.lastError && <p className="live-error" role="alert">{t(status.lastError)}</p>}
       {!asrRunning && status.segmentCount === 0 && (
         <p className="live-note">{t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
       )}
@@ -89,7 +104,7 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
   );
 }
 
-function RunTimeline({ runs }) {
+function RunTimeline({ runs, onSeekSegment }) {
   const t = useT();
   if (!runs.length) return <p className="live-empty">{t("No analysis runs yet.")}</p>;
   return (
@@ -100,10 +115,24 @@ function RunTimeline({ runs }) {
             <strong>{clock(run.startedAt)}</strong>
             <span>{i18nT(TRIGGER_LABEL[run.trigger] || run.trigger)}</span>
             <span>{run.segmentCount} {t("lines")}</span>
+            {run.profile && <span>{run.profile}</span>}
           </div>
+          {run.routerDecision && (
+            <p className="live-note">
+              {run.routerMode === "observe" ? t("Router observed {decision}", { decision: run.routerDecision })
+                : t("Router selected {decision}", { decision: run.routerDecision })}
+              {run.routerLatencyMs != null && ` · ${run.routerLatencyMs} ms`}
+            </p>
+          )}
+          {run.routerFallback && (
+            <p className="live-note">
+              {t("Using the configured profile ({reason}).", { reason: t(ROUTER_FALLBACK_LABEL[run.routerFallback]) })}
+            </p>
+          )}
+          {run.status === "skipped" && <p className="live-note">{t("Router skipped this analysis.")}</p>}
           {run.status === "failed" ? (
-            <p className="live-error">{run.error}</p>
-          ) : (
+            <p className="live-error">{t(run.error)}</p>
+          ) : run.status === "ok" && (
             <>
               <p className="live-run-counts">
                 {run.newIds?.length || 0} {t("new proposals ·")} {run.updatedIds?.length || 0} {t("updated")}
@@ -111,6 +140,24 @@ function RunTimeline({ runs }) {
               {run.summary && <p className="live-run-summary">{run.summary}</p>}
               {run.questions?.length > 0 && (
                 <ul className="live-run-questions">{run.questions.map((q) => <li key={q}>{q}</li>)}</ul>
+              )}
+              {run.technicalSuggestions?.length > 0 && (
+                <section className="live-technical-suggestions" aria-label={t("Technical suggestions")}>
+                  <strong>{t("Technical suggestions")}</strong>
+                  <ul>
+                    {run.technicalSuggestions.map((suggestion) => (
+                      <li key={`${suggestion.runbook_id}-${suggestion.segment_id}`}>
+                        <p>{suggestion.observation}</p>
+                        <p>{suggestion.next_step}</p>
+                        <small>{suggestion.runbook_title}</small>{" "}
+                        <button type="button" className="live-btn"
+                          onClick={() => onSeekSegment?.(suggestion.segment_id)}>
+                          {t("View transcript evidence")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
             </>
           )}
@@ -135,8 +182,24 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
   const t = useT();
   const { state } = live;
   const [tab, setTab] = useState("proposals");
+  const cardsRef = useRef(null);
+  const animatedCards = useRef(new Set());
   const cards = useMemo(() => sortedCards(state), [state]);
   const pendingCount = cards.filter((c) => c.status === "pending").length;
+
+  useLayoutEffect(() => {
+    if (tab !== "proposals" || !cardsRef.current) return;
+    const newCards = cards
+      .filter((card) => !animatedCards.current.has(card.id))
+      .map((card) => cardsRef.current.querySelector(`[data-card-id="${CSS.escape(card.id)}"]`))
+      .filter(Boolean);
+    if (!newCards.length) return;
+    newCards.forEach((card) => animatedCards.current.add(card.dataset.cardId));
+    gsap.fromTo(newCards, { opacity: 0, y: -12, scale: 0.96 }, {
+      opacity: 1, y: 0, scale: 1, duration: 0.42, stagger: 0.06,
+      ease: "power2.out", clearProps: "transform",
+    });
+  }, [cards, tab]);
 
   useEffect(() => {
     if (!focusCardId) return undefined;
@@ -159,7 +222,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
           {t("History")}
         </button>
       </div>
-      <div className="live-panel-body">
+      <div ref={cardsRef} className="live-panel-body">
         {tab === "proposals" && (
           <AnimatePresence initial={false} mode="popLayout">
             {cards.map((card) => (
@@ -187,7 +250,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
         {tab === "proposals" && !cards.length && (
           <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
-        {tab === "timeline" && <RunTimeline runs={state.runs} />}
+        {tab === "timeline" && <RunTimeline runs={state.runs} onSeekSegment={onSeekSegment} />}
       </div>
     </div>
   );

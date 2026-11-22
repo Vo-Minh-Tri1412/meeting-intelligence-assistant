@@ -4,8 +4,11 @@
 //   server → room:   live:status, live:proposals, live:run, live:proposal-status
 
 export function isMeetingHost(meeting, email) {
-  const hostEmail = meeting?.owner?.emailId || "";
-  return Boolean(email) && hostEmail === email;
+  const hostEmail = typeof meeting?.owner?.emailId === "string"
+    ? meeting.owner.emailId.trim().toLowerCase()
+    : "";
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  return Boolean(normalizedEmail) && hostEmail === normalizedEmail;
 }
 
 export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyApplied }) {
