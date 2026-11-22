@@ -1,3 +1,15 @@
+import {ownCaptureRoot} from './storeOwner.js';
+import {sealInWorker} from './sealTrack.js';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {wavStream,wavHeader} from './sourceReader.js';
+import {randomUUID} from 'node:crypto';
+import {captureGaps,snapshot,serviceIdentity} from './snapshots.js';
+import {installLiveDemo} from './liveDemo.js';
+import {StreamingWorker} from './streaming.js';
+import {clockWindow} from './clockWindow.js';
+import {clockFit,project} from './timeline.js';
+import {privileged,requestTurn,approveTurn,requireGrant,endTurn} from './turns.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import {CaptureStore,CaptureError} from './store.js';
@@ -5,52 +17,263 @@ import {BatchJobs} from './jobs.js';
 import {ingestEvidence} from './synchronization.js';
 import {spawn} from 'node:child_process';
 import {rtcConfig} from './rtcConfig.js';
-export function installMultiTrack(app,io,{enabled=false,root,getMeeting,store:givenStore,jobs:givenJobs}={}){
+import {displayGroups} from './displayGroups.js';
+export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||2),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
+  if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
   rtcConfig('configuration-validation');
-  const store=givenStore||new CaptureStore(path.join(root,'runtime/multitrack'));
-  const publish=id=>{const s=store.required(id);io.to(`pilot:${id}`).emit('pilot:status',store.status(id,s.owner));};
+  const captureRoot=givenStore?.root??process.env.MULTITRACK_STORAGE_ROOT??path.join(root,'runtime/multitrack');
+  const releaseRoot=ownCaptureRoot(captureRoot);
+  let store;
+  try{store=givenStore||new CaptureStore(captureRoot,{
+    preserveLegacy:true,maxMeetingBytes:Number(process.env.MULTITRACK_MEETING_BYTES||512*1024**2),maxTotalBytes:Number(process.env.MULTITRACK_TOTAL_BYTES||2*1024**3)});}catch(error){releaseRoot();throw error;}
+  const streaming=new StreamingWorker(store,root,2*serverMicCapacity);
+  store.streaming=streaming;
+  if(process.env.MULTITRACK_PRIMARY_ENABLED==='true'&&process.env.MULTITRACK_S01_PREWARM==='true')streaming.prewarm();
+  streaming.recoverCommitted();
+  store.groupingEnabled=groupingEnabled;
+  function statusFor(id,email,socketId) {
+    const state=store.authorize(id,email);
+    const operator=privileged(state,email);
+    const status=store.status(id,email);
+    const turns=(state.turns || []).filter(t=>!t.endedAt && (operator || t.participant_id===email))
+      .map(({socketId:bound,...turn})=>({...turn, mine:turn.participant_id===email}));
+    const speaking=new Set((state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).map(t=>t.turn_id));
+    const audible_sessions=state.tracks.filter(t=>speaking.has(t.turn_id)&&!t.closed&&!t.failure&&!t.capture_error).map(t=>t.socket_id);
+    const previous=(state.turns||[]).findLast(t=>t.participant_id===email&&t.endedAt);
+    const tracks=operator?status.tracks.map(t=>{
+      const rawTrack=state.tracks.find(x=>x.track_id===t.track_id);
+      const gaps=rawTrack?captureGaps(store,rawTrack).map(g=>({status:g.status,start:g.start,end:g.end})):[];
+      return {...t,gaps};
+    }):status.tracks.filter(t=>t.participant_id===email);
+    return {...status,demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
+      roster:operator?status.roster:[email],tracks};
+  }
+  const publish=id=>{
+    for(const client of io.sockets.sockets.values()) {
+      if(client.data.pilotMeeting!==id)continue;
+      const email=client.request.session.user.emailId;
+      if(!store.required(id).roster.includes(email)){client.disconnect(true);continue;}
+      client.emit('pilot:status',statusFor(id,email,client.id));
+    }
+  };
+  const operator=(id,email)=>{
+    const state=store.authorize(id,email);
+    if(!privileged(state,email)) throw new CaptureError('Transcript access denied',403);
+    return state;
+  };
+  async function refreshRoles(id){
+    const state=store.required(id);
+    if(!state.primaryCapture)return;
+    let record;try{record=await getMeeting(id);}catch{throw new CaptureError('Meeting authorization unavailable',503);}
+    if(record?.captureMode!=='MULTITRACK'||record.owner?.emailId!==state.owner||!Array.isArray(record.participants))throw new CaptureError('Meeting access denied',403);
+    state.roster=record.participants;state.moderators=(record.moderators||[]).filter(email=>state.roster.includes(email));
+  }
   const jobs=givenJobs||new BatchJobs(store,{root,onChange:publish});const timers=new Map(),syncBusy=new Set();
+  const sealing=new Set();
   const finish=async id=>{const s=store.required(id);if(s.phase==='FINALIZED')return;if(s.phase!=='FINALIZING')return;
     if(Date.now()<s.flush_deadline&&s.tracks.some(t=>!t.closed&&!t.failure))return;
-    clearTimeout(timers.get(id));timers.delete(id);store.finalize(id);publish(id);
-    // Capture-only ZIP is available before and even if native initialization fails.
-    await store.bundle(id,s.owner);jobs.enqueue(id);
+    await store.drain(id);if(s.phase!=='FINALIZING'||sealing.has(id))return;
+    sealing.add(id);
+    try{
+    clearTimeout(timers.get(id));timers.delete(id);for(const turn of s.turns||[])if(!turn.endedAt)endTurn(s,turn.turn_id,s.owner,null,'MEETING_ENDED');for(const t of s.tracks)if(!t.closed&&!t.failure)t.failure='MISSING_FINAL_FLUSH';const segmented=s.tracks.filter(t=>t.storage);
+    await Promise.all(segmented.map(t=>store.releaseWriter(t.track_id)));
+    const verified=segmented.length?await sealInWorker(store.dir(id),segmented):null;
+    store.finalize(id,verified);streaming?.wake();publish(id);
+    // Downloads can build a capture-only ZIP while the worker is running.
+    jobs.enqueue(id);
+    }finally{sealing.delete(id);}
   };
   const maintenance=setInterval(()=>{store.expire();},60000);maintenance.unref();
   store.expire();
-  const safe=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.message});}};
+  const safe=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(res.headersSent||res.destroyed){res.destroy();return;}res.status(e.status||500).json({error:e.message});}};
   const email=req=>{const value=req.session?.user?.emailId;if(!value)throw new CaptureError('Login required',401);return value;};
+  const registry=JSON.parse(process.env.MULTITRACK_ML_SERVICES||'[]');
+  let pendingSnapshots=0;
+  const liveDemo=installLiveDemo(app,{store,streaming,jobs,enabled:liveDemoEnabled,operator,email,safe});
+  liveDemo.registerMlRoutes(()=>registry,()=>{
+    if(pendingSnapshots>=16)throw new CaptureError('Snapshot capacity reached',429);
+    pendingSnapshots++;
+    return ()=>{pendingSnapshots--;};
+  });
+  app.use('/pilot/:id',async(req,res,next)=>{
+    if(req.method==='OPTIONS')return next();
+    if(!req.session?.user?.emailId)return res.status(401).json({error:'Login required'});
+    try{await refreshRoles(req.params.id);next();}catch(e){res.status(e.status||503).json({error:e.message});}
+  });
+  liveDemo.registerDemoRoutes();
+  app.get('/pilot/:id/streaming',safe((req,res)=>{
+    const id=req.params.id;operator(id,email(req));
+    if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
+    const journal=streaming.journal(id),state=store.required(id);
+    const limit=Math.min(200,Math.max(1,Number(req.query.limit)||100));
+    const sinceId=req.query.since_id!=null?Number(req.query.since_id):null;
+    const beforeId=req.query.before_id!=null?Number(req.query.before_id):null;
+    if(sinceId!=null&&(!Number.isSafeInteger(sinceId)||sinceId<0))throw new CaptureError('Invalid since_id',400);
+    if(beforeId!=null&&(!Number.isSafeInteger(beforeId)||beforeId<1))throw new CaptureError('Invalid before_id',400);
+    let rows;
+    if(sinceId!=null){
+      rows=journal.db.prepare('SELECT id,row FROM events WHERE id>? ORDER BY id ASC LIMIT ?').all(sinceId,limit+1);
+    }else if(beforeId!=null){
+      rows=journal.db.prepare('SELECT id,row FROM latest_events WHERE id<? ORDER BY id DESC LIMIT ?').all(beforeId,limit+1);
+    }else{
+      rows=journal.db.prepare('SELECT id,row FROM latest_events ORDER BY id DESC LIMIT ?').all(limit+1);
+    }
+    const page=rows.slice(0,limit);
+    const head=journal.db.prepare('SELECT coalesce(max(id),0) AS n FROM events').get().n;
+    const total=journal.db.prepare('SELECT count(*) AS n FROM latest_events').get().n;
+    res.set('Cache-Control','no-store').json({
+      mode:sinceId!=null?'DELTA':'LATEST',
+      head_event_id:head,
+      total_segments:total,
+      has_more:rows.length>page.length,
+      segments:page.map(x=>{const r=JSON.parse(x.row);return {...r,event_id:x.id,meeting_id:id,...project(state,state.tracks.find(t=>t.track_id===r.track_id),r.source_sample_start,r.source_sample_end)};}),
+      progress:state.tracks.map(t=>journal.mark(t.track_id)).filter(Boolean),
+    });
+  }));
+  app.get('/pilot/:id/clock-audio/:track',safe(async(req,res)=>{
+    const id=req.params.id;operator(id,email(req));const [,track]=store.track(id,req.params.track);
+    const w=await clockWindow(store,id,track,Number(req.query.first),Number(req.query.last));
+    res.set({'Cache-Control':'no-store','X-Source-Start':String(w.start),'X-Source-End':String(w.end),'X-Audio-SHA256':w.sha256}).type('audio/wav').send(w.wav);
+  }));
   app.post('/pilot/:id/synchronization',safe(async(req,res)=>{
     const operator=email(req);store.owner(req.params.id,operator);
     if(!req.body||JSON.stringify(req.body).length>32768)throw new CaptureError('Invalid/oversized synchronization evidence',400);
     if(syncBusy.has(req.params.id))throw new CaptureError('Synchronization update in progress');
     syncBusy.add(req.params.id);
     try {
-    let record;try{record=ingestEvidence(store,req.params.id,operator,req.body);}catch(e){throw new CaptureError(e.message,400);}const s=store.required(req.params.id);
+    let record;try{
+      const id=req.params.id;let windows=null;
+      if(store.required(id).phase==='OPEN'){
+        windows={};for(const role of ['source','reference']){
+          const range=req.body[role+'_window'];if(!range)throw Error('Committed clock windows required');
+          const [,track]=store.track(id,req.body[role==='source'?'track_id':'reference_track_id']);
+          const {wav,...proof}=await clockWindow(store,id,track,range.first,range.last);windows[role]=proof;
+        }
+        if(store.required(id).phase!=='OPEN')throw Error('Meeting ended during clock verification');
+      }
+      record=ingestEvidence(store,id,operator,req.body,windows);
+    }catch(e){throw new CaptureError(e.message,400);}const s=store.required(req.params.id);
+    if(s.phase==='OPEN'){publish(req.params.id);return res.json(record);}
     await new Promise((ok,no)=>{const child=spawn(process.env.MULTITRACK_PY_LAUNCHER||'py',['-X','utf8',path.join(root,'experiments/participant_tracks_phase3_1/remerge.py'),'--job-dir',store.dir(req.params.id)],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VIRTUAL_ENV:process.env.MULTITRACK_RUNTIME_VENV||path.join(root,'.venv')}});child.once('error',no);child.once('close',code=>code===0?ok():no(Error('Synchronization saved; merge revision failed. Individual/native outputs preserved.')));});
-    s.sync_merge_revision=record.revision;store.save(s);await store.bundle(req.params.id,operator);publish(req.params.id);res.json(record);
+    s.sync_merge_revision=record.revision;store.save(s);if(!s.tracks.some(t=>t.storage))await store.bundle(req.params.id,operator);publish(req.params.id);res.json(record);
     } finally {syncBusy.delete(req.params.id);}
   }));
-  app.get('/pilot/:id/status',safe((req,res)=>res.json(store.status(req.params.id,email(req)))));
-  app.get('/pilot/:id/transcripts',safe((req,res)=>{const who=email(req),s=store.authorize(req.params.id,who);const dir=store.dir(req.params.id);const read=name=>fs.existsSync(path.join(dir,name))?JSON.parse(fs.readFileSync(path.join(dir,name))):null;res.set('Cache-Control','no-store');res.json({individual:s.tracks.map(t=>read(`${t.track_id}/transcript.json`)).filter(Boolean).map(d=>({...d,playback_allowed:who===s.owner||who===d.participant_id})),merged:store.syncMerge(req.params.id)||read('merged_transcript.json')});}));
-  app.get('/pilot/:id/export.zip',safe(async(req,res)=>{const p=await store.bundle(req.params.id,email(req));res.set('Cache-Control','no-store');res.download(p,`mia-${req.params.id}.zip`);}));
-  app.get('/pilot/:id/audio/:track',safe((req,res)=>{const who=email(req),s=store.authorize(req.params.id,who),[,t]=store.track(req.params.id,req.params.track);if(who!==s.owner&&who!==t.participant_id)throw new CaptureError('Raw microphone owner/meeting owner required',403);if(!t.audio)throw new CaptureError('No continuous playable recording; inspect processing report');res.set('Cache-Control','no-store');res.sendFile(path.join(store.dir(req.params.id),t.audio.file));}));
+  app.post('/pilot/:id/batch/retry',safe((req,res)=>{
+    const id=req.params.id,state=store.owner(id,email(req));
+    if(!state.primaryCapture||state.phase!=='FINALIZED'||!['BLOCKED_RESTART','BLOCKED_CAPACITY'].includes(state.job.status)||store.exportLocks.has(id))throw new CaptureError('Batch is not eligible for a checkpoint retry');
+    state.job={...state.job,status:'QUEUED',error:null};store.save(state);jobs.enqueue(id);res.status(202).json({status:state.job.status});
+  }));
+  app.get('/pilot/:id/status',safe((req,res)=>{
+    const who=email(req), status=statusFor(req.params.id,who);
+    res.set('Cache-Control','no-store').json({...status,can_download:status.export_available&&status.operator});
+  }));
+  app.get('/pilot/:id/transcripts',safe((req,res)=>{
+    const who=email(req),s=operator(req.params.id,who),dir=store.dir(req.params.id);
+    const read=name=>fs.existsSync(path.join(dir,name))?JSON.parse(fs.readFileSync(path.join(dir,name))):null;
+    const individual=s.tracks.map(t=>read(`${t.track_id}/transcript.json`)).filter(Boolean).map(doc=>{
+      const view={...doc,playback_allowed:true};
+      if(groupingEnabled) {
+        try {view.display_groups=displayGroups(doc);}
+        catch {view.grouping_status='RAW_FALLBACK';}
+      }
+      return view;
+    });
+    res.set('Cache-Control','no-store');
+    res.json({individual,merged:store.syncMerge(req.params.id)||read('merged_transcript.json')});
+  }));
+  app.get('/pilot/:id/export.zip',safe(async(req,res)=>{const state=operator(req.params.id,email(req)),temporary=state.tracks.some(t=>t.storage);
+    const lease=state.tracks.length?store.pin(req.params.id,state.tracks[0].track_id):null;
+    let p;
+    try{p=await store.bundle(req.params.id,state.owner,temporary);res.set('Cache-Control','no-store');
+      await new Promise((ok,no)=>res.download(p,`mia-${req.params.id}.zip`,e=>e?no(e):ok()));
+    }finally{try{if(p&&temporary)store.finishDownload(req.params.id,p);}finally{lease?.release();}}}));
+  app.get('/pilot/:id/audio/:track',safe(async(req,res)=>{const who=email(req),s=operator(req.params.id,who),[,t]=store.track(req.params.id,req.params.track);if(!t.audio)throw new CaptureError('No continuous playable recording; inspect processing report');res.set('Cache-Control','no-store');const lease=store.pin(req.params.id,t.track_id);
+    try{
+      if(!t.audio.virtual){await new Promise((ok,no)=>res.sendFile(path.join(store.dir(req.params.id),t.audio.file),e=>e?no(e):ok()));return;}
+      const bytes=t.bytes+wavHeader(t,t.audio.sample_count).length;
+      res.type('audio/wav').set('Accept-Ranges','bytes');
+      const ranges=req.range(bytes);
+      if(ranges===-1||ranges===-2||ranges&&ranges.length!==1){res.set('Content-Range','bytes */'+bytes).sendStatus(416);return;}
+      const start=ranges?.[0]?.start??0,end=(ranges?.[0]?.end??bytes-1)+1;
+      if(ranges)res.status(206).set('Content-Range',`bytes ${start}-${end-1}/${bytes}`);
+      res.set('Content-Length',String(end-start));
+      if(req.method==='HEAD'){res.end();return;}
+      await pipeline(Readable.from(wavStream(store.dir(req.params.id),t,start,end,lease.generation)),res);
+    }finally{lease.release();}}));
   app.delete('/pilot/:id/recordings',safe((req,res)=>{store.delete(req.params.id,email(req));res.json({status:'DELETED'});}));
   function register(socket){
     socket.emit('pilot:config',{enabled:true,rtc:rtcConfig(socket.request.session?.user?.emailId||'')});
     const account=()=>{const e=socket.request.session?.user?.emailId;if(!e||!socket.connected)throw new CaptureError('Authenticated session required',403);return e;};
     const member=id=>{const s=store.authorize(id,account());if(socket.data.pilotMeeting!==id||!socket.rooms.has(`pilot:${id}`))throw new CaptureError('Join pilot first',403);return s;};
     const handle=(event,fn)=>socket.on(event,async(req,reply)=>{try{if(!req||JSON.stringify({...req,pcm:undefined}).length>8192)throw new CaptureError('Control too large',400);const result=await fn(req);reply?.({type:'OK',...result});}catch(e){reply?.({type:'FAILED',message:e.message});}});
-    handle('pilot:configure',async r=>{const record=await getMeeting(r.meeting_id);const e=account();if(record.owner?.emailId!==e)throw new CaptureError('Stored meeting owner required',403);const s=store.configure(r.meeting_id,e,r.roster);return {status:store.status(s.meeting_id,e)};});
-    handle('pilot:join',async r=>{const e=account();store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.length>=6||ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('Six distinct account connections maximum');socket.data.pilotMeeting=r.meeting_id;await socket.join(room);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:store.status(r.meeting_id,e)};});
+    handle('pilot:join',async r=>{const e=account();
+      let record=await getMeeting(r.meeting_id);
+      if(record.captureMode!=='MULTITRACK')throw Error('Meeting does not accept multi-track capture');
+      if(record.captureMode==='MULTITRACK'){
+        if(!record.participants?.includes(e)&&record.projectId&&await claimProjectParticipant?.(record,e))record=await getMeeting(r.meeting_id);
+        if(!record.participants?.includes(e)) throw Error('Join the meeting before connecting');
+        const state=store.load(r.meeting_id) || store.configure(r.meeting_id,record.owner.emailId,record.participants);
+        state.primaryCapture=true;state.roster=record.participants;state.expected_participants=state.roster.length;
+        state.moderators=record.moderators || [];
+        state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
+        store.save(state);
+      }
+      store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');socket.data.pilotMeeting=r.meeting_id;await socket.join(room);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
     handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
-    handle('pilot:start',r=>{member(r.meeting_id);const t=store.start(r.meeting_id,account(),socket.id,r);publish(r.meeting_id);return {track_id:t.track_id,recording_epoch:t.recording_epoch,participant_id:t.participant_id};});
-    handle('pilot:chunk',r=>{member(r.meeting_id);const chunk=store.chunk(r.meeting_id,r.track_id,account(),socket.id,r);return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
+    function changeTurn(r,action){
+      const state=member(r.meeting_id);
+      const turn=action(state,account());
+      store.save(state);publish(r.meeting_id);
+      return {turn_id:turn.turn_id};
+    }
+    handle('pilot:request-turn',r=>changeTurn(r,(state,who)=>requestTurn(state,who,socket.id)));
+    handle('pilot:approve-turn',r=>changeTurn(r,(state,who)=>{
+      const used=[...store.cache.values()].reduce((sum,s)=>sum+(s.phase==='OPEN'||s.phase==='FINALIZING'?(s.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length:0),0);
+      if(used>=serverMicCapacity&&!state.turns?.find(t=>t.turn_id===r.turn_id)?.approvedAt)throw Error('Server microphone capacity reached');
+      return approveTurn(state,who,r.turn_id,Math.min(state.micCapacity||1,serverMicCapacity));
+    }));
+    handle('pilot:end-turn',r=>changeTurn(r,(state,who)=>{
+      const request=state.turns?.find(t=>t.turn_id===r.turn_id);
+      const reason=request?.participant_id===who?'FINISHED':request?.approvedAt?'REVOKED':'DECLINED';
+      const turn=endTurn(state,r.turn_id,who,socket.id,reason);
+      for(const t of state.tracks) if(t.turn_id===turn.turn_id&&!t.closed) t.failure='GRANT_ENDED_BEFORE_FLUSH';
+      streaming?.wake();io.sockets.sockets.get(turn.socketId)?.emit('pilot:turn-ended',{turn_id:turn.turn_id});
+      return turn;
+    }));
+    handle('pilot:start',r=>{const state=member(r.meeting_id);const grant=requireGrant(state,account(),socket.id,r.turn_id);if(state.tracks.some(t=>t.turn_id===r.turn_id))throw Error('Speaking turn already used');const t=store.start(r.meeting_id,account(),socket.id,r);grant.capture_started_at=t.created_at;grant.track_id=t.track_id;t.streaming_requested=Boolean(process.env.MULTITRACK_PRIMARY_ENABLED==='true'||state.primaryStreaming);store.save(state);if(t.streaming_requested)streaming.add(r.meeting_id,t);publish(r.meeting_id);return {track_id:t.track_id,recording_epoch:t.recording_epoch,participant_id:t.participant_id};});
+    handle('pilot:chunk',async r=>{const state=member(r.meeting_id);const [,track]=store.track(r.meeting_id,r.track_id);requireGrant(state,account(),socket.id,track.turn_id);if(state.phase==='FINALIZING'&&Date.now()>=state.flush_deadline)throw Error('Capture flush deadline passed');
+      if(Number.isFinite(r.prev_ack_rtt_ms))store.onDemoMetric?.({stage:'client_rtt',meetingId:r.meeting_id,rtt_ms:r.prev_ack_rtt_ms});
+      const chunk=await store.persistChunk(r.meeting_id,r.track_id,account(),socket.id,r,()=>requireGrant(state,account(),socket.id,track.turn_id));streaming?.wake();return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
+    handle('pilot:capture-failed',r=>{const state=member(r.meeting_id),[,t]=store.bind(r.meeting_id,r.track_id,account(),socket.id);
+      if(!t.closed&&!t.failure){
+        const gap=r.graph_gap;
+        if(gap&&[gap.source_start,gap.expected_frame,gap.observed_frame].every(n=>Number.isSafeInteger(n)&&n>=0))
+          t.graph_gap={source_start:gap.source_start,expected_frame:gap.expected_frame,observed_frame:gap.observed_frame,authority:'CLIENT_AUDIO_GRAPH'};
+        t.capture_error=String(r.reason||'CAPTURE_FAILED').slice(0,180);store.save(state);publish(r.meeting_id);}return {};});
+    let probe;
+    handle('pilot:clock-probe',r=>{
+      member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);
+      probe={token:randomUUID(),track:r.track_id,sent:performance.timeOrigin+performance.now()};
+      return {token:probe.token};
+    });
+    handle('pilot:clock-sample',r=>{
+      const state=member(r.meeting_id),[,track]=store.bind(r.meeting_id,r.track_id,account(),socket.id);
+      const received=performance.timeOrigin+performance.now();
+      if(!probe||probe.track!==track.track_id||probe.token!==r.token||track.closed||track.failure)throw Error('Invalid clock probe');
+      const sent=probe.sent;probe=null;
+      const points=track.clock_samples||[], prev=points.at(-1);
+      if(received-sent>1000||!Number.isSafeInteger(r.sample)||r.sample<0||(prev&&r.sample<=prev.sample))throw Error('Unusable clock sample');
+      const point={sample:r.sample,ms:(sent+received)/2-Date.parse(state.created_at),error:(received-sent)/2+128000/track.sample_rate};
+      const fitPoints=[...points,point];if(fitPoints.length>64)fitPoints.splice(1,1);
+      const fit=clockFit(fitPoints,track.sample_rate);
+      if(fit&&Math.abs(fit.drift_ppm)>20000)throw Error('Inconsistent clock rate');
+      track.online_clock=fit;track.clock_samples=fitPoints;store.save(state);return {};
+    });
     handle('pilot:anchor',r=>{member(r.meeting_id);store.anchor(r.meeting_id,r.track_id,account(),socket.id,r.anchor);return {};});
-    handle('pilot:flush',async r=>{member(r.meeting_id);store.close(r.meeting_id,r.track_id,account(),socket.id,r);publish(r.meeting_id);await finish(r.meeting_id);return {};});
-    handle('pilot:end',async r=>{member(r.meeting_id);const s=store.end(r.meeting_id,account());publish(r.meeting_id);if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
-    socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;store.disconnect(socket.id);if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
+    handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');store.save(state);}streaming?.wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
+    handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());state.end_requested_by??=account();const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
+    socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});streaming?.wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
   }
-  return {enabled:true,store,jobs,register,close(){clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);}};
+  return {enabled:true,store,jobs,register,close(){streaming.onClosed=()=>{store.closeIndexes();void store.closeWriters().finally(releaseRoot);};streaming.close();clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);}};
 }

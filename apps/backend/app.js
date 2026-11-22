@@ -154,7 +154,28 @@ app.use("/meeting", meetingTrashRouter({
   isActive: (meetId) => (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0,
 }));
 app.use("/user", savedAccountsRouter({ tokens: accountTokens, getUser }));
-const multiTrack = installMultiTrack(app, io, { enabled: process.env.MULTITRACK_CAPTURE_ENABLED === 'true', root: path.resolve(fileURLToPath(new URL('../../', import.meta.url))), getMeeting: getStoredMeetId });
+async function claimProjectParticipant(meeting,email){
+  if(!meeting?.projectId)return false;
+  const col=await projects();const project=await col.findOne({id:meeting.projectId});
+  if(!project||!canAccessProject(project,email))return false;
+  await updateStoredMeetInfo(meeting.meetId,email);return true;
+}
+const multiTrack = installMultiTrack(app, io, {
+  enabled: process.env.MULTITRACK_CAPTURE_ENABLED === 'true',
+  groupingEnabled: process.env.MULTITRACK_DISPLAY_GROUPING_ENABLED === 'true',
+  liveDemoEnabled: process.env.MULTITRACK_LIVE_DEMO_ENABLED === 'true',
+  root: path.resolve(fileURLToPath(new URL('../../', import.meta.url))), getMeeting: getStoredMeetId, claimProjectParticipant,
+});
+app.locals.updateModerator=(id,member,enabled)=>{
+  const state=multiTrack.store?.load(id);
+  if(state&&!state.deleted){
+    const roles=new Set(state.moderators||[]);if(enabled)roles.add(member);else roles.delete(member);
+    state.moderators=[...roles];multiTrack.store.save(state);
+  }
+  for(const socket of io.sockets.sockets.values()){
+    if(socket.request.session?.user?.emailId===member && (socket.data.pilotMeeting===id||socket.data.meetingRoom===`meeting:${id}`))socket.disconnect(true);
+  }
+};
 configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {
@@ -182,14 +203,7 @@ io.on("connect", (socket) => {
         : [];
       return buildMemberDirectory(emails, projList, users);
     },
-    claimProjectParticipant: async (meeting, email) => {
-      if (!meeting?.projectId) return false;
-      const col = await projects();
-      const proj = await col.findOne({ id: meeting.projectId });
-      if (!proj || !canAccessProject(proj, email)) return false;
-      await updateStoredMeetInfo(meeting.meetId, email);
-      return true;
-    },
+    claimProjectParticipant,
   });
 });
 

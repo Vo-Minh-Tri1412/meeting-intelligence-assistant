@@ -8,7 +8,7 @@
     "start": "nodemon app.js",
     "list-users": "node scripts/list-users.js",
     "reset-password": "node scripts/reset-password.js",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
   },
   "author": "Bhavin Pragji Patanwadia",
   "license": "ISC",

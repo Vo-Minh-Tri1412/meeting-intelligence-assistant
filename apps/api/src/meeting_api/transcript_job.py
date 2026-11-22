@@ -37,26 +37,42 @@ def parse_transcript_input(
     if segments_data:
         built: list[TranscriptSegment] = []
         for idx, item in enumerate(segments_data):
+            if str(item.get("disposition") or "CURRENT").upper() == "RETRACTED":
+                continue
             text = str(item.get("text") or "").strip()
             if not text:
                 continue
-            start_ms = max(0, int(item.get("start_ms", idx * 5000)))
+            start_raw = item.get("start_ms")
+            start_ms = max(0, int(round(float(start_raw)))) if start_raw is not None else idx * 5000
             end_raw = item.get("end_ms")
-            end_ms = max(start_ms, int(end_raw)) if end_raw is not None else start_ms + 4000
-            speaker = str(item.get("speaker_id") or "").strip() or None
+            end_ms = (
+                max(start_ms, int(round(float(end_raw))))
+                if end_raw is not None
+                else start_ms + 4000
+            )
+            speaker = (
+                str(item.get("speaker_id") or item.get("participant_id") or "").strip() or None
+            )
             seg_id = str(item.get("segment_id") or f"segment-{idx:06d}").strip()
-            revision = max(1, int(item.get("revision", 1)))
+            rev_raw = item.get("revision")
+            revision = max(1, int(rev_raw)) if rev_raw is not None else 1
+            if "is_final" in item and item.get("is_final") is not None:
+                is_final = bool(item.get("is_final"))
+            elif item.get("status") is not None:
+                is_final = str(item.get("status")).upper() == "FINAL"
+            else:
+                is_final = True
             built.append(
                 TranscriptSegment(
                     meeting_id=meeting_id,
                     segment_id=seg_id,
-                    sequence=idx,
+                    sequence=len(built),
                     revision=revision,
                     start_ms=start_ms,
                     end_ms=end_ms,
                     speaker_id=speaker,
                     text=text,
-                    is_final=True,
+                    is_final=is_final,
                 )
             )
         return built
@@ -65,12 +81,14 @@ def parse_transcript_input(
     if not content:
         return []
 
-    # Support pasting a JSON array of segment objects directly.
-    if content.startswith("["):
+    # Support pasting a JSON array of segment objects or a snapshot response object directly.
+    if content.startswith("[") or content.startswith("{"):
         try:
             decoded = json.loads(content)
             if isinstance(decoded, list) and all(isinstance(row, dict) for row in decoded):
                 return parse_transcript_input(meeting_id, segments_data=decoded)
+            if isinstance(decoded, dict) and isinstance(decoded.get("segments"), list):
+                return parse_transcript_input(meeting_id, segments_data=decoded["segments"])
         except json.JSONDecodeError:
             pass
 
@@ -109,7 +127,10 @@ def parse_transcript_input(
 
 
 def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> AudioAnalysisResult:
-    meeting_id = str(payload.get("meetingId") or "transcript-lab").strip() or "transcript-lab"
+    meeting_id = (
+        str(payload.get("meetingId") or payload.get("meeting_id") or "transcript-lab").strip()
+        or "transcript-lab"
+    )
     profile = payload.get("profile") if payload.get("profile") in {"fast", "deep"} else "deep"
     meeting_started_at = parse_started_at(payload.get("meetingStartedAt"))
     transcripts = parse_transcript_input(
