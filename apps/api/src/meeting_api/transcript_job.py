@@ -10,10 +10,15 @@ from pathlib import Path
 from meeting_api.orchestration.audio_analysis import AudioAnalysisResult, gemini_agent
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.ports.chat import AgentError
+from meeting_intelligence.tools.definitions.live_advice import TechnicalSuggestion
 
 TIMESTAMP_LINE_RE = re.compile(
     r"^\s*(?:\[(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]\s*)?(?:([A-Za-zÀ-ỹ0-9_ .@-]{1,40})\s*:\s+)?(.+?)\s*$"
 )
+
+
+class LiveTranscriptAnalysisResult(AudioAnalysisResult):
+    technical_suggestions: list[TechnicalSuggestion]
 
 
 def parse_started_at(raw: str | None) -> datetime | None:
@@ -136,11 +141,17 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
             ).isoformat()
         dialogue.append(item)
 
-    result = AudioAnalysisResult(
-        meeting_id=meeting_id,
-        transcripts=transcripts,
-        assistant_status="not_requested",
-        profile=profile,
+    live = payload.get("analysisMode") == "live"
+    result_fields = {
+        "meeting_id": meeting_id,
+        "transcripts": transcripts,
+        "assistant_status": "not_requested",
+        "profile": profile,
+    }
+    result = (
+        LiveTranscriptAnalysisResult(**result_fields, technical_suggestions=[])
+        if live
+        else AudioAnalysisResult(**result_fields)
     )
     agent = None
     try:
@@ -151,10 +162,13 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
             dialogue=dialogue,
             meeting_started_at=meeting_started_at,
             workspace_context=payload.get("workspaceContext"),
+            **({"include_technical_suggestions": True} if live else {}),
         )
         result.thought_summary = structured.thought_summary
         result.proposal_batch = structured.proposal_batch
         result.assistant_response = structured.markdown_response
+        if isinstance(result, LiveTranscriptAnalysisResult):
+            result.technical_suggestions = structured.technical_suggestions
         result.assistant_status = "completed"
     except AgentError as exc:
         result.assistant_status = "failed"

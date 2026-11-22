@@ -17,7 +17,6 @@ const INTERVALS = [
 
 const NEW_WINDOW_MS = 2 * 60 * 1000;
 const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual", phrase: "Voice phrase" };
-
 function clock(iso) {
   const t = Date.parse(iso || "");
   return Number.isFinite(t) ? new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
@@ -71,7 +70,7 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
         {wait !== null && status.state !== "analyzing" && <span>{t("Next run: ~")}{wait}s</span>}
         {status.pendingSegments > 0 && <span>{status.pendingSegments} {t("new lines waiting for analysis")}</span>}
       </div>
-      {status.state === "error" && status.lastError && <p className="live-error">{status.lastError}</p>}
+      {status.state === "error" && status.lastError && <p className="live-error" role="alert">{t(status.lastError)}</p>}
       {!asrRunning && status.segmentCount === 0 && (
         <p className="live-note">{t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
       )}
@@ -97,7 +96,7 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
   );
 }
 
-function RunTimeline({ runs }) {
+function RunTimeline({ runs, onSeekSegment }) {
   const t = useT();
   if (!runs.length) return <p className="live-empty">{t("No analysis runs yet.")}</p>;
   return (
@@ -110,8 +109,8 @@ function RunTimeline({ runs }) {
             <span>{run.segmentCount} {t("lines")}</span>
           </div>
           {run.status === "failed" ? (
-            <p className="live-error">{run.error}</p>
-          ) : (
+            <p className="live-error">{t(run.error)}</p>
+          ) : run.status === "ok" && (
             <>
               <p className="live-run-counts">
                 {run.newIds?.length || 0} {t("new proposals ·")} {run.updatedIds?.length || 0} {t("updated")}
@@ -119,6 +118,24 @@ function RunTimeline({ runs }) {
               {run.summary && <p className="live-run-summary">{run.summary}</p>}
               {run.questions?.length > 0 && (
                 <ul className="live-run-questions">{run.questions.map((q) => <li key={q}>{q}</li>)}</ul>
+              )}
+              {run.technicalSuggestions?.length > 0 && (
+                <section className="live-technical-suggestions" aria-label={t("Technical suggestions")}>
+                  <strong>{t("Technical suggestions")}</strong>
+                  <ul>
+                    {run.technicalSuggestions.map((suggestion) => (
+                      <li key={`${suggestion.runbook_id}-${suggestion.segment_id}`}>
+                        <p>{suggestion.observation}</p>
+                        <p>{suggestion.next_step}</p>
+                        <small>{suggestion.runbook_title}</small>{" "}
+                        <button type="button" className="live-btn"
+                          onClick={() => onSeekSegment?.(suggestion.segment_id)}>
+                          {t("View transcript evidence")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
             </>
           )}
@@ -211,7 +228,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
         {tab === "proposals" && !cards.length && (
           <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
-        {tab === "timeline" && <RunTimeline runs={state.runs} />}
+        {tab === "timeline" && <RunTimeline runs={state.runs} onSeekSegment={onSeekSegment} />}
       </div>
     </div>
   );

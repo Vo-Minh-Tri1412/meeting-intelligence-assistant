@@ -113,6 +113,29 @@ test("failed run keeps pending segments and reports error status", async () => {
   assert.equal(f.runs[0].status, "failed");
 });
 
+test("worker provider failures reach the room status without emitting proposals", async () => {
+  const errors = [
+    "Gemini API key lacks permission for this project or model.",
+    "Configured Gemini model is unavailable.",
+    "Gemini API quota exceeded or rate-limited.",
+    "Gemini service returned HTTP 503.",
+    "Unable to reach Gemini API or the request timed out.",
+  ];
+  const f = fixture(errors.map((assistant_error) => ({ assistant_status: "failed", assistant_error })));
+  f.say("s1", "Gửi báo cáo vào thứ Sáu.");
+  for (const message of errors) {
+    const result = await f.analyzer.analyzeNow("m1", "host@x.com");
+    assert.equal(result.ok, false);
+    assert.equal(result.run.error, message);
+    const { status, cards } = await f.analyzer.snapshot("m1");
+    assert.equal(status.lastError, message);
+    assert.equal(status.pendingSegments, 1);
+    assert.deepEqual(cards, []);
+  }
+  assert.ok(f.emitted.every(({ event }) => event !== "live:proposals"));
+  f.analyzer.dispose("m1");
+});
+
 test("auto run waits for the interval and respects pause", async () => {
   const f = fixture([[]]);
   f.say("s1", "một");
@@ -167,6 +190,20 @@ test("phrases arriving during a run are coalesced into one subsequent run", asyn
   const second = await f.nextRun();
   assert.equal(second.trigger, "phrase");
   assert.deepEqual(f.jobs[1].segments.map((segment) => segment.segment_id), ["s1", "s2", "s3"]);
+  f.analyzer.dispose("m1");
+});
+
+test("analysis stores advisory items independently of approvable proposal cards", async () => {
+  const suggestion = { segment_id: "s1", runbook_id: "gemini-model-access", next_step: "Check the profile model." };
+  const f = fixture([{
+    proposal_batch: { summary: "Deployment issue", result: "no_change", proposals: [] },
+    technical_suggestions: [suggestion],
+  }]);
+  f.say("s1", "Gemini báo lỗi 404.");
+  await f.analyzer.analyzeNow("m1", "host@x.com");
+  const snapshot = await f.analyzer.snapshot("m1");
+  assert.deepEqual(snapshot.runs[0].technicalSuggestions, [suggestion]);
+  assert.deepEqual(snapshot.cards, []);
   f.analyzer.dispose("m1");
 });
 

@@ -163,6 +163,7 @@ export function createLiveAnalyzer({
       id: randomUUID(), meetingId: s.meetingId, trigger, requestedBy, startedAt: iso(s.lastRunAt),
       finishedAt: null, status: "ok", error: null, segmentCount: segments.length,
       summary: null, questions: [], result: null, newIds: [], updatedIds: [],
+      technicalSuggestions: [],
     };
     try {
       await s.ready;
@@ -173,11 +174,15 @@ export function createLiveAnalyzer({
         segments, workspaceContext: context, analysisMode: "live",
       });
       const batch = result?.proposal_batch;
-      if (!batch && result?.assistant_error) throw new Error(String(result.assistant_error));
-      run.summary = batch?.summary || result?.assistant_response || null;
-      run.questions = batch?.questions || [];
-      run.result = batch?.result || null;
-      const changes = (batch?.proposals || []).map((d) => mergeDraft(s, d, run, context));
+      if (result?.assistant_status === "failed" || !batch) {
+        throw new Error(result?.assistant_error || "The analysis worker returned no proposal batch.");
+      }
+      run.summary = batch.summary || result.assistant_response || null;
+      run.questions = batch.questions || [];
+      run.result = batch.result || null;
+      run.technicalSuggestions = Array.isArray(result?.technical_suggestions)
+        ? result.technical_suggestions : [];
+      const changes = (batch.proposals || []).map((d) => mergeDraft(s, d, run, context));
       await Promise.all(changes.map((c) => store.saveCard(c.card)));
       const visible = changes.filter((c) => c.change !== "seen");
       if (visible.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes: visible });
