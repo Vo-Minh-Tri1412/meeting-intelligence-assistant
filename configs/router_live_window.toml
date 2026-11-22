@@ -1,0 +1,8 @@
+data_dir = "data/processed/intelligence/router_live_window_v1"
+output_dir = "artifacts/intelligence/router_live_window_v1"
+input_policy = "live-window-v1"
+device = "cpu"
+seed = 42
+fast_model = "gemini-3.5-flash-lite"
+deep_model = "gemini-3.5-flash"
+prompt_version = "live-proposals-v2"

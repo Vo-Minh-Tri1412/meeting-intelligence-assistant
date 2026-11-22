@@ -113,7 +113,11 @@ def test_training_entrypoint_defaults_to_preflight_and_never_calls_optimizer(mon
                          output_dir="artifacts/intelligence/fictional",
                          fast_model="fixture-fast", deep_model="fixture-deep", prompt_version="fixture")
     monkeypatch.setattr(train, "load_config", lambda _: config)
-    monkeypatch.setattr(train, "preflight", lambda _: ({}, {"fictional": "preflight"}))
+    def preflight(_, *, development):
+        assert not development
+        return {}, {"fictional": "preflight"}
+
+    monkeypatch.setattr(train, "preflight", preflight)
 
     def forbidden(*args):
         pytest.fail("Training must never start without --execute")

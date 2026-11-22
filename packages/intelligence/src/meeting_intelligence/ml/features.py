@@ -1,11 +1,25 @@
 """Shared character TF-IDF encoder fitted exclusively on training text/context."""
 
+from collections.abc import Sequence
+from typing import Protocol
+
 import numpy as np
 from scipy import sparse
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from meeting_intelligence.ml.config import TrainConfig
 from meeting_intelligence.ml.data import RouterSample
+
+
+class RouterText(Protocol):
+    @property
+    def text(self) -> str: ...
+
+    @property
+    def context(self) -> str: ...
+
+    @property
+    def draft_context(self) -> str: ...
 
 
 class RouterFeatures:
@@ -24,10 +38,10 @@ class RouterFeatures:
         return self
 
     @staticmethod
-    def context(row: RouterSample) -> str:
+    def context(row: RouterText) -> str:
         return "\n".join(part for part in (row.context, row.draft_context) if part)
 
-    def transform(self, samples: list[RouterSample]) -> sparse.csr_matrix:
+    def transform(self, samples: Sequence[RouterText]) -> sparse.csr_matrix:
         current = self.vectorizer.transform([row.text for row in samples])
         context = self.vectorizer.transform([self.context(row) for row in samples])
         flags = np.asarray([[bool(row.context), bool(row.draft_context)] for row in samples],
