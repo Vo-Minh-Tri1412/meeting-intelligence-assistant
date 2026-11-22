@@ -155,7 +155,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       record=ingestEvidence(store,id,operator,req.body,windows);
     }catch(e){throw new CaptureError(e.message,400);}const s=store.required(req.params.id);
     if(s.phase==='OPEN'){publish(req.params.id);return res.json(record);}
-    await new Promise((ok,no)=>{const child=spawn(process.env.MULTITRACK_PY_LAUNCHER||'py',['-X','utf8',path.join(root,'experiments/participant_tracks_phase3_1/remerge.py'),'--job-dir',store.dir(req.params.id)],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VIRTUAL_ENV:process.env.MULTITRACK_RUNTIME_VENV||path.join(root,'.venv')}});child.once('error',no);child.once('close',code=>code===0?ok():no(Error('Synchronization saved; merge revision failed. Individual/native outputs preserved.')));});
+    await new Promise((ok,no)=>{const py=process.env.MULTITRACK_PY_LAUNCHER||(process.platform==='win32'?'py':'python3');const child=spawn(py,['-X','utf8',path.join(root,'experiments/participant_tracks_phase3_1/remerge.py'),'--job-dir',store.dir(req.params.id)],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VIRTUAL_ENV:process.env.MULTITRACK_RUNTIME_VENV||path.join(root,'.venv')}});child.once('error',no);child.once('close',code=>code===0?ok():no(Error('Synchronization saved; merge revision failed. Individual/native outputs preserved.')));});
     s.sync_merge_revision=record.revision;store.save(s);if(!s.tracks.some(t=>t.storage))await store.bundle(req.params.id,operator);publish(req.params.id);res.json(record);
     } finally {syncBusy.delete(req.params.id);}
   }));
