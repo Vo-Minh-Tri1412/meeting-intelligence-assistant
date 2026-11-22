@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -79,15 +80,22 @@ export function findOverlaps(existingEvents, startIso, endIso, excludeId = null)
 }
 
 export function defaultPythonRunner({ projectRoot }) {
-  const python = process.env.MEDIA_PYTHON_EXECUTABLE || path.join(
-    projectRoot,
-    process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python",
+  const venvDir = process.env.MULTITRACK_RUNTIME_VENV || path.join(projectRoot, ".venv");
+  const venvPy = path.join(venvDir, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+  const python = process.env.MEDIA_PYTHON_EXECUTABLE || (
+    fs.existsSync(venvPy)
+      ? venvPy
+      : (process.env.MULTITRACK_PY_LAUNCHER || (process.platform === "win32" ? "py" : "python3"))
   );
+  const pyPath = ["apps/api/src", "packages/audio/src", "packages/contracts/src", "packages/intelligence/src"]
+    .map((p) => path.join(projectRoot, p))
+    .concat(process.env.PYTHONPATH ? [process.env.PYTHONPATH] : [])
+    .join(path.delimiter);
   return (payload) => new Promise((resolve, reject) => {
     const child = spawn(python, ["-m", "meeting_api.transcript_job"], {
       cwd: projectRoot,
       windowsHide: true,
-      env: { ...process.env, MIA_PROJECT_ROOT: projectRoot, PYTHONUNBUFFERED: "1" },
+      env: { ...process.env, MIA_PROJECT_ROOT: projectRoot, PYTHONPATH: pyPath, PYTHONUNBUFFERED: "1" },
     });
     const out = [];
     const err = [];

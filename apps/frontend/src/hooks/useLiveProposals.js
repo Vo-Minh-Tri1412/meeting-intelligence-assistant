@@ -13,14 +13,19 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
   const [state, dispatch] = useReducer(liveReducer, initialLiveState);
   const activeSocket = useRef(null);
 
+  const sync = useCallback(() => {
+    const socket = activeSocket.current || socketRef.current;
+    if (!socket?.connected) return;
+    socket.timeout(ACK_TIMEOUT_MS).emit("live:sync", { meetingId }, (err, res) => {
+      if (!err && res?.ok) dispatch({ type: "sync", ...res });
+    });
+  }, [socketRef, meetingId]);
+
   useEffect(() => {
     const socket = socketRef.current;
     if (!enabled || !socket) return undefined;
     activeSocket.current = socket;
     const mine = (payload) => payload?.meetingId === meetingId;
-    const sync = () => socket.timeout(ACK_TIMEOUT_MS).emit("live:sync", { meetingId }, (err, res) => {
-      if (!err && res?.ok) dispatch({ type: "sync", ...res });
-    });
     const onStatus = (status) => mine(status) && dispatch({ type: "status", status });
     const onProposals = (payload) => mine(payload) && dispatch({ type: "proposals", changes: payload.changes });
     const onRun = (run) => mine(run) && dispatch({ type: "run", run });
@@ -40,7 +45,7 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
       socket.off("live:proposal-status", onCard);
       activeSocket.current = null;
     };
-  }, [socketRef, meetingId, enabled]);
+  }, [socketRef, meetingId, enabled, sync]);
 
   const call = useCallback((event, payload = {}, timeoutMs = ACK_TIMEOUT_MS) => new Promise((resolve) => {
     const socket = activeSocket.current;
@@ -70,6 +75,7 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
   }, [markApplied, meetingId]);
 
   const actions = useMemo(() => ({
+    sync,
     setAuto: (auto) => call("live:settings", { auto }),
     setIntervalMs: (intervalMs) => call("live:settings", { intervalMs }),
     analyzeNow: () => call("live:analyze-now", {}, ANALYZE_TIMEOUT_MS),
@@ -79,7 +85,7 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
     quickApply,
     markSeen: () => dispatch({ type: "seen" }),
     closeToast: (key) => dispatch({ type: "closeToast", key }),
-  }), [call, markApplied, quickApply]);
+  }), [call, markApplied, quickApply, sync]);
 
   return useMemo(() => ({ state, ...actions }), [state, actions]);
 }

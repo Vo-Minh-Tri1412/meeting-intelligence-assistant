@@ -178,11 +178,19 @@ class Track:
 
 
 def main():
-    backend = SherpaZipformerStreamingBackend(CanonicalASRConfig().s01_config)
+    backend = None
+    startup_error = None
+    try:
+        backend = SherpaZipformerStreamingBackend(CanonicalASRConfig().s01_config)
+    except Exception as exc:
+        startup_error = f"S01 runtime/model unavailable ({type(exc).__name__}): {str(exc)[:180]}"
     tracks = {}
     try:
         for line in sys.stdin:
             msg=json.loads(line)
+            if startup_error is not None:
+                print(json.dumps({'error': startup_error}, ensure_ascii=True), flush=True)
+                continue
             try:
                 if msg.get('warm'):
                     session=backend.create_session()
@@ -215,7 +223,8 @@ def main():
     finally:
         for track in tracks.values():
             track.close_source()
-        backend.close()
+        if backend is not None:
+            backend.close()
 
 
 if __name__=='__main__':

@@ -5,10 +5,11 @@ import hash from "../utils/encryption.js";
 export const MAX_MEETING_PARTICIPANTS = 6;
 
 export function captureSettings(requestedCapacity) {
-  const enabled = process.env.MULTITRACK_PRIMARY_ENABLED === "true";
+  const enabled = !["false", "0"].includes(String(process.env.MULTITRACK_PRIMARY_ENABLED ?? "true").toLowerCase());
   if (!enabled) return {captureMode: "LEGACY"};
-  if (process.env.MULTITRACK_CAPTURE_ENABLED !== "true") throw Error("Multi-track capture unavailable");
-  const limit = Number(process.env.MULTITRACK_MIC_CAPACITY || 2);
+  const captureEnabled = !["false", "0"].includes(String(process.env.MULTITRACK_CAPTURE_ENABLED ?? "true").toLowerCase());
+  if (!captureEnabled) throw Error("Multi-track capture unavailable");
+  const limit = Number(process.env.MULTITRACK_MIC_CAPACITY || 5);
   const capacity = requestedCapacity ?? limit;
   if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > limit) {
     throw Error("Invalid microphone capacity");

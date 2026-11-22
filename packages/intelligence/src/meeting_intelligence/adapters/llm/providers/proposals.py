@@ -194,7 +194,10 @@ class GeminiProposalAnalyzer:
                 "unmapped_segments). Do not treat this snapshot as a complete transcript, do not "
                 "invent timestamps for unmapped_segments, and do not assume "
                 "track_owner_participant_id is a voice-verified speaker when speaker_id is null "
-                "and speaker_attribution is UNVERIFIED_TRACK_OWNER_ONLY.\n"
+                "and speaker_attribution is UNVERIFIED_TRACK_OWNER_ONLY. "
+                "You may extract tentative proposals from transcript_coverage.unmapped_segments "
+                "by citing their segment_id in source_refs, leaving missing timestamps or "
+                "unverified owners ambiguous so they are marked needs_clarification.\n"
             )
         prompt = (
             "Analyze the following meeting data and produce canonical v0.1 proposals. "

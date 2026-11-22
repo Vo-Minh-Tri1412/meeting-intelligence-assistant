@@ -81,9 +81,10 @@ export class StreamingWorker {
     if(this.warming||this.child||this.running||this.failed)return;
     const at=performance.now();
     this.warming=this.call({warm:true}).then(reply=>{
+      if(reply.error)throw Error(reply.error);
       if(!reply.warmed)throw Error('S01 prewarm failed');
       this.startup={status:'WARM',elapsed_ms:performance.now()-at};
-    }).catch(()=>{this.startup={status:'FAILED',elapsed_ms:performance.now()-at};this.failed=true;})
+    }).catch(e=>{this.lastError=e?.message||'S01 prewarm failed';this.startup={status:'FAILED',error:this.lastError,elapsed_ms:performance.now()-at};this.failed=true;})
       .finally(()=>{this.warming=null;if(this.closing)this.close();});
   }
   journal(id){
@@ -211,9 +212,11 @@ export class StreamingWorker {
     if(this.failed)throw Error('Worker unavailable after state loss');
     if(!message?.warm)this.callCount=(this.callCount||0)+1;
     if(!this.child){
+      const venvDir=process.env.MULTITRACK_RUNTIME_VENV||path.join(this.root,'.venv');
+      const venvPy=path.join(venvDir,process.platform==='win32'?'Scripts/python.exe':'bin/python');
       const env={...process.env,PYTHONPATH:['apps/api/src','packages/audio/src','packages/contracts/src'].map(p=>path.join(this.root,p)).join(path.delimiter),
-        VIRTUAL_ENV:process.env.MULTITRACK_RUNTIME_VENV||path.join(this.root,'.venv')};
-      const py=process.env.MULTITRACK_PY_LAUNCHER||(process.platform==='win32'?'py':'python3');
+        VIRTUAL_ENV:venvDir};
+      const py=process.env.MULTITRACK_PY_LAUNCHER||(fs.existsSync(venvPy)?venvPy:(process.platform==='win32'?'py':'python3'));
       const child=spawn(py,['-u','-m','meeting_api.multitrack_stream'],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
       this.child=child;
       const lost=()=>{if(this.child===child){this.child=null;this.failed=true;this.pending?.reject(Error('S01 worker lost'));}};

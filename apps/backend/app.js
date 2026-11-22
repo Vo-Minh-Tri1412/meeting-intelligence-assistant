@@ -160,7 +160,9 @@ app.use("/live", liveRouter({
 app.use("/meeting", meetingTrashRouter({
   trash: meetingTrash,
   collection: meets,
-  isActive: (meetId) => (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0,
+  isActive: (meetId) =>
+    (io.sockets.adapter.rooms.get(`meeting:${meetId}`)?.size || 0) > 0 ||
+    (io.sockets.adapter.rooms.get(`pilot:${meetId}`)?.size || 0) > 0,
 }));
 app.use("/user", savedAccountsRouter({ tokens: accountTokens, getUser }));
 async function claimProjectParticipant(meeting,email){
@@ -170,10 +172,13 @@ async function claimProjectParticipant(meeting,email){
   await updateStoredMeetInfo(meeting.meetId,email);return true;
 }
 const multiTrack = installMultiTrack(app, io, {
-  enabled: process.env.MULTITRACK_CAPTURE_ENABLED === 'true',
-  groupingEnabled: process.env.MULTITRACK_DISPLAY_GROUPING_ENABLED === 'true',
-  liveDemoEnabled: process.env.MULTITRACK_LIVE_DEMO_ENABLED === 'true',
-  root: path.resolve(fileURLToPath(new URL('../../', import.meta.url))), getMeeting: getStoredMeetId, claimProjectParticipant,
+  enabled: !['false', '0'].includes(String(process.env.MULTITRACK_CAPTURE_ENABLED ?? 'true').toLowerCase()),
+  groupingEnabled: !['false', '0'].includes(String(process.env.MULTITRACK_DISPLAY_GROUPING_ENABLED ?? 'true').toLowerCase()),
+  liveDemoEnabled: !['false', '0'].includes(String(process.env.MULTITRACK_LIVE_DEMO_ENABLED ?? 'true').toLowerCase()),
+  root: path.resolve(fileURLToPath(new URL('../../', import.meta.url))),
+  getMeeting: getStoredMeetId,
+  claimProjectParticipant,
+  liveAnalyzer,
 });
 app.locals.updateModerator=(id,member,enabled)=>{
   const state=multiTrack.store?.load(id);

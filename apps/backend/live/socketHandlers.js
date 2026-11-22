@@ -13,13 +13,15 @@ export function isMeetingHost(meeting, email) {
 
 export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyApplied }) {
   const inRoom = (meetingId) => typeof meetingId === "string"
-    && socket.data.meetingRoom === `meeting:${meetingId}`
-    && socket.rooms.has(`meeting:${meetingId}`);
+    && (
+      (socket.data?.meetingRoom === `meeting:${meetingId}` && socket.rooms?.has(`meeting:${meetingId}`))
+      || socket.rooms?.has(`pilot:${meetingId}`)
+    );
 
   const access = async (request, { hostOnly = false } = {}) => {
     const meetingId = request?.meetingId;
     if (!inRoom(meetingId)) throw new Error("You are not in this meeting.");
-    const email = socket.data.meetingName;
+    const email = socket.data?.meetingName || socket.request?.session?.user?.emailId;
     const meeting = await loadMeeting(meetingId);
     const isHost = isMeetingHost(meeting, email);
     if (!isHost && !meeting?.moderators?.includes(email)) throw Error('Transcript access denied');

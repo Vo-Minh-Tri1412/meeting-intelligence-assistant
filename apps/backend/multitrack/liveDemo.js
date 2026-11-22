@@ -34,6 +34,7 @@ function summarizeRing(ring,extra={}){
 
 export function isFixtureIdentity(service){
   if(service?.fixture===true)return true;
+  if(service?.fixture===false)return false;
   return /fixture|test|mock|smoke|analyzer/i.test(String(service?.identity||''));
 }
 
@@ -241,6 +242,77 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
     return {id,who,state,journal:streaming.journal(id)};
   }
 
+  async function pullMlSnapshot(id,body={},service={identity:'mia-ml-snapshot-consumer',fixture:false},checkCapacity=()=>()=>{}){
+    store.required(id);
+    if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
+    const release=checkCapacity();
+    const journal=streaming.journal(id);
+    const exchangeId=randomUUID(),at=Date.now(),started=performance.now();
+    const isFixture=isFixtureIdentity(service);
+    const queryType=body.since_cursor?'cursor':'window';
+    const policy=typeof body.policy==='string'?body.policy:'FINAL_ONLY';
+    const waitMs=Number.isSafeInteger(body.wait_ms)?body.wait_ms:0;
+    try{
+      let result;
+      try{
+        result=await snapshot(store,journal,id,body,service);
+      }catch(error){
+        writeExchangeRow(journal,id,{
+          exchange_id:exchangeId,at,mode:'ML_SERVICE',identity:service.identity,is_fixture:isFixture,
+          request_id:typeof body.request_id==='string'?body.request_id:null,snapshot_key:null,
+          query_type:queryType,start_ms:Number.isSafeInteger(body.start_ms)?body.start_ms:null,
+          end_ms:Number.isSafeInteger(body.end_ms)?body.end_ms:null,
+          since_cursor:typeof body.since_cursor==='string'?'REDACTED_CURSOR':null,
+          policy,wait_ms:waitMs,http_status:error.status||400,latency_ms:performance.now()-started,
+          snapshot_status:null,payload_sha256:null,mapped_count:null,unmapped_count:null,track_count:null,
+          coverage_summary:null,delivery_status:'HTTP_ERROR_RESPONSE',
+          error:String(error.message||error).slice(0,240),
+        });
+        throw error;
+      }
+      const saved=journal.db.prepare('SELECT response FROM snapshots WHERE identity=? AND k=?').get(service.identity,result.request_id);
+      const rawJson=saved?saved.response:JSON.stringify(result);
+      const digest=sha256(rawJson);
+      const cov=summarizeCoverage(result);
+      writeExchangeRow(journal,id,{
+        exchange_id:exchangeId,at,mode:'ML_SERVICE',identity:service.identity,is_fixture:isFixture,
+        request_id:result.request_id,snapshot_key:result.request_id,
+        query_type:queryType,start_ms:result.window?.start_ms??null,end_ms:result.window?.end_ms??null,
+        since_cursor:typeof body.since_cursor==='string'?'USED':null,
+        policy:result.policy,wait_ms:waitMs,http_status:200,latency_ms:performance.now()-started,
+        snapshot_status:result.status,payload_sha256:digest,
+        mapped_count:result.segments?.length??0,unmapped_count:result.unmapped_segments?.length??0,
+        track_count:cov.tracks,coverage_summary:cov,delivery_status:'HTTP_RESPONSE_FINISHED',error:null,
+      });
+      return {
+        exchange_id:exchangeId,
+        request_id:result.request_id,
+        payload_sha256:digest,
+        raw_json:rawJson,
+        snapshot:JSON.parse(rawJson),
+        is_fixture:isFixture,
+      };
+    }finally{
+      release();
+    }
+  }
+
+  function confirmMlReceipt(id,receiptBody={},service={identity:'mia-ml-snapshot-consumer',fixture:false}){
+    store.required(id);
+    if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
+    const journal=streaming.journal(id);
+    const {exchange_id,request_id,payload_sha256}=receiptBody||{};
+    if(typeof exchange_id!=='string'||typeof request_id!=='string'||typeof payload_sha256!=='string')
+      throw new CaptureError('exchange_id, request_id and payload_sha256 required',400);
+    const row=journal.db.prepare('SELECT * FROM exchanges WHERE exchange_id=?').get(exchange_id);
+    if(!row||row.mode!=='ML_SERVICE'||row.identity!==service.identity)throw new CaptureError('Exchange not found for service',404);
+    if(row.delivery_status==='CONNECTION_ABORTED'||row.request_id!==request_id||row.payload_sha256!==payload_sha256)
+      throw new CaptureError('Receipt hash or request_id mismatch',409);
+    const nextStatus=row.is_fixture?'FIXTURE_RECEIPT_CONFIRMED':'DELIVERED_TO_ML';
+    journal.db.prepare('UPDATE exchanges SET delivery_status=? WHERE exchange_id=?').run(nextStatus,exchange_id);
+    return {exchange_id,request_id,payload_sha256,delivery_status:nextStatus,is_fixture:Boolean(row.is_fixture)};
+  }
+
   function registerMlRoutes(getRegistry,checkCapacity){
     app.post('/pilot/:id/ml/snapshot',safe(async(req,res)=>{
       await handleMlSnapshot(req,res,req.params.id,getRegistry(),checkCapacity);
@@ -248,19 +320,8 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
     app.post('/pilot/:id/ml/receipt',safe((req,res)=>{
       const id=req.params.id;
       const service=serviceIdentity(req,id,getRegistry());
-      store.required(id);
-      if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
-      const journal=streaming.journal(id);
-      const {exchange_id,request_id,payload_sha256}=req.body||{};
-      if(typeof exchange_id!=='string'||typeof request_id!=='string'||typeof payload_sha256!=='string')
-        throw new CaptureError('exchange_id, request_id and payload_sha256 required',400);
-      const row=journal.db.prepare('SELECT * FROM exchanges WHERE exchange_id=?').get(exchange_id);
-      if(!row||row.mode!=='ML_SERVICE'||row.identity!==service.identity)throw new CaptureError('Exchange not found for service',404);
-      if(row.delivery_status==='CONNECTION_ABORTED'||row.request_id!==request_id||row.payload_sha256!==payload_sha256)
-        throw new CaptureError('Receipt hash or request_id mismatch',409);
-      const nextStatus=row.is_fixture?'FIXTURE_RECEIPT_CONFIRMED':'DELIVERED_TO_ML';
-      journal.db.prepare('UPDATE exchanges SET delivery_status=? WHERE exchange_id=?').run(nextStatus,exchange_id);
-      res.set('Cache-Control','no-store').json({exchange_id,request_id,payload_sha256,delivery_status:nextStatus,is_fixture:Boolean(row.is_fixture)});
+      const out=confirmMlReceipt(id,req.body,service);
+      res.set('Cache-Control','no-store').json(out);
     }));
   }
 
@@ -508,5 +569,5 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
   }));
   }
 
-  return {handleMlSnapshot,metricFor,registerMlRoutes,registerDemoRoutes};
+  return {handleMlSnapshot,pullMlSnapshot,confirmMlReceipt,metricFor,registerMlRoutes,registerDemoRoutes};
 }
