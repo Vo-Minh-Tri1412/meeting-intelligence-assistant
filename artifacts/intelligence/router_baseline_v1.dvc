@@ -1,0 +1,7 @@
+outs:
+- md5: efbb7fa3b8558ac062e7438042508770.dir
+  size: 6349925
+  nfiles: 4
+  hash: md5
+  path: router_baseline_v1
+  push: false
