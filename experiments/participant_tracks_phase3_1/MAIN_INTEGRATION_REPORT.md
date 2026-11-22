@@ -162,17 +162,25 @@ Hiện tại trong repository có 2 nhánh tiêu thụ transcript cho Module ML 
 
 - **Repository:** `C:\file\mia-phase3-1-integration`
 - **Remote `origin`:** `https://github.com/Vo-Minh-Tri1412/meeting-intelligence-assistant.git`
-- **Nhánh tích hợp hiện tại (Source branch):** `codex/participant-tracks-phase3-1-integration`
-- **HEAD commit hiện tại (trước khi commit các thay đổi worktree):** `f8b3d8ef9b3ea1a5873aa16399424271663563ef` (`feat(audio): prepare opt-in six-track pilot on current main`)
-- **Nhánh đích (Target branch):** `origin/main` — SHA `6e4709075498b88513c86aa2ff733aa7da43efac` (`Merge pull request #20 from Vo-Minh-Tri1412/fix/Post-merge-fix`)
+- **Nhánh tích hợp hiện tại (Source branch):** `feat/participant-tracks-phase3-1-integration` (đã đổi tên và xóa nhánh remote cũ để chuẩn hóa quy ước đặt tên nhánh `feat/...`)
+- **Nhánh đích (Target branch):** `origin/main` — SHA `72509a064f1963a21dfc6b7b76b18f329097b8d5` (`Merge pull request #23`)
+- **Chuỗi commit trên nhánh tích hợp:**
+  1. `f8b3d8ef9b3ea1a5873aa16399424271663563ef` — `feat(audio): prepare opt-in six-track pilot on current main`
+  2. `c911a8d` — `feat(multitrack): primary mode, segmented storage, S01/S02 batch and sync` (93 files)
+  3. `06fe06c` — `feat(multitrack-demo): add live ASR monitor, ML transcript inspector and CI/ASR-ML contract fixes` (20 files)
+  4. `849704f` — `Merge origin/main (72509a0) into feat/participant-tracks-phase3-1-integration` (hợp nhất 15 commit mới từ `origin/main` và giải quyết 3 conflict tại `apps/backend/data/meets.js`, `apps/backend/live/routes.js`, `apps/backend/live/socketHandlers.js`)
+  5. `db3ac30` — Hợp nhất commit `df31aba` (`test(audio): add manual ASR evaluation diagnostics and multi-speaker overlap report`)
+  6. `d77c204357f0e4440da44d402d8f4d21006b0daf` — `fix(multitrack): use cross-platform Python launcher fallback in remerge spawn`
 - **Quan hệ phân nhánh & Xung đột (Merge base & Conflicts):**
-  - `git merge-base HEAD origin/main` = `6e4709075498b88513c86aa2ff733aa7da43efac` (nhánh `codex/participant-tracks-phase3-1-integration` được tách trực tiếp trên đỉnh `origin/main` mới nhất, `ahead 1, behind 0`).
-  - **Xung đột Git với `origin/main`:** **0 xung đột** (fast-forward base hoàn toàn sạch trên `6e4709075498b88513c86aa2ff733aa7da43efac`).
-- **Kiểm kê thay đổi trong worktree tích hợp (Change Inventory):**
-  - **61 file đã sửa (`M`)** và **51 file mới (`??`)** kết hợp từ 3 giai đoạn:
-    1. *Master Phase 1 (Multi-track Primary & Dynamic Turn Grants)* và các bản vá playback/live proposals/workspace.
-    2. *Master Phase 2 (Segmented PCM Storage `segmented-v1`, Per-Track SQLite Index, Single Shared S01 Worker, Resumable Per-Track S02 Batch, Shadow Zstd Archive, AES-256-GCM Backup/Restore)*.
-    3. *Mini Phase 3A / 3B / 3C (Live ASR Demo & ML Transcript Inspector, Incremental S01 Polling, Immutable Exchange History, ASR–ML Contract Alignment, Cross-Platform Windows/Linux Locking & Ruff/CI Remediation)*.
+  - `git merge-base HEAD origin/main` = `72509a064f1963a21dfc6b7b76b18f329097b8d5` (đã đồng bộ hoàn toàn với đỉnh `origin/main` mới nhất).
+  - **Xung đột đã giải quyết khi merge `origin/main` (`72509a0`):**
+    1. `apps/backend/data/meets.js`: Giữ đồng thời hàm `captureSettings(requestedCapacity)` của Multi-track Primary và hàm `normalizeMeetingEmail(value)` của `origin/main`.
+    2. `apps/backend/live/routes.js`: Kết hợp quy tắc RBAC chỉ cho phép Host và Moderator đọc live proposals (`!isHost && !moderators.includes(normalizeMeetingEmail(email))`) với chuẩn hóa email không phân biệt hoa thường.
+    3. `apps/backend/live/socketHandlers.js`: Kết hợp chuẩn hóa email chữ thường trong `isMeetingHost(meeting, email)` với yêu cầu bắt buộc `Boolean(normalizedEmail) && hostEmail === normalizedEmail` và kiểm tra quyền Moderator.
+    4. `apps/backend/tests/live.test.mjs` & `packages/intelligence/src/meeting_intelligence/adapters/llm/providers/proposals.py`: Đồng bộ tên room `protected:meeting:<id>` và điều kiện retry HTTP 503 khi `exc.status` là `"UNAVAILABLE"` hoặc `"UNCLASSIFIED"`.
+  - **Xung đột hiện tại với `origin/main`:** **0 xung đột** (`mergeable: true` trên GitHub PR #24).
+- **Kiểm kê thay đổi trong nhánh tích hợp (Change Inventory):**
+  - Tổng cộng **117 file** thay đổi so với `origin/main` (`72509a0`), kết hợp từ Master Phase 1, Master Phase 2, диагностика đánh giá ASR F2.4 và Mini Phase 3A/3B/3C.
   - Tất cả các thư mục chứa dữ liệu thu âm thử nghiệm và bằng chứng nhạy cảm (`experiments/participant_tracks_phase3_1/private_evidence/`, `runtime/multitrack/`, `.env`, `*.sqlite`, `*.pem`, `*.key`) đều đã được `.gitignore` loại trừ và kiểm chứng bằng `scripts/check_git_data.py`.
 
 ---
@@ -189,13 +197,13 @@ Hệ thống GitHub Actions hiện có 2 workflow trong `.github/workflows/`:
 
 | Workflow | Runner | Checks | Result | Evidence | Remaining issue |
 |---|---|---|---|---|---|
-| `foundation.yml` → job `verify` | `ubuntu-latest` (reproduced locally on Windows Python 3.12 + Node 24) | `python -m pytest` (toàn bộ `testpaths` gồm cả `experiments/participant_tracks_phase3*` và contract test ASR–ML) | **PASS** (**948 passed, 97 skipped** trong `82.95s`; bộ 9 file ASR/Multi-track với `MIA_VAD_ASR_SOURCE_ROOT` đạt **134 passed**) | Local execution log & `test_proposals.py`, `test_primary.py`, `test_bounded.py`, `test_zip_audit.py`, `test_exports.py` | Remote GitHub Actions run đang chờ người dùng phê duyệt `git push` và tạo PR (Gate F). |
-| `foundation.yml` → job `verify` | `ubuntu-latest` (reproduced locally) | `ruff check .` | **PASS** (`All checks passed!`, 0 lỗi sau khi sửa 268 lỗi lint ở 21 file Python) | Local `python -m ruff check .` exit code `0` | Không còn lỗi lint. |
-| `foundation.yml` → job `verify` | `ubuntu-latest` (reproduced locally) | `python scripts/check_git_data.py` & `python scripts/check_repository_layout.py` & `python scripts/export_contracts.py --check` | **PASS** | `Git data policy passed`, `Repository layout passed`, `Shared JSON Schema is up to date` | Không có. |
-| `foundation.yml` → job `verify` | `ubuntu-latest` (reproduced locally) | `npm --prefix apps/frontend run contracts:check` & `npm --prefix apps/frontend run build` (kèm `prebuild` 10 file test UI/Multi-track/Live Demo = 59 tests) | **PASS** (`59/59` frontend tests pass trong `346.9ms`; Vite build `2641 modules` thành công) | Local `contracts:check`, `test:ui` và `vite build` exit code `0` | Không có. |
-| `foundation.yml` → job `verify` | `ubuntu-latest` (reproduced locally) | `npm --prefix apps/backend test` (`node --test --test-concurrency=1 tests/*.test.mjs` = 107 tests) | **PASS** (`107/107` backend tests pass trong `36.25s`, gồm cả `multitrack-live-demo.test.mjs`, `multitrack-primary.test.mjs`, `multitrack-storage.test.mjs`) | Local `npm --prefix apps/backend test` exit code `0` | Không có. |
-| `foundation.yml` → job `data-tools` | `ubuntu-latest` (reproduced locally) | `python scripts/verify_dvc.py` | **PASS** (`DVC local add/push/pull round-trip passed`) | Local `python scripts/verify_dvc.py` exit code `0` | Không có. |
-| `report.yml` → job `latex` | `ubuntu-latest` | Build `docs/W2-Concept/main.tex` với Tectonic | **NOT TRIGGERED** (không có file nào dưới `docs/W2-Concept/**` thay đổi trong nhánh này) | `git status` xác nhận không chạm tới `docs/W2-Concept/**` | Không áp dụng cho nhánh tích hợp này. |
+| `foundation.yml` → job `verify` | `ubuntu-latest` (GitHub Actions & Local) | `uv run python -m pytest` (toàn bộ `testpaths` gồm cả `experiments/participant_tracks_phase3*` và contract test ASR–ML) | **PASS** (Remote `ubuntu-latest` & Local: **976 passed, 97 skipped**; bộ 9 file ASR/Multi-track với `MIA_VAD_ASR_SOURCE_ROOT` đạt **134 passed**) | GitHub Actions Run `45031502555` / `45031598446` & Local log | Không có. |
+| `foundation.yml` → job `verify` | `ubuntu-latest` (GitHub Actions & Local) | `uv run ruff check .` | **PASS** (`All checks passed!`, 0 lỗi sau khi sửa 268 lỗi lint ở 21 file Python) | GitHub Actions Run `45031502555` / `45031598446` | Không còn lỗi lint. |
+| `foundation.yml` → job `verify` | `ubuntu-latest` (GitHub Actions & Local) | `python scripts/check_git_data.py` & `python scripts/check_repository_layout.py` & `python scripts/export_contracts.py --check` | **PASS** | GitHub Actions Run `45031502555` / `45031598446` | Không có. |
+| `foundation.yml` → job `verify` | `ubuntu-latest` (GitHub Actions & Local) | `npm --prefix apps/frontend run contracts:check` & `npm --prefix apps/frontend run build` (kèm `prebuild` 10 file test UI/Multi-track/Live Demo = 60 tests) | **PASS** (`60/60` frontend tests pass; Vite build thành công) | GitHub Actions Run `45031502555` / `45031598446` | Không có. |
+| `foundation.yml` → job `verify` | `ubuntu-latest` (GitHub Actions & Local) | `npm --prefix apps/backend test` (`node --test --test-concurrency=1 tests/*.test.mjs` = 116 tests) | **PASS** (`116/116` backend tests pass trên `ubuntu-latest` sau khi sửa fallback `python3` tại `service.js:158`) | GitHub Actions Run `45031502555` / `45031598446` | Không có. |
+| `foundation.yml` → job `data-tools` | `ubuntu-latest` (GitHub Actions & Local) | `uv run --locked --group data python scripts/verify_dvc.py` | **PASS** (`DVC local add/push/pull round-trip passed`) | GitHub Actions Run `45031502555` / `45031598446` | Không có. |
+| `report.yml` → job `compile` | `ubuntu-latest` | Build `docs/W2-Concept/main.tex` với Tectonic/latexmk | **NOT TRIGGERED** (không có file nào dưới `docs/W2-Concept/**` thay đổi trong nhánh này) | `git diff --name-only origin/main...HEAD` | Không áp dụng cho nhánh tích hợp này. |
 
 **Các khoảng trống trong độ phủ CI tự động (CI Coverage Gaps):**
 - CI trên `ubuntu-latest` không có file trọng số model `sherpa-onnx` (~100+ MB, không lưu trong Git theo `check_git_data.py`), nên chỉ chạy unit/contract/storage/protocol tests; các bài smoke test chạy inference native thật (`run_native_smoke.mjs`, `browser_smoke.mjs`, `live_demo_acceptance.mjs`) được chạy trên máy phát triển có sẵn model và trình duyệt Chrome.
@@ -211,7 +219,7 @@ Mọi lỗi phát hiện khi tái hiện quy trình CI và kiểm định đa n�
 |---|---|---|---|---|---|
 | **1** | `foundation.yml` → `uv run ruff check .` | Thất bại với **268 lỗi lint** (`123 E702`, `88 E701`, `26 I001`, `11 E402`, `10 E401`, `8 F401`, `1 E731`, `1 E703`) trên 21 file Python trong `apps/api/src/meeting_api/multitrack_stream.py`, `experiments/participant_tracks_phase3/*.py` và `experiments/participant_tracks_phase3_1/*.py`. | **Application code formatting:** Các script và module Python viết ở Phase 1 & Phase 2 gộp nhiều câu lệnh trên một dòng bằng dấu `;` (`E702`) hoặc `if ...:` một dòng (`E701`) và chưa sắp xếp block `import` theo cấu hình Ruff của repo (`select = ["E4", "E7", "E9", "F", "I"]`). | Tách các câu lệnh gộp dòng, xóa import thừa (`Path` trong `multitrack_stream.py`), thay `peak = lambda: None` bằng hàm tường minh và chuẩn hóa thứ tự import trên đúng 21 file đó, không thay đổi logic thuật toán. | `python -m ruff check .` → **PASS (`All checks passed!`, 0 lỗi)**. |
 | **2** | Cross-platform Linux CI (`ubuntu-latest`) → `resumable_batch.py`, `batch_source.py`, `storage_evidence.py` | 1) `import msvcrt` không điều kiện trong `resumable_batch.py:59`, `batch_source.py:20` và `storage_evidence.py:7` gây `ModuleNotFoundError` trên Linux.<br>2) `resumable_batch.py:61-64` luôn gắn tiền tố Win32 `\\?\` vào đường dẫn ngay cả trên POSIX. | **Native OS incompatibility:** Code ban đầu được viết cho Windows pilot mà chưa có nhánh tương thích POSIX cho khóa file và đường dẫn mở rộng. | 1) Chỉ áp dụng tiền tố `\\?\` khi `os.name == 'nt'`.<br>2) Dùng `msvcrt.locking(..., LK_NBLCK, 1)` trên Windows (`os.name == 'nt'`) và `fcntl.flock(..., LOCK_EX \| LOCK_NB)` trên POSIX (`os.name != 'nt'`).<br>3) Trong `storage_evidence.py:allocated()`, fallback về `file.stat().st_size` khi `os.name != 'nt'`. | `pytest experiments/participant_tracks_phase3_1/test_primary.py` → **PASS (9/9)**. |
-| **3** | Cross-platform Linux CI → Node spawn Python (`jobs.js`, `streaming.js`, `storage_maintenance.mjs`) | Khi `MULTITRACK_PY_LAUNCHER` không được đặt, Node gọi mặc định `'py'` (Windows Python Launcher), không tồn tại trên Linux (`ENOENT`). | **Native OS incompatibility:** Giá trị mặc định `'py'` chỉ có trên Windows. | Đổi fallback thành `process.env.MULTITRACK_PY_LAUNCHER \|\| (process.platform === 'win32' ? 'py' : 'python3')`. | Toàn bộ test backend và maintenance chạy **PASS**. |
+| **3** | Cross-platform Linux CI → Node spawn Python (`jobs.js`, `streaming.js`, `service.js`, `storage_maintenance.mjs`) | Khi `MULTITRACK_PY_LAUNCHER` không được đặt, Node gọi mặc định `'py'` (Windows Python Launcher), gây lỗi `spawn py ENOENT` trên Linux (`ubuntu-latest`) tại `multitrack-sync-network.test.mjs` (`service.js:158`). | **Native OS incompatibility:** Giá trị mặc định `'py'` chỉ có trên Windows. | Đổi fallback thành `process.env.MULTITRACK_PY_LAUNCHER \|\| (process.platform === 'win32' ? 'py' : 'python3')` ở cả 4 điểm gọi (`jobs.js`, `streaming.js`, `service.js`, `storage_maintenance.mjs`). | Remote GitHub Actions `verify` (`npm --prefix apps/backend test`) chạy **116/116 PASS**. |
 | **4** | `foundation.yml` → `npm --prefix apps/backend test` | `apps/backend/package.json` chạy `node --test tests/*.test.mjs` song song làm `task-project-trash.test.mjs:57` đôi khi trễ cửa sổ undo 60 ms khi chạy cùng lúc với `multitrack-storage.test.mjs` (9 tiến trình con crash drill + Zstd + SQLite fsync). | **Test race / CPU & I/O starvation:** Chạy 16 file test nặng về I/O đồng thời làm nghẽn timer 60 ms trên máy ít core. | Thêm `--test-concurrency=1` vào script `"test"` trong `apps/backend/package.json` (`"node --test --test-concurrency=1 tests/*.test.mjs"`). | `npm --prefix apps/backend test` → **PASS (`107/107` tests trong `36.25s`)**, ổn định 100%. |
 | **5** | `foundation.yml` → `uv run python -m pytest` & `npm --prefix apps/frontend run build` | 1) `pyproject.toml` `testpaths` chưa liệt kê `experiments/participant_tracks_phase3` và `experiments/participant_tracks_phase3_1`, và thiếu `pythonpath` nội bộ worktree.<br>2) `apps/frontend/package.json` `prebuild`/`test:ui` chưa liệt kê `multitrack.test.mjs`, `subtitle-presentation.test.mjs`, `live-asr-demo.test.mjs`. | **Incorrect CI configuration / coverage gap:** Các file test mới của Phase 1, Phase 2 và Mini Phase 3 chưa được đăng ký vào danh sách chạy tự động của `pytest` và `npm run build`. | 1) Bổ sung `pythonpath` và 2 thư mục `experiments/participant_tracks_phase3*` vào `[tool.pytest.ini_options]` trong `pyproject.toml`.<br>2) Bổ sung 3 file test frontend mới vào `prebuild` và `test:ui` trong `apps/frontend/package.json`. | `python -m pytest` chạy **948 passed** (tăng từ 907 lên 948 tests, `82.95s`); `npm --prefix apps/frontend run test:ui` chạy **59/59 passed**. |
 | **6** | Gate D3 — Ranh giới hợp đồng ASR–ML (`apps/api/src/meeting_api/transcript_job.py`) | Khi truyền trực tiếp payload `POST /pilot/:id/ml/snapshot` vào `analyze_transcript_payload` / `parse_transcript_input`:<br>1) Trường `meeting_id` (snake_case) không được đọc.<br>2) Các đoạn `disposition: "RETRACTED"` không bị lọc bỏ.<br>3) `start_ms: None` trong `unmapped_segments` gây `TypeError: int() argument must be ... not 'NoneType'`.<br>4) `status: "PARTIAL"` bị gán cứng `is_final=True` và `speaker_id: null` không kế thừa `participant_id`. | **Application contract mismatch:** `transcript_job.py` ban đầu chỉ viết cho định dạng rút gọn của `live/analyzer.js`. | Cập nhật `parse_transcript_input` và `analyze_transcript_payload` trong `apps/api/src/meeting_api/transcript_job.py` để hỗ trợ đầy đủ envelope và segment của `POST /pilot/:id/ml/snapshot`, kèm test hợp đồng `test_multitrack_s01_snapshot_contract_parses_into_gemini_proposal_analyzer`. | `pytest packages/intelligence/tests/adapters/test_proposals.py` → **PASS (5/5)**. |
@@ -253,18 +261,32 @@ Toàn bộ các bài kiểm tra được thực thi trực tiếp trên cây mã
 | **10. Full Python CI Regression** | `python -m pytest` | **PASS** | **948 passed, 97 skipped** (`0 failed`, `82.95 s`), bao gồm toàn bộ `tests/`, `packages/*/tests`, `apps/labeler/tests`, `experiments/participant_tracks_phase3*` và contract test ASR–ML mới. |
 | **11. Targeted Python ASR/Coordinator Suite** | `MIA_VAD_ASR_SOURCE_ROOT=C:\file\VAD_ASR_Diarization python -m pytest ...` (9 file mục tiêu) | **PASS** | **134/134 passed** (`0 failed`, `47.10 s`). |
 | **12. Chrome UI Acceptance & Overhead Benchmark** | `node experiments/participant_tracks_phase3_1/live_demo_acceptance.mjs` | **PASS** | `ui_verification.status = "PASS"` trên 3 context Chrome thật (Host, Moderator, Speaker) + benchmark Dashboard OFF vs ON (`0` extra S01/Batch calls). |
-| **13. Remote GitHub Actions Execution** | Chờ push nhánh tích hợp và mở PR sau khi có phê duyệt của người dùng | **BLOCKED (Awaiting User Push Authorization)** | Theo Gate F mục 4 (*"Obtain authorization before pushing the integration branch"*), chưa thực hiện `git push` lên remote cho đến khi người dùng xác nhận. |
+| **13. Remote GitHub Actions Execution (`foundation.yml`)** | Tự động kích hoạt trên GitHub Actions `ubuntu-latest` cho PR #24 | **PASS** | Job `verify` (**PASS**) và job `data-tools` (**PASS**) trên runner `ubuntu-latest`. |
+
+### 8.1. Phân loại toàn bộ 97 Python tests bị skipped (`pytest -rs`)
+Không có bất kỳ bài kiểm thử bắt buộc nào của Multi-track, Storage Phase 2, Live ASR Demo hay hợp đồng ASR–ML bị skip. Toàn bộ 97 test skipped trong lượt chạy CI mặc định thuộc 4 nhóm có chủ đích:
+1. **Cross-checkout VAD/ASR coordinator tests cần biến môi trường `MIA_VAD_ASR_SOURCE_ROOT` (78 tests):**
+   - `tests/integration/test_phase3_application_audio.py` (40 tests) và `tests/integration/test_phase4_reliability.py` (15 tests) — *đã được chạy đầy đủ trên máy local khi bật `MIA_VAD_ASR_SOURCE_ROOT=C:\file\VAD_ASR_Diarization` và đạt **134/134 PASS***.
+   - `packages/audio/tests/integration/test_existing_vad_asr_bridge.py` (8 tests) và `packages/audio/tests/integration/test_phase2_transcript_path.py` (15 tests).
+2. **Test adapter native cần file trọng số model lớn không lưu trong Git (`S01`, `S02`, `S06B_PhoWhisper`) (13 tests):**
+   - `test_asr_canonical_pipeline.py` (2), `test_asr_native_concurrency.py` (4), `test_asr_phowhisper_backend.py` (1), `test_asr_refinement.py` (1), `test_asr_sherpa_offline_adapter.py` (1), `test_asr_sherpa_streaming_adapter.py` (1), `test_asr_transcript_reconciliation.py` (1), `test_dual_track_vad_asr_integration.py` (2).
+3. **Test kiểm định thư mục chạy benchmark offline cần biến `MVP_RUN` / `E1_RUN` (5 tests):**
+   - `tests/integration/test_audio_mvp_validation.py` (2) và `tests/integration/test_e1_real_preparation.py` (3).
+4. **Test PyTorch router khi chạy trên `.venv` không cài `torch` (1 test trên local; chạy thực tế trên GitHub Actions `uv sync --locked`):**
+   - `packages/intelligence/tests/unit/test_router_torch.py` (1).
 
 ---
 
 ## 9. Pull Request
 
-- **Source branch:** `codex/participant-tracks-phase3-1-integration`
-- **Current local base SHA:** `f8b3d8ef9b3ea1a5873aa16399424271663563ef` (kèm các thay đổi tích hợp đã kiểm định ở Mục 4 & Mục 8, sẵn sàng stage & commit ngay khi người dùng cho phép)
-- **Target branch:** `main` (`origin/main` SHA `6e4709075498b88513c86aa2ff733aa7da43efac`)
-- **PR URL & Remote CI Status:** **PENDING USER AUTHORIZATION TO COMMIT & PUSH**
-  - Tuân thủ nghiêm ngặt Gate F Mục 4 (*"Obtain authorization before pushing the integration branch if not already granted"*) và quy tắc không tự ý push lên remote khi chưa có lệnh của người dùng.
-  - Ngoài ra trên máy local hiện chưa cài `gh` CLI (`gh: CommandNotFoundException`), nên ngay sau khi người dùng xác nhận cho phép commit & push nhánh `codex/participant-tracks-phase3-1-integration`, nhánh sẽ được push lên `origin/codex/participant-tracks-phase3-1-integration` để tạo PR vào `main` (qua GitHub compare URL hoặc GitHub REST API nếu cung cấp token) và tuyệt đối **DỪNG TRƯỚC KHI MERGE (STRICT MERGE PROHIBITION)**.
+- **Pull Request URL:** `https://github.com/Vo-Minh-Tri1412/meeting-intelligence-assistant/pull/24` (PR #24)
+- **Source branch:** `feat/participant-tracks-phase3-1-integration`
+- **Target branch:** `main` (`origin/main` SHA `72509a064f1963a21dfc6b7b76b18f329097b8d5`)
+- **Required GitHub Actions Checks (`foundation.yml`):**
+  - `verify` (`ubuntu-latest`): **PASS (`success`)**
+  - `data-tools` (`ubuntu-latest`): **PASS (`success`)**
+- **Merge conflict status:** `mergeable: true` (**0 conflicts** với `origin/main`)
+- **Merge status:** **STOPPED FOR USER APPROVAL (STRICT MERGE PROHIBITION)** — PR #24 đang ở trạng thái mở (`open`), tuyệt đối không tự động merge, không bật auto-merge và không triển khai production.
 
 ---
 
