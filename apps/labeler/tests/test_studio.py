@@ -139,6 +139,39 @@ def test_late_ai_response_cannot_overwrite_a_human_change(tmp_path):
     assert len(app.state.store.history("fixture-conversation")) == 1
 
 
+def test_review_keeps_ai_suggestion_alongside_the_latest_human_label(tmp_path):
+    app = create_app(
+        database=tmp_path / "review.sqlite3",
+        ai_suggest=lambda *args: (
+            AISuggestion(label="deep", reason="Fixture suggestion", uncertainty_reason="Check"),
+            "fixture-model",
+        ),
+    )
+    app.state.store.import_conversation(conversation())
+    client = TestClient(app)
+    endpoint = "/api/conversations/fixture-conversation"
+    selection = anchor().model_dump()
+    assert client.post(f"{endpoint}/ai", json=selection).status_code == 200
+    response = client.get("/api/review")
+    [item] = response.json()["items"]
+    assert (item["label"], item["suggested_label"], item["reviewer"]) == ("deep", "deep", "")
+    assert item["prefix"] == conversation().turns[1].text[:selection["end"]]
+    assert item["turn_number"] == 2 and item["uncertainty"] == "Check"
+    assert "FUTURE_SECRET" not in response.text
+
+    for revision, label in ((1, "fast"), (2, "non")):
+        saved = client.put(f"{endpoint}/annotations", json={
+            **selection, "expected_revision": revision, "label": label, "actor": "Reviewer",
+            "reason": "Fixture correction",
+        })
+        assert saved.status_code == 200
+
+    [reviewed] = client.get("/api/review").json()["items"]
+    assert (reviewed["label"], reviewed["suggested_label"]) == ("non", "deep")
+    assert reviewed["reviewer"] == "Reviewer" and reviewed["revision"] == 3
+    assert reviewed["suggestion_reason"] == "Fixture suggestion"
+
+
 def test_ai_failure_does_not_create_a_label(tmp_path):
     def fail(*args):
         raise AgentError("Fixture quota failure")

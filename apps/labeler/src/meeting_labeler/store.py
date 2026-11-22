@@ -7,7 +7,16 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from meeting_labeler.models import Anchor, ConflictError, Conversation, Label, position
+from meeting_intelligence.ml.vi_real_holdout import EXCLUDED_BATCH
+from meeting_labeler.models import (
+    WINDOW_SOURCE,
+    WINDOW_TURN,
+    Anchor,
+    ConflictError,
+    Conversation,
+    Label,
+    position,
+)
 
 
 def _parse_json_col(raw: str | None, default=None):
@@ -183,7 +192,9 @@ class Store:
     def get(self, identifier: str) -> Conversation:
         with self.connect() as db:
             row = db.execute(
-                "SELECT content FROM conversations WHERE id=?", (identifier,)
+                """SELECT content FROM conversations WHERE id=? AND
+                coalesce(json_extract(content, '$.curation_meta.router_window.batch'), '') != ?""",
+                (identifier, EXCLUDED_BATCH),
             ).fetchone()
         if row is None:
             raise KeyError("Conversation not found")
@@ -204,8 +215,9 @@ class Store:
                      THEN 1 ELSE 0 END) AS ai_needs_review
                  FROM conversations c LEFT JOIN annotations a ON a.conversation_id=c.id
                  WHERE (?='' OR c.source=?) AND (?='' OR c.title LIKE ?)
+                 AND coalesce(json_extract(c.content, '$.curation_meta.router_window.batch'), '') != ?
                  GROUP BY c.id"""
-        params = (source, source, query, f"%{query}%")
+        params = (source, source, query, f"%{query}%", EXCLUDED_BATCH)
         with self.connect() as db:
             raw_rows = [dict(row) for row in db.execute(sql, params)]
 
@@ -252,26 +264,34 @@ class Store:
             sources = [
                 dict(row)
                 for row in db.execute(
-                    "SELECT source,count(*) AS conversations FROM conversations GROUP BY source"
+                    """SELECT source,count(*) AS conversations FROM conversations
+                    WHERE coalesce(json_extract(content, '$.curation_meta.router_window.batch'), '') != ?
+                    GROUP BY source""",
+                    (EXCLUDED_BATCH,),
                 )
             ]
             counts = dict(
                 db.execute(
-                    "SELECT origin,count(*) FROM annotations WHERE label IS NOT NULL GROUP BY origin"
+                    """SELECT a.origin,count(*) FROM annotations a
+                    JOIN conversations c ON c.id = a.conversation_id
+                    WHERE a.label IS NOT NULL
+                    AND coalesce(json_extract(c.content, '$.curation_meta.router_window.batch'), '') != ?
+                    GROUP BY a.origin""",
+                    (EXCLUDED_BATCH,),
                 )
             )
-            total = db.execute("SELECT count(*) FROM conversations").fetchone()[0]
             needs_review_count = db.execute("""
                 SELECT count(*) FROM conversations c
-                WHERE c.needs_review=1 OR EXISTS (
+                WHERE coalesce(json_extract(c.content, '$.curation_meta.router_window.batch'), '') != ?
+                AND (c.needs_review=1 OR EXISTS (
                     SELECT 1 FROM annotations a
                     WHERE a.conversation_id=c.id AND a.label IS NOT NULL
                     AND a.origin='ai' AND a.needs_review=1
-                )
-            """).fetchone()[0]
+                ))
+            """, (EXCLUDED_BATCH,)).fetchone()[0]
         return {
             "sources": sources,
-            "conversations": total,
+            "conversations": sum(row["conversations"] for row in sources),
             "human": counts.get("human", 0),
             "ai": counts.get("ai", 0),
             "needs_review": needs_review_count,
@@ -295,6 +315,74 @@ class Store:
             ).fetchall()
         return [{**json.loads(row["payload"]), "event_id": row["id"]} for row in rows]
 
+    def review_items(self) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("""
+                WITH suggestions AS (
+                    SELECT annotation_id, max(id) AS event_id
+                    FROM events
+                    WHERE json_extract(payload, '$.origin') = 'ai'
+                      AND json_extract(payload, '$.label') IS NOT NULL
+                    GROUP BY annotation_id
+                )
+                SELECT a.*, c.content, e.payload AS suggestion
+                FROM suggestions s
+                JOIN annotations a ON a.id = s.annotation_id
+                JOIN conversations c ON c.id = a.conversation_id
+                JOIN events e ON e.id = s.event_id
+                WHERE a.label IS NOT NULL
+                AND coalesce(json_extract(c.content, '$.curation_meta.router_window.batch'), '') != ?
+                ORDER BY c.source, c.title, c.id, a.turn_id, a.end
+            """, (EXCLUDED_BATCH,)).fetchall()
+
+        conversations = {}
+        items = []
+        for row in rows:
+            identifier = row["conversation_id"]
+            if identifier not in conversations:
+                conversation = Conversation.model_validate_json(row["content"])
+                turns = {turn.id: (index, turn) for index, turn in enumerate(conversation.turns, 1)}
+                conversations[identifier] = conversation, turns
+            conversation, turns = conversations[identifier]
+            turn_number, turn = turns[row["turn_id"]]
+            suggestion = json.loads(row["suggestion"])
+            meta = suggestion.get("ai_meta") or {}
+            items.append({
+                "id": row["id"],
+                "conversation_id": identifier,
+                "source": conversation.source,
+                "source_id": conversation.source_id,
+                "title": conversation.title,
+                "split": conversation.split,
+                "turn_id": turn.id,
+                "turn_number": turn_number,
+                "speaker": turn.speaker,
+                "prefix": turn.text[:row["end"]],
+                "start": row["start"],
+                "end": row["end"],
+                "revision": row["revision"],
+                "suggested_label": suggestion["label"],
+                "suggested_by": suggestion["actor"],
+                "suggestion_reason": suggestion["reason"],
+                "uncertainty": meta.get("uncertainty_reason") or "",
+                "evidence": meta.get("evidence_refs") or [],
+                "label": row["label"],
+                "reason": row["reason"],
+                "reviewer": row["actor"] if row["origin"] == "human" else "",
+            })
+            if conversation.source == WINDOW_SOURCE:
+                provenance = conversation.curation_meta.get("router_window", {})
+                items[-1].update(
+                    group_id=conversation.group_id,
+                    batch_id=provenance.get("batch", ""),
+                    window_data_source=provenance.get("source", ""),
+                    window_source_url=provenance.get("source_url", ""),
+                    window_source_kind=provenance.get("source_kind", ""),
+                    prior_context=turns["prior-context"][1].text if "prior-context" in turns else "",
+                    draft_context=turns["draft-context"][1].text if "draft-context" in turns else "",
+                )
+        return items
+
     def save(
         self,
         identifier: str,
@@ -312,6 +400,10 @@ class Store:
     ) -> dict:
         conversation = self.get(identifier)
         turn, _, _ = position(conversation, anchor)
+        if conversation.source == WINDOW_SOURCE and (
+            turn.id != WINDOW_TURN or anchor.start != 0 or anchor.end != len(turn.text)
+        ):
+            raise ValueError("Hãy gán nhãn cho toàn bộ cửa sổ Phase 2.")
         if origin not in {"human", "ai"} or not actor.strip():
             raise ValueError("Invalid annotation actor")
         if label not in {None, "non", "fast", "deep"}:
@@ -403,7 +495,10 @@ class Store:
             db.execute("BEGIN")
             labels = [
                 _decode_annotation_row(row)
-                for row in db.execute("SELECT * FROM annotations ORDER BY id")
+                for row in db.execute("""SELECT a.* FROM annotations a
+                    JOIN conversations c ON c.id = a.conversation_id
+                    WHERE coalesce(json_extract(c.content, '$.curation_meta.router_window.batch'), '') != ?
+                    ORDER BY a.id""", (EXCLUDED_BATCH,))
             ]
             identifiers = {row["conversation_id"] for row in labels}
             conversations = {
@@ -413,6 +508,9 @@ class Store:
             }
             events = [
                 {**json.loads(row["payload"]), "event_id": row["id"]}
-                for row in db.execute("SELECT id, payload FROM events ORDER BY id")
+                for row in db.execute("""SELECT e.id, e.payload FROM events e
+                    JOIN conversations c ON c.id = e.conversation_id
+                    WHERE coalesce(json_extract(c.content, '$.curation_meta.router_window.batch'), '') != ?
+                    ORDER BY e.id""", (EXCLUDED_BATCH,))
             ]
         return conversations, labels, events

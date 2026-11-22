@@ -4,6 +4,7 @@ const names = {
   synthetic_meeting_to_task: 'Meeting → Task',
   seadialogues: 'SEADialogues · Tiếng Việt',
   qmsum: 'QMSum · English',
+  massive_vi: 'MASSIVE · Tiếng Việt',
   v5cd_multiturn_vi: '5CD Multi-Turn · Tiếng Việt',
 };
 const descriptions = {
@@ -59,7 +60,7 @@ function renderList() {
 }
 async function loadConversation(id, keep=false) {
   const top=$('transcript').scrollTop;
-  S.detail=await api('/api/conversations/'+id);
+  S.detail=await api('/api/conversations/'+encodeURIComponent(id));
   if(!keep){ S.turn=0; S.start=0; S.end=Array.from(currentTurn().text).length; S.showFuture=false; $('show-future').checked=false; }
   S.turn=Math.min(S.turn,S.detail.conversation.turns.length-1);
   S.pending=currentAnnotation()?.label || null;
@@ -177,4 +178,28 @@ $('import').onclick=async()=>{const button=$('import');button.disabled=true;butt
 $('export-open').onclick=()=>$('export-dialog').showModal();
 $('export-run').onclick=async()=>{const button=$('export-run');button.disabled=true;button.textContent='Đang tạo snapshot…';try{const data=await api('/api/export',{method:'POST',body:JSON.stringify({human_only:$('human-only').checked})});$('export-result').textContent=`✓ Snapshot DVC local đã tạo\n${data.router_records} mẫu router · ${data.human} Người · ${data.ai} AI\n\n${data.path}\n\nPointer: ${data.dvc_pointer}`;}catch(error){$('export-result').textContent=error.message;}finally{button.disabled=false;button.textContent='Tạo snapshot DVC';}};
 document.addEventListener('keydown',event=>{if(event.key==='Escape')window.getSelection()?.removeAllRanges();if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName))return;if(!S.detail||S.busy)return;if(event.key==='j'||event.key==='ArrowDown'){event.preventDefault();selectTurn(S.turn+1);}else if(event.key==='k'||event.key==='ArrowUp'){event.preventDefault();selectTurn(S.turn-1);}else if(['1','2','3'].includes(event.key)){S.pending=['non','fast','deep'][Number(event.key)-1];renderInspector();}else if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();saveHuman();}});
-try {await catalog();if(S.catalog.sources.some(x=>x.source==='v5cd_multiturn_vi'))S.source='v5cd_multiturn_vi';else if(S.catalog.sources.some(x=>x.source==='synthetic_meeting_to_task'))S.source='synthetic_meeting_to_task';$('source').value=S.source;await listing();if(S.items.length)await loadConversation(S.items[0].id);}catch(error){notify(error.message,true);}
+try {
+  await catalog();
+  const params = new URLSearchParams(window.location.search);
+  const conversationId = params.get('conversation');
+  if (conversationId) {
+    await loadConversation(conversationId);
+    S.source = S.detail.conversation.source;
+    const index = S.detail.conversation.turns.findIndex(turn => turn.id === params.get('turn'));
+    const start = Number(params.get('start'));
+    const end = Number(params.get('end'));
+    if (index >= 0 && Number.isInteger(start) && Number.isInteger(end) && 0 <= start && start < end
+        && end <= Array.from(S.detail.conversation.turns[index].text).length) {
+      selectTurn(index, start, end);
+    }
+  } else if (S.catalog.sources.some(source => source.source === 'v5cd_multiturn_vi')) {
+    S.source = 'v5cd_multiturn_vi';
+  } else if (S.catalog.sources.some(source => source.source === 'synthetic_meeting_to_task')) {
+    S.source = 'synthetic_meeting_to_task';
+  }
+  $('source').value = S.source;
+  await listing();
+  if (!conversationId && S.items.length) await loadConversation(S.items[0].id);
+} catch (error) {
+  notify(error.message, true);
+}

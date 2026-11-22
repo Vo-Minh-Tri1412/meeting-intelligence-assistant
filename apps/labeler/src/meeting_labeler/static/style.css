@@ -6,6 +6,9 @@
 @media(max-width:620px){.layout{display:flex;flex-direction:column}.sidebar{max-height:350px}.sidebar-bottom{display:none}.conversation-list{max-height:170px}.workspace{height:75vh}.topbar{height:70px;padding:0 12px}.brand{font-size:17px}.brand small{font-size:6px}.brand-mark{width:29px;height:31px}.reviewer{display:none}.inspector{border-top:1px solid var(--line)}.workspace-footer>span:first-child{display:none}.workspace-heading{margin-bottom:16px}}
 
 [hidden]{display:none!important}
+.studio-link{color:var(--ink);text-decoration:none;white-space:nowrap}
+.studio-link:hover{background:var(--mint)}
+@media(max-width:620px){.topbar{gap:10px}}
 
 .suffix-hint{font-size:9px;color:#9aa891;font-style:italic}
 .item-counts .warn{color:var(--orange);font-weight:700}
