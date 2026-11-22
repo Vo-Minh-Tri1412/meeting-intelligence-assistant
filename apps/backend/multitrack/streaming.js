@@ -38,7 +38,7 @@ export class StreamingJournal {
           recording_epoch:track.recording_epoch,turn_id:track.turn_id,segment_id:segment,revision:row.revision,
           status:row.status,text:row.text,disposition:row.disposition||'CURRENT',
           superseded_by:row.superseded_by!=null?track.track_id+':'+row.superseded_by:null,source_sample_start:row.source_sample_start,source_sample_end:row.source_sample_end,
-          source_sample_rate:track.sample_rate,source_provenance:'COMMITTED_PCM_VAD_S01',end_provisional:row.status==='PARTIAL',speaker_id:null};
+          source_sample_rate:track.sample_rate,source_provenance:'COMMITTED_PCM_VAD_S01',end_provisional:row.status==='PARTIAL',speaker_id:null,speaker_attribution:'UNVERIFIED_TRACK_OWNER_ONLY'};
         const serialized=JSON.stringify(record);
         const info=this.db.prepare('INSERT INTO events(track,segment,rev,status,row) VALUES(?,?,?,?,?)').run(track.track_id,segment,row.revision,row.status,serialized);
         this.db.prepare('INSERT OR REPLACE INTO latest_events(segment,id,track,rev,status,row) VALUES(?,?,?,?,?,?)').run(segment,Number(info.lastInsertRowid),track.track_id,row.revision,row.status,serialized);

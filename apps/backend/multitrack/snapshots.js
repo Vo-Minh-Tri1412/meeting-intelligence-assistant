@@ -100,7 +100,7 @@ export async function snapshot(store,journal,id,query,service){
     const page=rows.slice(0,1000),segments=[],unmapped=[];
     for(const event of page){
       const row=JSON.parse(event.row), times=project(state,tracks.get(row.track_id),row.source_sample_start,row.source_sample_end);
-      const value={...row,meeting_id:id,...times};
+      const value={...row,speaker_attribution:row.speaker_attribution||'UNVERIFIED_TRACK_OWNER_ONLY',meeting_id:id,...times};
       if(row.disposition==='RETRACTED'&&since){segments.push({...value,intersects_window:null});continue;}
       if(row.disposition==='RETRACTED')continue;
       if(times.clock_status!=='VALIDATED_RELATIVE'){if(relevant.has(row.track_id))unmapped.push({...value,window_membership:'UNKNOWN'});}
