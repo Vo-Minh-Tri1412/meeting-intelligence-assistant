@@ -25,6 +25,7 @@ import {
   users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns,
 } from "./config/mongoCollections.js";
 import { createLiveAnalyzer } from "./live/analyzer.js";
+import { createRouterWorker } from "./live/routerWorker.js";
 import { createLiveStore } from "./live/store.js";
 import { registerLiveHandlers } from "./live/socketHandlers.js";
 import { liveRouter } from "./live/routes.js";
@@ -53,6 +54,12 @@ const projectTrash = createProjectTrash({ collection: projects,
 projectTrash.sweep().catch(() => { /* retried on the next start */ });
 
 // Live LLM proposals during a meeting (see live/analyzer.js).
+const routerWorker = liveAnalysisConfig.routerMode === "off" ? null : createRouterWorker({
+  projectRoot,
+  bundle: liveAnalysisConfig.routerBundle,
+  executable: liveAnalysisConfig.routerExecutable,
+});
+if (routerWorker) process.once("exit", routerWorker.close);
 const liveAnalyzer = createLiveAnalyzer({
   io,
   store: createLiveStore({ proposalsCollection: liveProposals, runsCollection: liveRuns }),
@@ -68,6 +75,8 @@ const liveAnalyzer = createLiveAnalyzer({
   }),
   findOverlaps,
   profile: liveAnalysisConfig.profile,
+  router: routerWorker?.predict,
+  routerMode: liveAnalysisConfig.routerMode,
   defaultIntervalMs: liveAnalysisConfig.intervalMs,
   autoByDefault: liveAnalysisConfig.autoByDefault,
 });

@@ -3,9 +3,9 @@
 // and broadcasts changes to the meeting room over socket.io.
 import { randomUUID } from "node:crypto";
 import { draftChanged, findMatchingCard, normalizeTitle } from "./dedupe.js";
+import { buildRouterInput, recentTranscript } from "./routerInput.js";
 
 export const INTERVAL_CHOICES = [30000, 60000, 120000];
-const MAX_TRANSCRIPT_CHARS = 50000;
 const HISTORY_LIMIT = 5;
 const TRIGGER_PREFIX = "tro ly phan tich";
 
@@ -13,6 +13,29 @@ function isTriggerPhrase(text) {
   const words = text.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu);
   // Keep the last word's accent distinction: “ngày mai” is not “ngay”.
   return words?.[4] === "ngay" && normalizeTitle(words.slice(0, 4).join(" ")) === TRIGGER_PREFIX;
+}
+
+async function routeAutomatic(router, input, timeoutMs) {
+  if (!router) return { reason: "unavailable" };
+  let timer;
+  try {
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ reason: "timeout" }), timeoutMs);
+    });
+    const result = await Promise.race([
+      Promise.resolve().then(() => router(input)),
+      timeout,
+    ]);
+    const selected = typeof result === "string" ? { decision: result } : result;
+    if (!selected?.reason && !["non", "fast", "deep"].includes(selected?.decision)) {
+      return { version: selected?.version, reason: "invalid_decision" };
+    }
+    return selected;
+  } catch {
+    return { reason: "error" };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function createLiveAnalyzer({
@@ -23,6 +46,9 @@ export function createLiveAnalyzer({
   loadContext,
   findOverlaps = () => [],
   profile = "fast",
+  router = null,
+  routerMode = router ? "active" : "off",
+  routerTimeoutMs = 1000,
   defaultIntervalMs = 60000,
   autoByDefault = true,
   tickMs = 5000,
@@ -103,15 +129,6 @@ export function createLiveAnalyzer({
     if (wasEmpty && !s.running) emitStatus(s);
   }
 
-  function buildSegments(s) {
-    const list = [...s.segments.values()]
-      .filter((x) => x.text.trim())
-      .sort((a, b) => a.start_ms - b.start_ms);
-    let total = list.reduce((n, x) => n + x.text.length + 40, 0);
-    while (list.length && total > MAX_TRANSCRIPT_CHARS) total -= list.shift().text.length + 40;
-    return list;
-  }
-
   function mergeDraft(s, draft, run, context) {
     const isEvent = draft.operation?.endsWith("_event");
     const conflicts = isEvent && draft.start && draft.end
@@ -151,7 +168,7 @@ export function createLiveAnalyzer({
 
   async function run(s, trigger, requestedBy) {
     if (s.running) return { ok: false, message: "Analysis in progress, please wait." };
-    const segments = buildSegments(s);
+    const segments = recentTranscript(s.segments.values());
     if (!segments.length) return { ok: false, message: "No transcript to analyze yet." };
     s.running = true;
     const consumed = s.pending;
@@ -163,14 +180,36 @@ export function createLiveAnalyzer({
       id: randomUUID(), meetingId: s.meetingId, trigger, requestedBy, startedAt: iso(s.lastRunAt),
       finishedAt: null, status: "ok", error: null, segmentCount: segments.length,
       summary: null, questions: [], result: null, newIds: [], updatedIds: [],
-      technicalSuggestions: [],
+      technicalSuggestions: [], profile, routerDecision: null, routerFallback: null,
+      routerMode: trigger === "auto" ? routerMode : null, routerVersion: null, routerLatencyMs: null,
     };
     try {
       await s.ready;
+      if (trigger === "auto" && routerMode !== "off") {
+        const started = performance.now();
+        const input = buildRouterInput(segments, consumed.values(), s.cards.values());
+        const route = await routeAutomatic(router, input, routerTimeoutMs);
+        run.routerLatencyMs = Math.round(performance.now() - started);
+        run.routerDecision = route.decision ?? null;
+        run.routerVersion = route.version ?? null;
+        run.routerFallback = route.reason ?? null;
+        if (routerMode === "active" && route.qualified === false && !run.routerFallback) {
+          run.routerMode = "observe";
+          run.routerFallback = "unqualified";
+        }
+        const useDecision = run.routerMode === "active" && !run.routerFallback;
+        if (useDecision && route.decision === "non") {
+          run.profile = null;
+          run.status = "skipped";
+          s.lastError = null;
+          return { ok: true, run };
+        }
+        if (useDecision) run.profile = route.decision;
+      }
       const meeting = await loadMeeting(s.meetingId);
       const context = await loadContext(meeting?.owner?.emailId || "", meeting);
       const result = await runJob({
-        meetingId: s.meetingId, profile, meetingStartedAt: iso(s.originMs),
+        meetingId: s.meetingId, profile: run.profile, meetingStartedAt: iso(s.originMs),
         segments, workspaceContext: context, analysisMode: "live",
       });
       const batch = result?.proposal_batch;

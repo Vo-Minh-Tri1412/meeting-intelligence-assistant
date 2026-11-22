@@ -201,6 +201,93 @@ test("phrases arriving during a run are coalesced into one subsequent run", asyn
   f.analyzer.dispose("m1");
 });
 
+test("automatic router selects non, fast and deep and sees only captured context", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const inputs = [];
+  const decisions = ["non", "fast", "deep"];
+  const f = fixture([[], [], []], {
+    profile: "deep", tickMs: 1000,
+    router: (input) => {
+      inputs.push(input);
+      return decisions.shift();
+    },
+  });
+  f.say("prior", "Ngữ cảnh đã biết", { start_ms: 1 });
+  await f.analyzer.analyzeNow("m1", "host@x.com");
+  for (const [index, expected] of ["non", "fast", "deep"].entries()) {
+    f.say(`new-${index}`, `Đoạn mới ${index}`, { start_ms: 10 + index });
+    const next = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    const run = await next;
+    assert.equal(run.routerDecision, expected);
+    assert.equal(run.profile, expected === "non" ? null : expected);
+    assert.equal(run.status, expected === "non" ? "skipped" : "ok");
+    assert.equal(f.jobs.length, expected === "non" ? 1 : index + 1);
+    assert.equal(inputs[index].text, `Đoạn mới ${index}`);
+    assert.match(inputs[index].context, /Ngữ cảnh đã biết/);
+  }
+  assert.deepEqual(f.jobs.map((job) => job.profile), ["deep", "fast", "deep"]);
+  f.analyzer.dispose("m1");
+});
+
+test("automatic router fallback keeps new revisions arriving while it decides", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const results = [
+    () => { throw new Error("private router detail"); },
+    () => "unsupported",
+    () => new Promise(() => {}),
+  ];
+  const f = fixture([[], [], []], {
+    profile: "deep", tickMs: 1000, routerTimeoutMs: 10,
+    router: () => results.shift()(),
+  });
+  f.say("latest", "Bản đầu", { start_ms: 1 });
+  for (const [index, failure] of ["error", "invalid_decision", "timeout"].entries()) {
+    const next = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    f.say("latest", `Bản mới ${index}`, { revision: index + 2, start_ms: 1 });
+    const run = await next;
+    assert.equal(run.routerFallback, failure);
+    assert.equal(run.profile, "deep");
+    assert.equal(run.status, "ok");
+    assert.equal((await f.analyzer.snapshot("m1")).status.pendingSegments, 1);
+    assert.equal(f.jobs[index].segments[0].revision, index + 1);
+  }
+  f.analyzer.dispose("m1");
+});
+
+test("observe records model output and an unqualified bundle cannot control automatic calls", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  for (const mode of ["observe", "active", "off"]) {
+    let predictions = 0;
+    const f = fixture([[], []], {
+      tickMs: 1000, routerMode: mode,
+      router: () => {
+        predictions += 1;
+        return { decision: "non", version: "33caa26b6135", qualified: false };
+      },
+    });
+    f.say("manual", "Nội dung cho lượt thủ công");
+    await f.analyzer.analyzeNow("m1", "host@x.com");
+    assert.equal(predictions, 0);
+    f.say("auto", "Nội dung cho lượt định kỳ", { start_ms: 10 });
+    const next = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    const run = await next;
+    assert.equal(f.jobs.length, 2);
+    assert.equal(run.profile, "fast");
+    assert.equal(predictions, mode === "off" ? 0 : 1);
+    assert.equal(run.routerDecision, mode === "off" ? null : "non");
+    assert.equal(run.routerVersion, mode === "off" ? null : "33caa26b6135");
+    assert.equal(run.routerFallback, mode === "active" ? "unqualified" : null);
+    assert.equal(run.routerMode, mode === "off" ? "off" : "observe");
+    f.analyzer.dispose("m1");
+  }
+});
+
 test("analysis stores advisory items independently of approvable proposal cards", async () => {
   const suggestion = { segment_id: "s1", runbook_id: "gemini-model-access", next_step: "Check the profile model." };
   const f = fixture([{

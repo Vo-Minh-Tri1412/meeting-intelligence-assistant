@@ -17,6 +17,14 @@ const INTERVALS = [
 
 const NEW_WINDOW_MS = 2 * 60 * 1000;
 const TRIGGER_LABEL = { auto: "Automatic", manual: "Manual", phrase: "Voice phrase" };
+const ROUTER_FALLBACK_LABEL = {
+  unavailable: "Router unavailable",
+  error: "Router failed",
+  timeout: "Router timed out",
+  invalid_decision: "Invalid router decision",
+  unqualified: "Router still in evaluation",
+};
+
 function clock(iso) {
   const t = Date.parse(iso || "");
   return Number.isFinite(t) ? new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—";
@@ -107,7 +115,21 @@ function RunTimeline({ runs, onSeekSegment }) {
             <strong>{clock(run.startedAt)}</strong>
             <span>{i18nT(TRIGGER_LABEL[run.trigger] || run.trigger)}</span>
             <span>{run.segmentCount} {t("lines")}</span>
+            {run.profile && <span>{run.profile}</span>}
           </div>
+          {run.routerDecision && (
+            <p className="live-note">
+              {run.routerMode === "observe" ? t("Router observed {decision}", { decision: run.routerDecision })
+                : t("Router selected {decision}", { decision: run.routerDecision })}
+              {run.routerLatencyMs != null && ` · ${run.routerLatencyMs} ms`}
+            </p>
+          )}
+          {run.routerFallback && (
+            <p className="live-note">
+              {t("Using the configured profile ({reason}).", { reason: t(ROUTER_FALLBACK_LABEL[run.routerFallback]) })}
+            </p>
+          )}
+          {run.status === "skipped" && <p className="live-note">{t("Router skipped this analysis.")}</p>}
           {run.status === "failed" ? (
             <p className="live-error">{t(run.error)}</p>
           ) : run.status === "ok" && (
