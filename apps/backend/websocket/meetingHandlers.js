@@ -9,6 +9,27 @@ function cleanName(value) {
   return value.replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
+/** How long a host may be disconnected (network blip, tunnel reconnect) before the meeting ends. */
+export const HOST_RECONNECT_GRACE_MS = 45000;
+
+// Pending "host vanished" timers per io server: Map<room, timer>.
+const hostGraceTimers = new WeakMap();
+function graceTimersFor(io) {
+  let timers = hostGraceTimers.get(io);
+  if (!timers) {
+    timers = new Map();
+    hostGraceTimers.set(io, timers);
+  }
+  return timers;
+}
+
+function roomHasHost(io, room) {
+  for (const id of io.sockets.adapter.rooms.get(room) || []) {
+    if (io.sockets.sockets.get(id)?.data?.isMeetingHost) return true;
+  }
+  return false;
+}
+
 /** Register signaling only after server-side membership and room-capacity checks (up to 6 participants). */
 export function registerMeetingHandlers(
   io,
@@ -19,24 +40,55 @@ export function registerMeetingHandlers(
     onLeave = () => {},
     resolveDirectory = null,
     claimProjectParticipant = null,
+    hostGraceMs = HOST_RECONNECT_GRACE_MS,
+    setTimer = (fn, ms) => {
+      const timer = setTimeout(fn, ms);
+      timer.unref?.();
+      return timer;
+    },
+    clearTimer = (timer) => clearTimeout(timer),
+    log = console,
   } = {},
 ) {
+  const graceTimers = graceTimersFor(io);
+  const cancelHostGrace = (room) => {
+    const timer = graceTimers.get(room);
+    if (timer === undefined) return;
+    clearTimer(timer);
+    graceTimers.delete(room);
+  };
+  const endedByHostPayload = (room, hostEmail) => ({
+    meetingId: room.startsWith("meeting:") ? room.slice("meeting:".length) : null,
+    mediaId: null,
+    hostEmail,
+  });
+
   const currentRoom = () =>
     socket.data.meetingRoom && socket.rooms.has(socket.data.meetingRoom)
       ? socket.data.meetingRoom
       : null;
 
-  const leave = () => {
+  /**
+   * explicit=true: the host chose to leave/end -> end the meeting for everyone now.
+   * explicit=false: the host's connection dropped -> wait hostGraceMs for the host to rejoin
+   * before ending, so a short network/tunnel hiccup does not kick everyone out.
+   */
+  const leave = ({ explicit = true } = {}) => {
     const room = socket.data.meetingRoom;
     if (!room) return;
     if (socket.data.isMeetingHost) {
-      socket.to(room).emit("meeting:ended-by-host", {
-        meetingId: room.startsWith("meeting:")
-          ? room.slice("meeting:".length)
-          : null,
-        mediaId: null,
-        hostEmail: socket.data.meetingName,
-      });
+      const hostEmail = socket.data.meetingName;
+      if (explicit) {
+        cancelHostGrace(room);
+        socket.to(room).emit("meeting:ended-by-host", endedByHostPayload(room, hostEmail));
+      } else if (!graceTimers.has(room)) {
+        graceTimers.set(room, setTimer(() => {
+          graceTimers.delete(room);
+          if (roomHasHost(io, room)) return;
+          log.warn?.(`[meeting] host did not reconnect to ${room} within ${hostGraceMs}ms, ending meeting`);
+          io.to(room).emit("meeting:ended-by-host", endedByHostPayload(room, hostEmail));
+        }, hostGraceMs));
+      }
     }
     onLeave();
     socket.data.meetingRoom = undefined;
@@ -136,6 +188,7 @@ export function registerMeetingHandlers(
         return;
       }
       leave();
+      if (joinedPayload.isHost) cancelHostGrace(room);
       socket.data.meetingRoom = room;
       socket.data.meetingName = email;
       socket.data.displayName = resolvedSelfName;
@@ -209,7 +262,16 @@ export function registerMeetingHandlers(
   });
 
   socket.on("meeting:leave", (meetingId) => {
-    if (socket.data.meetingRoom === `meeting:${meetingId}`) leave();
+    if (socket.data.meetingRoom === `meeting:${meetingId}`) leave({ explicit: true });
   });
-  socket.on("disconnect", leave);
+  socket.on("disconnect", (reason) => {
+    const room = socket.data.meetingRoom;
+    if (room) {
+      // Diagnostic: why a participant dropped out of a live call.
+      log.warn?.(
+        `[meeting] ${socket.data.meetingName || "?"} (${socket.id}) disconnected from ${room}: ${reason || "unknown"}`,
+      );
+    }
+    leave({ explicit: false });
+  });
 }

@@ -7,6 +7,7 @@ import cors from "cors";
 import { Server } from "socket.io";
 import { createServer } from "http";
 import authorizeUser from "./websocket/socketController.js";
+import { createSessionRefresh } from "./websocket/sessionRefresh.js";
 import sessionMiddleware from "./middleware/sessionMiddleware.js";
 import { corsConfig, liveAnalysisConfig, liveAudioConfig } from "./config/settings.js";
 import { createAudioRelay } from "./websocket/audioHandlers.js";
@@ -188,17 +189,7 @@ app.locals.updateModerator=(id,member,enabled)=>{
 configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {
-  const req = socket.request;
-  socket.use((__, next) => {
-    req.session.reload((err) => {
-      if (err) {
-        socket.disconnect();
-      } else {
-        next();
-      }
-    });
-    req.session.save();
-  });
+  socket.use(createSessionRefresh(socket));
 
   const onLeave = liveAudioRelay.register(socket);
   multiTrack.register(socket);

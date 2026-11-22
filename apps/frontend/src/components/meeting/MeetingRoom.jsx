@@ -31,6 +31,7 @@ import "./live/LivePanel.css";
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
+import { createIceRecovery, createSocketReconnectPolicy, isIceInitiator } from "./connectionRecovery.js";
 
 const LAYOUT_BUTTONS = [
   { preset: "side", label: "Video left, panel right", Icon: PanelRight },
@@ -159,6 +160,7 @@ function MeetingRoom() {
   const [finishing, setFinishing] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
   const [error, setError] = useState("");
+  const [reconnecting, setReconnecting] = useState(false);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
@@ -391,6 +393,8 @@ function MeetingRoom() {
 
     const socket = io(origin, { withCredentials: true });
     socketRef.current = socket;
+    const reconnectPolicy = createSocketReconnectPolicy();
+    let reconnectTimer = null;
     setSocketReady(true);
 
     const getOrCreatePeer = (remoteSocketId, remoteEmail, remoteDisplayName = "") => {
@@ -459,13 +463,42 @@ function MeetingRoom() {
         syncRemoteState();
       };
 
+      const isCurrent = () =>
+        active && pc.signalingState !== "closed" && peersRef.current.get(remoteSocketId) === entry;
+      entry.recovery = createIceRecovery({
+        isInitiator: isIceInitiator(socket.id, remoteSocketId),
+        restart: async (attempt) => {
+          if (!isCurrent()) return;
+          console.warn(`[meeting] ICE restart #${attempt} with ${entry.name} (${remoteSocketId})`);
+          try {
+            const offer = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(offer);
+            socket.emit("meeting:offer", { to: remoteSocketId, offer });
+          } catch (restartError) {
+            console.warn("[meeting] ICE restart offer failed", restartError);
+          }
+        },
+        giveUp: () => {
+          if (!isCurrent()) return;
+          console.warn(`[meeting] media connection with ${entry.name} (${remoteSocketId}) could not be recovered`);
+          closePeer(remoteSocketId);
+          setError(t(
+            "Lost the audio/video connection with {name}. Your networks may block direct connections; ask the host to configure a TURN server.",
+            { name: entry.displayName || entry.name || "a participant" },
+          ));
+        },
+      });
+
       pc.onconnectionstatechange = () => {
-        if (["failed", "closed"].includes(pc.connectionState)) {
-          pc.close();
-          capture.detachRemotePeer(remoteSocketId);
-          peersRef.current.delete(remoteSocketId);
-          syncRemoteState();
+        const state = pc.connectionState;
+        if (state !== "connected" && state !== "connecting") {
+          console.info(`[meeting] peer ${entry.name} (${remoteSocketId}) connection: ${state}`);
         }
+        if (!isCurrent()) {
+          entry.recovery.dispose();
+          return;
+        }
+        entry.recovery.onStateChange(state);
       };
 
       syncRemoteState();
@@ -475,6 +508,7 @@ function MeetingRoom() {
     const closePeer = (remoteSocketId) => {
       const entry = peersRef.current.get(remoteSocketId);
       if (!entry) return;
+      entry.recovery?.dispose();
       entry.pc.close();
       capture.detachRemotePeer(remoteSocketId);
       peersRef.current.delete(remoteSocketId);
@@ -522,6 +556,8 @@ function MeetingRoom() {
       roster: roomRoster,
       directory = {},
     }) => {
+      reconnectPolicy.onJoined();
+      setReconnecting(false);
       isHostRef.current = Boolean(isHost);
       setIsHostState(Boolean(isHost));
       if (hostEmail) hostEmailRef.current = hostEmail;
@@ -649,13 +685,30 @@ function MeetingRoom() {
       }
     });
 
-    socket.on("disconnect", () => {
+    socket.on("disconnect", (reason) => {
       for (const entry of peersRef.current.values()) {
+        entry.recovery?.dispose();
         entry.pc.close();
       }
       capture.detachAllRemotePeers();
       peersRef.current.clear();
       setRemotePeers([]);
+      if (!active || endingRef.current) return;
+      console.warn(`[meeting] socket disconnected: ${reason}`);
+      const decision = reconnectPolicy.onDisconnect(reason);
+      if (decision.action === "auto") {
+        setReconnecting(true);
+      } else if (decision.action === "reconnect") {
+        // Server-side disconnects are never retried by Socket.IO itself: reconnect and rejoin.
+        setReconnecting(true);
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          if (active && !endingRef.current && !socket.connected) socket.connect();
+        }, decision.delayMs);
+      } else if (decision.action === "give-up") {
+        setReconnecting(false);
+        setError(t("Lost connection to the meeting server. Reload the page to rejoin."));
+      }
     });
 
     socket.on("connect_error", (connectionError) => {
@@ -672,6 +725,8 @@ function MeetingRoom() {
     const peersMap = peersRef.current;
     return () => {
       active = false;
+      clearTimeout(reconnectTimer);
+      setReconnecting(false);
       setSocketReady(false);
       if (!endingRef.current) {
         capture.abort();
@@ -1065,6 +1120,11 @@ function MeetingRoom() {
         </div>
       </header>
 
+      {reconnecting && (
+        <div className="meeting-room-error" role="status">
+          <span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span>
+        </div>
+      )}
       {error && (
         <div className="meeting-room-error" role="alert">
           <span>{error}</span>
