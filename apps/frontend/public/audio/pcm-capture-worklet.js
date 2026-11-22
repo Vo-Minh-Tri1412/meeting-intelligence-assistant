@@ -37,8 +37,9 @@ class PCMCaptureProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < channels[0].length; i++) {
       let value = 0;
       if (!this.muted) for (const channel of channels) value += channel[i] / channels.length;
-      if (!Number.isFinite(value) || Math.abs(value) > 1) { this.error("Invalid microphone PCM"); return true; }
-      this.frame[this.used++] = value;
+      if (!Number.isFinite(value)) { this.error("Invalid microphone PCM"); return true; }
+      // A browser's audio processing can overshoot full scale before transport.
+      this.frame[this.used++] = Math.max(-1, Math.min(1, value));
       if (this.used === 1600) {
         this.emitFrame();
         if (!this.active) break;
