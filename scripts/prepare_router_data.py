@@ -1,6 +1,7 @@
 """Export annotation candidates, or validate reviewed labels into DVC-managed splits."""
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import yaml
 from meeting_intelligence.ml.data import (
     RouterSample,
     file_sha256,
+    read_locked_test,
     read_samples,
     validate_splits,
     write_samples,
@@ -69,9 +71,12 @@ def candidates(name: str, entry: dict) -> list[RouterSample]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reviewed", type=Path, help="Reviewed router-v1 JSONL; no auto-labeling")
+    parser.add_argument("--reviewed", type=Path, action="append", help="Reviewed router-v1 JSONL; repeat per file")
+    parser.add_argument("--locked-test", type=Path, help="Locked Phase 2 test JSONL with its adjacent manifest")
     parser.add_argument("--output", default="data/processed/intelligence/router_v1", type=Path)
     args = parser.parse_args()
+    if args.locked_test and not args.reviewed:
+        parser.error("--locked-test requires reviewed train/validation inputs")
     registry = tomllib.loads((ROOT / "configs/datasets.toml").read_text(encoding="utf-8"))["datasets"]
     if args.reviewed is None:
         for name, entry in registry.items():
@@ -98,7 +103,15 @@ def main() -> None:
             dvc_add(out, entry["push_allowed"])
             print(f"CANDIDATES {name}: {len(rows)}; no router labels inferred")
         return
-    rows = read_samples(args.reviewed)
+    reviewed_digests = [file_sha256(path) for path in args.reviewed]
+    rows = [row for path in args.reviewed for row in read_samples(path)]
+    locked = None
+    if args.locked_test:
+        if any(row.split == "test" for row in rows):
+            raise ValueError("Provide Phase 2 test rows only through --locked-test")
+        test_rows, payload, digest = read_locked_test(args.locked_test)
+        rows.extend(test_rows)
+        locked = payload, digest
     summary = validate_splits(rows, approved_training_sources(ROOT, registry))
     out = (ROOT / args.output).resolve()
     if not out.is_relative_to(ROOT / "data/processed/intelligence"):
@@ -107,17 +120,24 @@ def main() -> None:
         raise ValueError("Refusing to overwrite an existing prepared data version")
     out.mkdir(parents=True)
     for split in ("train", "validation", "test"):
-        write_samples(out / f"{split}.jsonl", [row for row in rows if row.split == split])
+        path = out / f"{split}.jsonl"
+        if split == "test" and locked is not None:
+            path.write_bytes(locked[0])
+        else:
+            write_samples(path, [row for row in rows if row.split == split])
     manifest = {
         "schema_version": "1.0", "label_policy": "router-v1", "statistics": summary,
         "registry_sha256": file_sha256(ROOT / "configs/datasets.toml"),
         "annotation_policy_sha256": file_sha256(ROOT / "configs/annotation.toml")
         if (ROOT / "configs/annotation.toml").exists() else None,
-        "reviewed_sha256": file_sha256(args.reviewed),
+        "reviewed_sha256": reviewed_digests[0] if len(reviewed_digests) == 1 else
+        hashlib.sha256("".join(reviewed_digests).encode("ascii")).hexdigest(),
         "source_receipts": {name: file_sha256(ROOT / registry[name]["target"] / "receipt.json")
                             for name in sorted({row.source for row in rows})},
         "files": {f"{split}.jsonl": file_sha256(out / f"{split}.jsonl") for split in summary},
     }
+    if locked is not None:
+        manifest["test_lock_sha256"] = locked[1]
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     dvc_add(out, all(registry[row.source]["push_allowed"] for row in rows))
     print(json.dumps(summary, indent=2))
