@@ -53,6 +53,54 @@ test('venue links resolve the persisted mode even with a conflicting query',asyn
   record={meetId:id,captureMode:'INVALID'};assert.equal(await handler(req,response),409);
   assert.equal(await handler({...req,session:{}},response),401);
 });
+
+test('microphone epochs persist the S01 noise policy for restart without upgrading existing epochs',t=>{
+  const {store,root,id,roster,start}=fixture(t,2);
+  const previous=start(0);
+  const track=store.start(id,roster[1],'mic-session',{
+    consent:true,format:'f32le-interleaved',channels:1,sample_rate:48000,
+    source_settings:{capture_source:'LOCAL_MIC_ONLY'},
+  });
+  const [oldEpoch,micEpoch]=new CaptureStore(root).required(id).tracks;
+  assert.equal(oldEpoch.track_id,previous.track_id);
+  assert.equal(oldEpoch.s01_ambient_warmup,undefined);
+  assert.equal(micEpoch.track_id,track.track_id);
+  assert.equal(micEpoch.s01_ambient_warmup,true);
+});
+
+test('ACK retries share a durable write without taking slots from distinct chunks',async t=>{
+  const {store,state,id,roster,start}=fixture(t);
+  state.primaryCapture=true;
+  const track=start(0);
+  const append=store.appendSegment.bind(store);
+  const gate=Promise.withResolvers();
+  store.appendSegment=async(...args)=>{
+    await gate.promise;
+    return append(...args);
+  };
+  const submit=(sequence,pcm=Buffer.alloc(320))=>store.persistChunk(id,track.track_id,roster[0],track.socket_id,{
+    sequence,first_sample:sequence*80,graph_frame:100+sequence*80,pcm,
+  },()=>{});
+  const first=Array.from({length:16},(_,seq)=>submit(seq));
+  let retryAcked=false;
+  const retry=submit(0).then(ack=>{retryAcked=true;return ack;});
+  const settled=Promise.allSettled([...first,retry]);
+  try{
+    await assert.rejects(submit(16),/Capture write queue full/);
+    await assert.rejects(submit(0,Buffer.alloc(320,1)),/Conflicting chunk retry/);
+    assert.equal(store.chunkIndex(track).length,0);
+    assert.equal(retryAcked,false);
+  }finally{
+    gate.resolve();
+    await settled;
+    await store.releaseWriter(track.track_id);
+    store.closeIndexes();
+  }
+  const results=await settled;
+  assert.ok(results.every(r=>r.status==='fulfilled'));
+  assert.equal(results[0].value.sha256,results.at(-1).value.sha256);
+  assert.equal(track.bytes,16*320);
+});
 test('100 listeners compete for five grants without allocating capture for listeners',async t=>{
   const {state,roster}=fixture(t,100);
   const turns=roster.map((user,i)=>requestTurn(state,user,'s'+i));

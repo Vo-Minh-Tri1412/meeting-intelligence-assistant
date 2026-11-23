@@ -102,6 +102,8 @@ export class CaptureStore {
     if(!request.source_settings||JSON.stringify(request.source_settings).length>2048)throw new CaptureError('Capture source settings required',400);
     const epochs=s.tracks.filter(t=>t.participant_id===email);if(epochs.some(t=>!t.closed&&!t.failure))throw new CaptureError('A capture for this microphone is already active');
     const t={ledger:true,track_id:randomUUID(),turn_id:request.turn_id??null,participant_id:email,recording_epoch:epochs.length,socket_id:socketId,sample_rate:rate,channels,format:request.format,source_settings:request.source_settings,provenance:'CLIENT_LOCAL_GET_USER_MEDIA_AUDIOWORKLET_PCM_NOT_REMOTE_MIX',consent:{state:'GRANTED',server_received_at:new Date().toISOString(),session_account:email},created_at:new Date().toISOString(),chunks:[],bytes:0,clock:{status:'UNSYNCHRONIZED',anchors:[],projection:null,uncertainty_ns:null,rate_error_ppm:null},closed:false,failure:null};
+    // Replay must keep the bootstrap used to create this epoch's immutable S01 revisions.
+    if(request.source_settings.capture_source==='LOCAL_MIC_ONLY')t.s01_ambient_warmup=true;
     s.tracks.push(t);fs.mkdirSync(path.join(this.dir(id),t.track_id),{mode:0o700});
     if(s.primaryCapture&&this.segmentPrimary){t.storage='segmented-v1';t.segment_seconds=this.segmentSeconds;this.openIndex(id,t);}
     this.save(s);return t;
@@ -220,10 +222,27 @@ export class CaptureStore {
   }
   async persistChunk(id,tid,email,socketId,input,authorize){
     this.writes??=new Map();this.reserved??=new Map();
-    const entry=this.writes.get(tid)||{id,pending:0,tail:Promise.resolve()};
-    if(entry.pending>=16)throw new CaptureError('Capture write queue full',429);
+    const entry=this.writes.get(tid)||{id,inFlight:new Map(),tail:Promise.resolve()};
+    const {sequence,first_sample,graph_frame,pcm}=input;
+    const diagnostics=process.env.MULTITRACK_CAPTURE_DIAGNOSTICS==='true';
+    const pending=entry.inFlight.get(sequence);
+    if(pending){
+      this.bind(id,tid,email,socketId);
+      authorize();
+      const prior=pending.input;
+      if(prior.first_sample!==first_sample||(prior.graph_frame??null)!==(graph_frame??null)||
+         !Buffer.isBuffer(pcm)||!Buffer.isBuffer(prior.pcm)||!prior.pcm.equals(pcm))
+        throw new CaptureError('Conflicting chunk retry');
+      if(diagnostics)console.info('Capture retry',JSON.stringify({track:tid,seq:sequence,queue_depth:entry.inFlight.size}));
+      const committed=await pending.task;
+      authorize();
+      return {...committed,duplicate:true};
+    }
+    if(entry.inFlight.size>=16){
+      if(diagnostics)console.info('Capture queue full',JSON.stringify({track:tid,seq:sequence,queue_depth:entry.inFlight.size}));
+      throw new CaptureError('Capture write queue full',429);
+    }
     const received=performance.now();
-    entry.pending++;this.writes.set(tid,entry);
     const task=entry.tail.then(async()=>{
       const dequeued=performance.now();
       authorize();
@@ -245,15 +264,22 @@ export class CaptureStore {
         const committed=this.commitChunk(record);
         this.faultPoint?.('committed',record.c);
         this.lastAck={at:performance.now(),ms:performance.now()-received};
-        this.observe?.({stage:'capture',track:tid,seq:committed.sequence,queue_ms:dequeued-received,validate_hash_ms:prepared-dequeued,
-          data_sync_ms:synced-prepared,index_commit_ms:performance.now()-synced,durable_ms:performance.now()-received});
+        const timing={stage:'capture',track:tid,seq:committed.sequence,queue_ms:dequeued-received,validate_hash_ms:prepared-dequeued,
+          data_sync_ms:synced-prepared,index_commit_ms:this.lastAck.at-synced,durable_ms:this.lastAck.ms,queue_depth:entry.inFlight.size};
+        this.observe?.(timing);
+        if(diagnostics&&(sequence%10===0||timing.durable_ms>=500))console.info('Capture ACK',JSON.stringify(timing));
         this.onDemoMetric?.({stage:'capture',meetingId:id,durable_ms:this.lastAck.ms});
         return committed;
       }catch(error){
         await this.releaseWriter(tid);record.t.failure='PCM_WRITE_FAILED';this.save(record.s);throw error;
       }finally{this.reserved.set(id,this.reserved.get(id)-bytes);}
+    }).finally(()=>{
+      entry.inFlight.delete(sequence);
+      if(!entry.inFlight.size)this.writes.delete(tid);
     });
-    entry.tail=task.catch(()=>{}).finally(()=>{if(--entry.pending===0)this.writes.delete(tid);});
+    entry.inFlight.set(sequence,{input,task});
+    this.writes.set(tid,entry);
+    entry.tail=task.catch(()=>{});
     return task;
   }
   async drain(id,tid){

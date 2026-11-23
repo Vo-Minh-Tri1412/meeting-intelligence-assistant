@@ -80,6 +80,7 @@ class NoiseConfig:
     floor_min: float = 1e-10
     silence_thresh: float = 1e-6     # Ngưỡng công suất bin phân biệt digital silence và tín hiệu âm học
     quiet_floor: float = 1e-5        # Sàn nhiễu cơ sở an toàn khi tiếng nói xuất hiện sau silence
+    bootstrap_speech_after_silence: bool = True  # nhận diện speech sớm sau digital silence
 
     def validate(self) -> None:
         if self.init_frames < 1:
@@ -195,7 +196,7 @@ class NoiseEstimator:
                     out_warm[t] = True
                     continue
 
-                if self._had_digital_silence:
+                if self._had_digital_silence and cfg.bootstrap_speech_after_silence:
                     # Tín hiệu âm học phi số 0 xuất hiện sau digital silence. Kiểm tra dấu hiệu TIẾNG NÓI:
                     # 1. Tiếng nói hữu thanh: phổ răng lược điều hòa với SFM rất thấp (< 0.06) và Băng 0 áp đảo
                     is_voiced_speech = (cur_sfm < 0.06) and (P[0] > 10.0 * max(P[3], 1e-12)) and (P[0] > silence_thresh)
@@ -231,8 +232,8 @@ class NoiseEstimator:
                             self._buf = []
                         continue
                 else:
-                    # Luồng bắt đầu trực tiếp bằng tín hiệu tại t=0 (không qua digital silence):
-                    # Warm-up baseline trên init_frames frame đầu (bảo toàn hợp đồng Tầng 2/3/4 hiện hành)
+                    # Luồng bắt đầu bằng tín hiệu hoặc đã tắt nhận diện speech sớm:
+                    # Dùng warm-up chuẩn trên init_frames frame có tín hiệu.
                     self._buf.append(P.copy())
                     out_floor[:, t] = np.maximum(
                         np.median(np.stack(self._buf), axis=0), floor_min)
