@@ -25,6 +25,7 @@ import numpy as np
 
 from meeting_audio.vad.pipeline.contracts import validate_sample_rate  # noqa: E402
 from meeting_audio.vad.pipeline.streaming import VADStreamingSession  # noqa: E402
+from meeting_audio.vad.state_machine import VADState
 
 
 class SampleDiscontinuityError(ValueError):
@@ -115,6 +116,28 @@ class VADIngestAdapter:
     def samples_processed(self) -> int:
         """Samples accepted by the underlying session in the current epoch (each exactly once)."""
         return self._session.total_samples
+
+    def speech_frontier(self) -> tuple[int | None, int]:
+        """Return the confirmed active onset and earliest unresolved sample.
+
+        The latter includes candidate onsets, pending segments and STFT input
+        which has not yet reached the state machine.
+        """
+        sm = self._session._sm
+        samples_per_hop = sm.hop_seconds * self._sample_rate
+
+        def sample(frame: int) -> int:
+            return self._base_index + round(frame * samples_per_hop)
+
+        pending = sm._pending_seg
+        active = sm._active_start
+        candidates = (sm._cand_start, active, pending[0] if pending else None)
+        earliest = min(sample(frame) for frame in (*candidates, sm.frame_index) if frame is not None)
+        if sm.state != VADState.SPEECH:
+            active = None
+        if active is not None and pending and active - pending[1] <= sm.min_silence_frames:
+            active = pending[0]
+        return sample(active) if active is not None else None, min(self._next_index, earliest)
 
     @property
     def epoch(self) -> int:

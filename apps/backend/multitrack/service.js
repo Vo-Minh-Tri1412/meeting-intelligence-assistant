@@ -22,6 +22,9 @@ import {displayGroups} from './displayGroups.js';
 export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,mlConsumerOptions={}}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
   if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
+  const shadowEnabled=process.env.MULTITRACK_S02_SHADOW_ENABLED==='true';
+  const shadowMax=Number(process.env.MULTITRACK_S02_SHADOW_MAX_SECONDS??10);
+  if(shadowEnabled&&![8,10].includes(shadowMax))throw Error('S02 shadow maximum must be 8 or 10 seconds');
   rtcConfig('configuration-validation');
   const captureRoot=givenStore?.root??process.env.MULTITRACK_STORAGE_ROOT??path.join(root,'runtime/multitrack');
   const releaseRoot=ownCaptureRoot(captureRoot);
@@ -30,6 +33,9 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     preserveLegacy:true,maxMeetingBytes:Number(process.env.MULTITRACK_MEETING_BYTES||512*1024**2),maxTotalBytes:Number(process.env.MULTITRACK_TOTAL_BYTES||2*1024**3)});}catch(error){releaseRoot();throw error;}
   const streaming=new StreamingWorker(store,root,2*serverMicCapacity);
   store.streaming=streaming;
+  const shadow=shadowEnabled?new StreamingWorker(store,root,2*serverMicCapacity,{shadow:true}):null;
+  const wake=()=>{streaming.wake();shadow?.wake();};
+  if(shadow){shadow.prewarm();shadow.recoverCommitted();}
   if(process.env.MULTITRACK_S01_PREWARM==='true')streaming.prewarm();
   streaming.recoverCommitted();
   store.groupingEnabled=groupingEnabled;
@@ -47,7 +53,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       const gaps=rawTrack?captureGaps(store,rawTrack).map(g=>({status:g.status,start:g.start,end:g.end})):[];
       return {...t,gaps};
     }):status.tracks.filter(t=>t.participant_id===email);
-    return {...status,demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
+    return {...status,demo_enabled:Boolean(liveDemoEnabled&&operator),s02_shadow_enabled:Boolean(shadow&&state.primaryCapture&&state.owner===email),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
       roster:operator?status.roster:[email],tracks};
   }
   const publish=id=>{
@@ -80,7 +86,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     clearTimeout(timers.get(id));timers.delete(id);for(const turn of s.turns||[])if(!turn.endedAt)endTurn(s,turn.turn_id,s.owner,null,'MEETING_ENDED');for(const t of s.tracks)if(!t.closed&&!t.failure)t.failure='MISSING_FINAL_FLUSH';const segmented=s.tracks.filter(t=>t.storage);
     await Promise.all(segmented.map(t=>store.releaseWriter(t.track_id)));
     const verified=segmented.length?await sealInWorker(store.dir(id),segmented):null;
-    store.finalize(id,verified);streaming?.wake();publish(id);
+    store.finalize(id,verified);wake();publish(id);
     // Downloads can build a capture-only ZIP while the worker is running.
     jobs.enqueue(id);
     }finally{sealing.delete(id);}
@@ -113,6 +119,39 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     try{await refreshRoles(req.params.id);next();}catch(e){res.status(e.status||503).json({error:e.message});}
   });
   liveDemo.registerDemoRoutes();
+  function shadowMeeting(req){
+    const id=req.params.id,state=store.owner(id,email(req));
+    if(!shadow||!state.primaryCapture)throw new CaptureError('S02 shadow pilot unavailable',404);
+    if(shadow.storageFailure)throw new CaptureError(shadow.storageFailure,503);
+    return {id,state,journal:shadow.journal(id)};
+  }
+  app.get('/pilot/:id/s02-shadow',safe((req,res)=>{
+    const {id,state,journal}=shadowMeeting(req);
+    const tracks=state.tracks.filter(t=>t.s02_shadow_max_seconds);
+    const byTrack=new Map(tracks.map(track=>[track.track_id,track]));
+    const segments=journal.db.prepare('SELECT id,row FROM events ORDER BY id DESC LIMIT 100').all().reverse().map(event=>{
+      const row=JSON.parse(event.row),track=byTrack.get(row.track_id);
+      const bounds=project(state,track,row.source_sample_start,row.source_sample_end);
+      return {...row,...bounds,journal_committed_at_ms:journal.publications.get(event.id)??null,
+        ml_snapshot_eligible:Boolean(row.text.trim())&&bounds.clock_status==='VALIDATED_RELATIVE'};
+    });
+    const progress=tracks.map(track=>{
+      const mark=journal.mark(track.track_id);
+      const metrics=shadow.metrics.get(track.track_id);
+      return {...metrics,track_id:track.track_id,status:mark?.status??'PENDING',
+        finalized:mark?.finalized??0,backlog_s:Math.max(0,store.chunkIndex(track).highEnd-(mark?.processed??0))/track.sample_rate};
+    });
+    res.set('Cache-Control','no-store').json({namespace:journal.namespace,meeting_id:id,
+      startup:shadow.startup,queue_depth:shadow.readyDepth(),segments,progress});
+  }));
+  app.post('/pilot/:id/s02-shadow/snapshot',safe(async(req,res)=>{
+    const {id,journal}=shadowMeeting(req);
+    const release=checkSnapshotCapacity();
+    try{
+      const result=await snapshot(store,journal,id,req.body??{},{identity:'shadow-qa:'+email(req)});
+      res.set('Cache-Control','no-store').json(result);
+    }finally{release();}
+  }));
   app.get('/pilot/:id/streaming',safe((req,res)=>{
     const id=req.params.id;operator(id,email(req));
     if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
@@ -249,19 +288,23 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       const reason=request?.participant_id===who?'FINISHED':request?.approvedAt?'REVOKED':'DECLINED';
       const turn=endTurn(state,r.turn_id,who,socket.id,reason);
       for(const t of state.tracks) if(t.turn_id===turn.turn_id&&!t.closed) t.failure='GRANT_ENDED_BEFORE_FLUSH';
-      streaming?.wake();io.sockets.sockets.get(turn.socketId)?.emit('pilot:turn-ended',{turn_id:turn.turn_id});
+      wake();io.sockets.sockets.get(turn.socketId)?.emit('pilot:turn-ended',{turn_id:turn.turn_id});
       return turn;
     }));
-    handle('pilot:start',r=>{const state=member(r.meeting_id);const grant=requireGrant(state,account(),socket.id,r.turn_id);if(state.tracks.some(t=>t.turn_id===r.turn_id))throw Error('Speaking turn already used');const t=store.start(r.meeting_id,account(),socket.id,r);grant.capture_started_at=t.created_at;grant.track_id=t.track_id;t.streaming_requested=Boolean(process.env.MULTITRACK_PRIMARY_ENABLED==='true'||state.primaryStreaming);store.save(state);if(t.streaming_requested)streaming.add(r.meeting_id,t);publish(r.meeting_id);return {track_id:t.track_id,recording_epoch:t.recording_epoch,participant_id:t.participant_id};});
+    handle('pilot:start',r=>{const state=member(r.meeting_id);const grant=requireGrant(state,account(),socket.id,r.turn_id);if(state.tracks.some(t=>t.turn_id===r.turn_id))throw Error('Speaking turn already used');const t=store.start(r.meeting_id,account(),socket.id,r);grant.capture_started_at=t.created_at;grant.track_id=t.track_id;t.streaming_requested=Boolean(process.env.MULTITRACK_PRIMARY_ENABLED==='true'||state.primaryStreaming);
+      if(shadow&&state.primaryCapture&&t.storage&&t.streaming_requested)t.s02_shadow_max_seconds=shadowMax;
+      store.save(state);if(t.streaming_requested)streaming.add(r.meeting_id,t);if(t.s02_shadow_max_seconds)shadow.requestShadowAdmission();publish(r.meeting_id);return {track_id:t.track_id,recording_epoch:t.recording_epoch,participant_id:t.participant_id};});
     handle('pilot:chunk',async r=>{const state=member(r.meeting_id);const [,track]=store.track(r.meeting_id,r.track_id);requireGrant(state,account(),socket.id,track.turn_id);if(state.phase==='FINALIZING'&&Date.now()>=state.flush_deadline)throw Error('Capture flush deadline passed');
       if(Number.isFinite(r.prev_ack_rtt_ms))store.onDemoMetric?.({stage:'client_rtt',meetingId:r.meeting_id,rtt_ms:r.prev_ack_rtt_ms});
-      const chunk=await store.persistChunk(r.meeting_id,r.track_id,account(),socket.id,r,()=>requireGrant(state,account(),socket.id,track.turn_id));streaming?.wake();return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
+      const chunk=await store.persistChunk(r.meeting_id,r.track_id,account(),socket.id,r,()=>requireGrant(state,account(),socket.id,track.turn_id));
+      if(track.s02_shadow_max_seconds)shadow?.sourceCommitted(track.track_id,chunk.sequence);
+      wake();return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
     handle('pilot:capture-failed',r=>{const state=member(r.meeting_id),[,t]=store.bind(r.meeting_id,r.track_id,account(),socket.id);
       if(!t.closed&&!t.failure){
         const gap=r.graph_gap;
         if(gap&&[gap.source_start,gap.expected_frame,gap.observed_frame].every(n=>Number.isSafeInteger(n)&&n>=0))
           t.graph_gap={source_start:gap.source_start,expected_frame:gap.expected_frame,observed_frame:gap.observed_frame,authority:'CLIENT_AUDIO_GRAPH'};
-        t.capture_error=String(r.reason||'CAPTURE_FAILED').slice(0,180);store.save(state);publish(r.meeting_id);}return {};});
+        t.capture_error=String(r.reason||'CAPTURE_FAILED').slice(0,180);store.save(state);shadow?.wake();publish(r.meeting_id);}return {};});
     let probe;
     handle('pilot:clock-probe',r=>{
       member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);
@@ -282,9 +325,17 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       track.online_clock=fit;track.clock_samples=fitPoints;store.save(state);return {};
     });
     handle('pilot:anchor',r=>{member(r.meeting_id);store.anchor(r.meeting_id,r.track_id,account(),socket.id,r.anchor);return {};});
-    handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');store.save(state);}streaming?.wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
+    handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');store.save(state);}wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
     handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());state.end_requested_by??=account();const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
-    socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});streaming?.wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
+    socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
   }
-  return {enabled:true,store,jobs,liveDemo,mlConsumer,register,close(){streaming.onClosed=()=>{store.closeIndexes();void store.closeWriters().finally(releaseRoot);};streaming.close();clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);}};
+  return {enabled:true,store,jobs,liveDemo,mlConsumer,register,close(){
+    const workers=shadow?[streaming,shadow]:[streaming];
+    let pending=workers.length;
+    for(const worker of workers){
+      worker.onClosed=()=>{if(--pending===0){store.closeIndexes();void store.closeWriters().finally(releaseRoot);}};
+      worker.close();
+    }
+    clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);
+  }};
 }

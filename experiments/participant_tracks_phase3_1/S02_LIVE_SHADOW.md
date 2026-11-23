@@ -1,0 +1,46 @@
+# S02 Live Shadow pilot
+
+The pilot is opt-in. It adds the `live_s02_shadow` QA transcript alongside the normal S01 meeting and ML transcript. The post-meeting S02 path uses the existing sealed-track workflow.
+
+## Run
+
+Use a separate capture root, the primary multi-track meeting route, and a Python environment with the installed S02 INT8 bundle.
+
+```powershell
+$env:MULTITRACK_CAPTURE_ENABLED = 'true'
+$env:MULTITRACK_PRIMARY_ENABLED = 'true'
+$env:MULTITRACK_MIC_CAPACITY = '2'
+$env:MULTITRACK_S02_SHADOW_ENABLED = 'true'
+$env:MULTITRACK_S02_SHADOW_MAX_SECONDS = '10'
+node experiments/participant_tracks_phase3_1/native_room_qa.mjs $wavA $wavB
+```
+
+Set `MULTITRACK_RUNTIME_VENV` and `MIA_ASR_MODELS_DIR` as in [CUTOVER_QA.md](CUTOVER_QA.md). The harness uses two browser accounts and injected WAV microphones. Set the cap to `8` for the comparison. The policy is stored on each new track. Replaying a track after changing the environment retains its original cap. The downloadable source with the committed boundaries is the input for a paired quality comparison.
+
+## Crops and recovery
+
+Each contiguous run has one VAD ingest session. A fixed 20 ms feed grid makes the cut independent of transport chunking. The segmenter emits natural endpoints when the 80 ms post-roll is ready. When speech remains open at the configured cap, it compares 20 ms energy blocks in the last 500 ms and cuts at the end of the quietest block, breaking ties toward the cap. Forced boundaries have disjoint context on the two sides. The next crop continues at the same sample. EOF resolves the VAD tail. A verified discontinuity drains the old run and starts a new one at the original source position.
+
+Retained waveform per track is bounded and checked at cap plus one second at 16 kHz. Model input has its own bounded copy while decoding. The worker keeps one recognizer with two CPU threads. It gets one committed source extent at a time. At most twice the configured mic capacity can hold in-memory processing cursors. Any excess track remains discoverable through its durable policy and PCM index. Dispatch is outside the durable PCM ACK, including when decoding or replay is slow.
+
+The shadow SQLite journal commits FINAL and its source cursor in one transaction. Recovery replays the verified source, compares already committed text and crop bounds, and resumes past that checkpoint. A mismatch blocks publication and preserves the saved rows. An incomplete epoch retains its verified results and remains incomplete. Replay cost increases with the committed prefix and is part of the physical pilot assessment.
+
+## QA delivery and measurement
+
+The host opens **S02 Live Shadow · Host QA** in the existing Meeting UI. The host-only `GET /pilot/:id/s02-shadow` returns recent FINALs, source and ASR context ranges, split cause, queue and backlog telemetry, and clock eligibility. Queue depth counts ready track cursors. Queue wait comes from the time the triggering PCM extent became available to dispatch. The in-memory arrival and commit stamps are sampled within bounded history and can be null after restart. They are distinct from crop-ready, native inference and browser visibility. Subtract browser and server clock values directly only on the same clock or after verifying their offset.
+
+`POST /pilot/:id/s02-shadow/snapshot` exercises the signed cursor and `FINAL_ONLY` contract as an authenticated host QA consumer. It uses a separate key and keeps unvalidated audio in `unmapped_segments`. Production ML still consumes the existing S01 endpoint. A cutover would require an explicit source contract version, a fresh cursor, client provenance checks and verified clock/coverage handling. The pilot snapshot does not trigger Gemini analysis.
+
+## Release evidence
+
+| Gate | Scope |
+|---|---|
+| Bounded 8/10 s partition, no reset, packet invariance | Automated tests with a long open span and a short natural endpoint |
+| Durable overload/recovery and cursor isolation | Automated committed PCM cursor and SQLite replay test |
+| Physical two-microphone capture, overflow, reconnect and sustained latency | Requires two real participants and microphones |
+| Word-WER and repetition/edge accuracy across A/B/C/D | Requires newly recorded, manually labeled PCM and a held-out split by meeting and speaker |
+| Crop-ready to UI p95 ≤ 2 s | Measure in the physical run, including simultaneous long crops |
+| Crop onset to valid ML input p95 ≤ 15 s | Requires validated source clock and confirmed compatible delivery |
+| Crop onset to completed analysis p95 ≤ 30 s | Requires real ML inference |
+
+For quality, use the identical verified PCM for production S01, S02 on the exact S01 crops, S02 with cap 8 and S02 with cap 10. Score pooled Word-WER and its substitution/deletion/insertion counts on the full assigned reference. Record empty outputs, genuine versus generated repetitions, and errors near natural and forced boundaries. Preserve capture excerpts and references outside Git. The config accepts 8 and 10 seconds for live QA. Use 12 seconds as a direct inference edge probe.

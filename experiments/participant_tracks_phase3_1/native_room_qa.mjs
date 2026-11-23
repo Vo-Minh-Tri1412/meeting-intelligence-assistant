@@ -28,11 +28,14 @@ const record={meetId:id,owner:{emailId:members[0]},participants:members,...captu
 const getMeeting=async key=>key===id?record:null;
 const store=new CaptureStore(path.join(evidence,'capture'));
 const app=express(),server=http.createServer(app);
+app.use(express.json());
 const origin='http://127.0.0.1:19052';
 const io=new Server(server,{cors:{origin,credentials:true}});
 const identity=req=>members[Number((req.headers.cookie||'').match(/qa-user=([01])/)?.[1])];
 app.use((req,res,next)=>{
-  res.set({'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true'});
+  res.set({'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true',
+    'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'});
+  if(req.method==='OPTIONS')return res.sendStatus(204);
   req.session={user:{emailId:identity(req)}};next();
 });
 io.use((s,next)=>{s.request.session={user:{emailId:identity(s.request)}};next();});
@@ -77,6 +80,14 @@ try{
     const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled);if(b)b.click();return !!b})()`));
     pages.push({click,read,call});
     await click('Join audio meeting');
+    if(i===0&&process.env.MULTITRACK_S02_SHADOW_ENABLED==='true'){
+      await until(()=>read(`(()=>{const summary=[...document.querySelectorAll('summary')]
+        .find(e=>e.textContent.includes('S02 Live Shadow'));
+        if(!summary)return false;
+        summary.click();
+        return true;
+      })()`));
+    }
     await click('Raise hand');
     await pages[0].click('Approve');
     await read("document.querySelector('input[type=checkbox]').click()");
@@ -94,6 +105,27 @@ try{
     for(const r of await matchesDom(current()))observed.set(r.track_id,r);
     return observed.size===2;
   },120000);
+  let shadow=null;
+  if(process.env.MULTITRACK_S02_SHADOW_ENABLED==='true'){
+    const rows=await until(async()=>{
+      const visible=await host.read(`Array.from(document.querySelectorAll('[data-shadow-segment-id]'),e=>({
+        id:e.dataset.shadowSegmentId,ready_ms:Number(e.dataset.cropReadyAtMs),
+        committed_ms:Number(e.dataset.journalCommittedAtMs),visible_ms:Number(e.dataset.uiVisibleAtMs)
+      }))`);
+      const tracks=new Set(visible.filter(r=>r.visible_ms>0).map(r=>r.id.split(':')[0]));
+      return tracks.size===2&&visible;
+    },120000);
+    const url=JSON.stringify(api+'/pilot/'+id+'/s02-shadow');
+    const response=await host.read(`fetch(${url},{credentials:'include'}).then(r=>r.json())`);
+    assert.equal(response.namespace,'live_s02_shadow');
+    assert.equal(await pages[1].read(`fetch(${url},{credentials:'include'}).then(r=>r.status)`),403);
+    const snapshot=await host.read(`fetch(${url}+'/snapshot',{method:'POST',credentials:'include',
+      headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json())`);
+    assert.equal(snapshot.namespace,'live_s02_shadow');
+    assert.equal(snapshot.status,'PARTIAL');
+    assert.ok(snapshot.unmapped_segments.length>=2);
+    shadow={rows,progress:response.progress,clock_status:snapshot.status,unmapped:snapshot.unmapped_segments.length};
+  }
   await host.click('End Meeting');
   await until(()=>{
     const job=store.required(id).job;
@@ -138,7 +170,7 @@ try{
   const screen=await host.call('Page.captureScreenshot',{format:'png'});
   fs.writeFileSync(path.join(evidence,'room.png'),Buffer.from(screen.data,'base64'));
   const report={kind:'NATIVE_WAV_TEST',meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
-    playback,external_inference:'GEMINI_NOT_CONFIGURED',batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
+    playback,shadow,external_inference:'GEMINI_NOT_CONFIGURED',batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
     merge:JSON.parse(fs.readFileSync(path.join(store.dir(id),'merged_transcript.json'))).status,physical_microphones:'NOT_EXECUTED'};
   fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(report,null,2));
   console.log('Native WAV → journal → live DOM → S02 DOM verified:',evidence);

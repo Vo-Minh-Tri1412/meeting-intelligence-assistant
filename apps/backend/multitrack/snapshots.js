@@ -42,13 +42,16 @@ export function captureGaps(store,track){
 }
 export async function snapshot(store,journal,id,query,service){
   const {identity}=service,secret=journal.cursorKey;
+  const namespace=journal.namespace??'streaming_s01';
+  const shadow=namespace==='live_s02_shadow';
   const policy=query.policy??'FINAL_ONLY';
   if(!['FINAL_ONLY','INCLUDE_PARTIAL'].includes(policy))fail('Invalid revision policy');
+  if(shadow&&policy!=='FINAL_ONLY')fail('Shadow supports FINAL_ONLY');
   const since=query.since_cursor?unpack(query.since_cursor,secret):null;
   if(since&&(query.start_ms!=null||query.end_ms!=null))fail('Use either window or cursor');
   const start=since?.page?.start??query.start_ms??0,end=since?.page?.end??query.end_ms??null;
   if(!Number.isSafeInteger(start)||start<0||(end!==null&&(!Number.isSafeInteger(end)||end<=start)))fail('Invalid half-open window');
-  if(since&&(since.identity!==identity||since.id!==id||since.policy!==policy||since.namespace!=='streaming_s01'))fail('Cursor scope mismatch');
+  if(since&&(since.identity!==identity||since.id!==id||since.policy!==policy||since.namespace!==namespace))fail('Cursor scope mismatch');
   const wait=query.wait_ms??0;
   if(!Number.isSafeInteger(wait)||wait<0||wait>3000)fail('wait_ms must be 0..3000');
   const key=query.request_id??randomUUID(),args=JSON.stringify([id,policy,start,end,wait,query.since_cursor||null]);
@@ -85,14 +88,16 @@ export async function snapshot(store,journal,id,query,service){
         let frontier=targetStart;
         for(const range of ranges){if(range.start_ms+range.uncertainty_ms>frontier)break;frontier=Math.max(frontier,range.end_ms-range.uncertainty_ms);}
         const mapped=ranges.at(-1)||project(state,t,mark?.finalized??0,mark?.finalized??0);
-        const covered=store.chunkIndex(t).highEnd===saved&&t.integrity?.status!=='INCOMPLETE'&&!t.failure&&!t.capture_error&&!mark?.status?.startsWith('BLOCKED')&&ranges.length>0&&frontier>=targetEnd;
+        const covered=store.chunkIndex(t).highEnd===saved&&t.integrity?.status!=='INCOMPLETE'&&!t.failure&&!t.capture_error&&!mark?.status?.startsWith('BLOCKED')&&
+          (!shadow||['RUNNING','FINALIZED'].includes(mark?.status))&&ranges.length>0&&frontier>=targetEnd;
         const gaps=captureGaps(store,t).map(g=>({...g,source_sample_start:g.start,source_sample_end:g.end,...verifiedTimes(g.end!=null?project(state,t,g.start,g.end):null)}));
         const processedEnd=mark?.processed||0;
         const missingBeforeEnd=gaps.reduce((n,g)=>n+Math.max(0,Math.min(processedEnd,g.end??processedEnd)-g.start),0);
         coverage.push({turn_id:turn.turn_id,track_id:t.track_id,recording_epoch:t.recording_epoch,
           saved_source_end:store.chunkIndex(t).highEnd,processed_source_end:processedEnd,
           status:t.failure||t.capture_error?'MISSING_AUDIO':mark?.status||'PENDING',received_end_sample:t.received_end??null,persisted_samples:saved,
-          vad_processed_samples:processedEnd-missingBeforeEnd,s01_accounted_samples:processedEnd-missingBeforeEnd,
+          vad_processed_samples:processedEnd-missingBeforeEnd,
+          [shadow?'s02_shadow_accounted_samples':'s01_accounted_samples']:processedEnd-missingBeforeEnd,
           finalized_samples:mark?.finalized||0,processing_watermark:verifiedTimes(mapped).end_ms,clock_status:mapped.clock_status,
           start_ms:targetStart,end_ms:targetEnd,validated_ranges:ranges,gaps,covered});
       }
@@ -114,9 +119,9 @@ export async function snapshot(store,journal,id,query,service){
     segments.sort((a,b)=>a.start_ms-b.start_ms||a.track_id.localeCompare(b.track_id)||a.segment_id.localeCompare(b.segment_id));
     journal.db.prepare('INSERT INTO access_log VALUES(?,?,?)').run(Date.now(),identity,since?'cursor':'window');
     const more=rows.length>page.length;
-    const result={request_id:key,window:{start_ms:start,end_ms:end},overlap_policy:'PRESERVE_INDEPENDENT_UTTERANCES',meeting_id:id,namespace:'streaming_s01',policy,status:complete&&!more&&!unmapped.length?'COMPLETE':'PARTIAL',
+    const result={request_id:key,window:{start_ms:start,end_ms:end},overlap_policy:'PRESERVE_INDEPENDENT_UTTERANCES',meeting_id:id,namespace,policy,status:complete&&!more&&!unmapped.length?'COMPLETE':'PARTIAL',
       coverage,segments,unmapped_segments:unmapped,has_more:more,
-      next_cursor:pack({id,identity,policy,page:more?{start,end,through:head}:null,namespace:'streaming_s01',sync:state.sync_revision||0,head:more?page.at(-1).id:head},secret)};
+      next_cursor:pack({id,identity,policy,page:more?{start,end,through:head}:null,namespace,sync:state.sync_revision||0,head:more?page.at(-1).id:head},secret)};
     if(key!=null){
       const existing=cached();if(existing)return existing;
       journal.db.prepare('INSERT INTO snapshots VALUES(?,?,?,?)').run(identity,key,args,JSON.stringify(result));

@@ -8,6 +8,7 @@ import {useAuth} from '../conextAPI/authContext';
 import './MultiTrackRoom.css';
 import PilotSubtitles from './PilotSubtitles.jsx';
 import LiveAsrDemoPanel from './LiveAsrDemoPanel.jsx';
+import S02ShadowPanel from './S02ShadowPanel.jsx';
 import {applyLiveStreamingEvents} from './liveAsrDemoState.mjs';
 const origin=import.meta.env.VITE_API_BASE_URL||(['3000','5173'].includes(location.port)?`${location.protocol}//${location.hostname}:8000`:location.origin);
 function Remote({stream,name}){const ref=useRef();useEffect(()=>{if(ref.current)ref.current.srcObject=stream;},[stream]);return <figure><video ref={ref} autoPlay playsInline style={{maxWidth:260}}/><figcaption>{name}</figcaption></figure>;}
@@ -191,6 +192,7 @@ export default function MultiTrackRoom(){
       {status.streaming_startup?.status==='FAILED'&&<p role="alert">S01 streaming runtime error: {status.streaming_startup.error||'S01 worker failed to start'}</p>}
       {status.is_host&&(status.phase==='OPEN'||status.phase==='FINALIZED'&&!['RUNNING','QUEUED'].includes(status.job.status))&&<details><summary>Operator: import verified clock evidence</summary><p>Upload annotations tied to the original audio hashes. Packet receipt times and an unverified calibration sound are insufficient. Original audio and transcripts remain unchanged.</p><input type="file" accept="application/json,.json" aria-label="Verified synchronization evidence" onChange={async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>32768)throw Error('Clock evidence exceeds32KiB');const evidence=JSON.parse(await file.text());const response=await fetch(`${origin}/pilot/${meetingId}/synchronization`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(evidence)});if(!response.ok)throw Error((await response.json()).error||'Synchronization import failed');setError('');const current=await fetch(`${origin}/pilot/${meetingId}/status`,{credentials:'include'});if(current.ok)setStatus(await current.json());}catch(error){setError(error.message);}}}/></details>}
       {status.operator&&live&&<section aria-label="Live S01 transcript"><h3>Streaming S01</h3>{live.progress.map(p=><p key={p.track}>{p.track} · {p.status} · {p.processed} samples processed · {Math.max(0,(status.tracks.find(t=>t.track_id===p.track)?.sample_count||0)-p.processed)} samples queued</p>)}{live.segments.filter(r=>r.disposition!=='RETRACTED').map(r=><p key={r.segment_id} data-segment-id={r.segment_id}>{r.participant_id} · {r.track_id} · {r.status} r{r.revision} · {r.clock_status} · {privacyMask?'[REDACTED — PRIVACY MODE]':r.text}</p>)}</section>}
+      {status.s02_shadow_enabled&&connected&&joined&&<S02ShadowPanel key={meetingId} origin={origin} meetingId={meetingId} privacyMask={privacyMask}/>}
       {status.operator && !status.demo_enabled && <>
         {liveHasMore && <button onClick={loadOlderLive}>Load earlier S01 segments</button>}
         {status.tracks.flatMap(t=>(t.gaps||[]).map(g=><p key={t.track_id+'-'+g.start}>
