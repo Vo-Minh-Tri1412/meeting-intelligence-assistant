@@ -113,7 +113,7 @@ export function createAudioRelay(io, config, {
     const replyError = (reply, error) => reply?.({ type: "FAILED", message: error.message });
     socket.on("audio:start", (request, reply) => {
       try {
-        if (request?.meeting_id && (socket.rooms?.has(`pilot:${request.meeting_id}`) || socket.data?.pilotMeetingId === request.meeting_id)) {
+        if (request?.meeting_id && (socket.rooms?.has(`pilot:${request.meeting_id}`) || socket.data?.pilotMeeting === request.meeting_id)) {
           throw Error("Multi-track meetings do not use legacy live audio");
         }
         if (!member(socket, request?.meeting_id)) throw Error("Unauthorized audio meeting or audio disabled");

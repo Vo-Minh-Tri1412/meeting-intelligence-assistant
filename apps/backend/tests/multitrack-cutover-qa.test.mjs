@@ -15,6 +15,7 @@ import { captureModeHandler } from "../controllers/captureMode.js";
 import { registerMeetingHandlers } from "../websocket/meetingHandlers.js";
 import { createAudioRelay } from "../websocket/audioHandlers.js";
 import { CaptureStore } from "../multitrack/store.js";
+import { createMlSnapshotConsumer } from "../multitrack/mlConsumer.js";
 import { installMultiTrack } from "../multitrack/service.js";
 import { clockFit } from "../multitrack/timeline.js";
 import { clockWindow } from "../multitrack/clockWindow.js";
@@ -198,7 +199,7 @@ test("Scenario A & G: New meetings default to MULTITRACK with S01 streaming; Leg
     const fakeSocket = {
       id: "sock-1",
       connected: true,
-      data: { pilotMeetingId: newMeetId },
+      data: { pilotMeeting: newMeetId },
       rooms: new Set([`pilot:${newMeetId}`]),
       request: { session: { user: { emailId: "host@example.test" } } },
       on: (ev, fn) => handlers.set(ev, fn),
@@ -225,7 +226,7 @@ test("Scenario A & G: New meetings default to MULTITRACK with S01 streaming; Leg
   }
 });
 
-test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML Snapshot Consumer -> real Python transcript_job + GeminiProposalAnalyzer + Validator -> DELIVERED_TO_ML receipt -> Host approval -> End Meeting S02 & failure resilience", async (t) => {
+test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML Snapshot Consumer -> real Python transcript_job + GeminiProposalAnalyzer + Validator -> fixture receipt -> Host approval -> End Meeting S02 & failure resilience", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mia-cutover-qa-"));
   const meetingId = randomUUID();
   const roster = ["host@example.test", "speaker2@example.test", "listener@example.test"];
@@ -342,6 +343,7 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
   const store = new CaptureStore(root, { segmentSeconds: 1 });
   let batchEnqueued = 0;
   const pilot = installMultiTrack(app, io, {
+    mlConsumerOptions: {fixture:true},
     enabled: true,
     groupingEnabled: true,
     liveDemoEnabled: true,
@@ -607,8 +609,15 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
   assert.equal(unmappedRun.ok, true, unmappedRun.message);
   assert.equal(unmappedRun.run.unmappedCount, 1); // Only FINAL_ONLY (track0 FINAL), track1 PARTIAL excluded!
   assert.equal(unmappedRun.run.mappedCount, 0);
-  assert.equal(unmappedRun.run.mlReceipt?.delivery_status, "DELIVERED_TO_ML");
-  assert.equal(unmappedRun.run.mlReceipt?.is_fixture, false);
+  assert.equal(unmappedRun.run.mlReceipt?.delivery_status, "FIXTURE_RECEIPT_CONFIRMED");
+  assert.equal(unmappedRun.run.mlReceipt?.is_fixture, true);
+  assert.equal(unmappedRun.run.externalInference, "FIXTURE_ONLY");
+
+  const untimed = [...liveAnalyzer._states.get(meetingId).segments.values()][0];
+  assert.equal(untimed.start_ms, null);
+  assert.equal(untimed.end_ms, null);
+  assert.ok(Number.isInteger(untimed.source_sample_start) && untimed.source_sample_end > untimed.source_sample_start);
+  assert.ok(jobPayloads.at(-1).coverage.filter(row => row.track_id).every(row => row.processing_watermark === null));
 
   // Verify the proposal citing unmapped segment was deterministically downgraded to needs_clarification (missing validated_clock)
   const syncAfterUnmapped = await new Promise((resolve) => {
@@ -621,11 +630,11 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
   assert.ok(cardBeforeClock.proposal.missing_fields.includes("validated_clock"));
   assert.equal(cardBeforeClock.proposal.source_refs[0].segment_id, `${started0.track_id}:100`);
 
-  // Verify DELIVERED_TO_ML is now recorded in exchanges table
+  // A fixture receipt must leave the real-client gate blocked.
   const exAfterSuccess = await (
     await fetch(`${baseUrl}/pilot/${meetingId}/demo/exchanges`, { headers: { "x-user": roster[0] } })
   ).json();
-  assert.equal(exAfterSuccess.ml_integration_gate, "PASS_DELIVERED_TO_ML");
+  assert.equal(exAfterSuccess.ml_integration_gate, "BLOCKED_NO_REAL_ML_CLIENT_VERIFIED");
 
   // Scenario D (Part 2): Track 1 emits FINAL segment, AND clock synchronization evidence is ingested (advancing sync_revision)
   journal.commit(
@@ -692,6 +701,12 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
     },
     { source: win0, reference: win0 },
   );
+  const mixed = await pilot.mlConsumer.poll(meetingId, {force:true});
+  assert.equal(mixed.segments.length, 1);
+  assert.equal(mixed.unmapped_segments.length, 1);
+  const mixedState = liveAnalyzer._states.get(meetingId).segments;
+  assert.ok(Number.isFinite(mixedState.get(mixed.segments[0].segment_id).start_ms));
+  assert.equal(mixedState.get(mixed.unmapped_segments[0].segment_id).start_ms, null);
   ingestEvidence(
     store,
     meetingId,
@@ -724,7 +739,7 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
   assert.equal(mappedRun.ok, true, mappedRun.message);
   assert.equal(mappedRun.run.mappedCount, 2);
   assert.equal(mappedRun.run.unmappedCount, 0);
-  assert.equal(mappedRun.run.mlReceipt?.delivery_status, "DELIVERED_TO_ML");
+  assert.equal(mappedRun.run.mlReceipt?.delivery_status, "FIXTURE_RECEIPT_CONFIRMED");
   assert.ok(pilot.mlConsumer.getState(meetingId).clockRevisionResets >= 1);
 
   const syncAfterMapped = await new Promise((resolve) => {
@@ -816,7 +831,7 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
   assert.equal(s02Body.merged.segments.length, 2);
 });
 
-test("Scenario D Pagination & Idempotent Retry: ML Snapshot Consumer drains multi-page (>1000 segments) S01 snapshots with retry and confirms DELIVERED_TO_ML", async (t) => {
+test("Scenario D Pagination & Idempotent Retry: ML Snapshot Consumer drains multi-page (>1000 segments) S01 snapshots with retry and confirms fixture receipt", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mia-cutover-page-"));
   const meetingId = randomUUID();
   const owner = "host@example.test";
@@ -858,6 +873,7 @@ test("Scenario D Pagination & Idempotent Retry: ML Snapshot Consumer drains mult
   });
 
   const pilot = installMultiTrack(app, io, {
+    mlConsumerOptions: {fixture:true},
     enabled: true,
     liveDemoEnabled: true,
     serverMicCapacity: 2,
@@ -918,7 +934,64 @@ test("Scenario D Pagination & Idempotent Retry: ML Snapshot Consumer drains mult
   assert.equal(runRes.run.unmappedCount, 1005);
   assert.equal(callCount, 3); // Page 1 (ok) -> Page 2 attempt 1 (503) -> Page 2 attempt 2 (ok, same request_id)
   assert.equal(seenRequestIds[1], seenRequestIds[2]);
-  assert.equal(runRes.run.mlReceipt?.delivery_status, "DELIVERED_TO_ML");
+  assert.equal(runRes.run.mlReceipt?.delivery_status, "FIXTURE_RECEIPT_CONFIRMED");
+  assert.equal(runRes.run.externalInference,"FIXTURE_ONLY");
+  // Lose a response after ASR persisted it. A new consumer instance has no JS state.
+  const fresh=()=>createMlSnapshotConsumer({store,streaming:store.streaming,liveDemo:pilot.liveDemo,fixture:true,maxRetries:0});
+  const first=fresh();
+  let lostRequest;
+  pilot.liveDemo.pullMlSnapshot=async(...args)=>{
+    await origPull(...args);
+    lostRequest=args[1].request_id;
+    throw Object.assign(Error('lost response'),{status:503});
+  };
+  await assert.rejects(first.poll(meetingId,{force:true}),/lost response/);
+  store.streaming.releaseJournal(meetingId);
+  store.streaming.journal(meetingId).commit(track,{rows:[{...rows[0],key:'after-restart',status:'FINAL',text:'new final'}],processed:10050,finalized:10050},1,10050,'RUNNING');
+  const retried=[];
+  pilot.liveDemo.pullMlSnapshot=async(...args)=>{retried.push(args[1].request_id);return origPull(...args);};
+  const restarted=fresh(), after=await restarted.poll(meetingId);
+  assert.equal(retried[0],lostRequest);
+  assert.equal(after.unmapped_segments.length,1006);
+  assert.deepEqual(after.pendingSegmentIds,[track.track_id+':after-restart']);
+  const repeat=await restarted.poll(meetingId);
+  assert.equal(new Set(repeat.unmapped_segments.map(x=>x.segment_id)).size,1006);
+  assert.equal(new Set(retried).size,retried.length);
+
+  // Interrupt a different consumer during page two, then append a newer revision
+  // outside the pinned window while its durable request is waiting for retry.
+  const newReader = () => createMlSnapshotConsumer({
+    store, streaming: store.streaming, liveDemo: pilot.liveDemo,
+    identity: 'qa-interrupted-reader', fixture: true, maxRetries: 0,
+  });
+  const partial = {...rows[0], key:'interrupted-utterance', status:'PARTIAL'};
+  store.streaming.journal(meetingId).commit(track, {rows:[partial],
+    processed:10050, finalized:10050}, 1, 10050, 'RUNNING');
+  let interruptedId;
+  pilot.liveDemo.pullMlSnapshot = async (...args) => {
+    if (args[1].since_cursor) {
+      interruptedId = args[1].request_id;
+      throw Object.assign(Error('interrupted second page'), {status:503});
+    }
+    return origPull(...args);
+  };
+  await assert.rejects(newReader().poll(meetingId), /interrupted second page/);
+  store.streaming.releaseJournal(meetingId);
+  const reopened = store.streaming.journal(meetingId);
+  reopened.commit(track, {rows:[{...partial, status:'FINAL', revision:2, text:'revised after page one'}],
+    processed:10050, finalized:10050}, 1, 10050, 'RUNNING');
+  const resumedIds = [];
+  pilot.liveDemo.pullMlSnapshot = (...args) => {
+    resumedIds.push(args[1].request_id);
+    return origPull(...args);
+  };
+  const recovered = await newReader().poll(meetingId);
+  assert.equal(resumedIds[0], interruptedId);
+  const revised = recovered.unmapped_segments.filter(s => s.text === 'revised after page one');
+  assert.equal(revised.length, 1);
+  assert.equal(revised[0].revision, 2);
+  assert.equal(recovered.unmapped_segments.length, 1007);
+  assert.equal(recovered.status, 'PARTIAL');
 });
 
 test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real speech WAVs on 2 tracks -> Native S01 StreamingWorker -> ML Snapshot Consumer -> real Python transcript_job", async (t) => {
@@ -926,8 +999,6 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
   const badRoot = fs.mkdtempSync(path.join(os.tmpdir(), "mia-bad-s01-"));
   const oldModelsDir = process.env.MIA_ASR_MODELS_DIR;
   const oldVenv = process.env.MULTITRACK_RUNTIME_VENV;
-  const externalVenv = path.resolve(projectRoot, "../meeting-intelligence-assistant/.venv");
-  if (fs.existsSync(externalVenv)) process.env.MULTITRACK_RUNTIME_VENV = externalVenv;
   try {
     process.env.MIA_ASR_MODELS_DIR = badRoot;
     const badStore = new CaptureStore(badRoot);
@@ -947,7 +1018,7 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
   }
 
   // Next, if real S01 model & sample WAVs exist locally, run real two-track audio through native S01 -> ML Snapshot Consumer -> transcript_job.py
-  const localModelsDir = process.env.MIA_ASR_MODELS_DIR || "C:/file/VAD_ASR_Diarization/ASR_Benchmark/Models";
+  const localModelsDir = process.env.MIA_ASR_MODELS_DIR || path.join(projectRoot,"models");
   const wav1Path = path.join(localModelsDir, "chunkformer_src/samples/audios/audio_1.wav");
   const wav2Path = path.join(localModelsDir, "chunkformer_src/samples/audios/audio_2.wav");
   const s01Dir = path.join(localModelsDir, "S01_Zipformer_30M/streaming");
@@ -982,7 +1053,6 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
   const savedModelsEnv = process.env.MIA_ASR_MODELS_DIR;
   const savedVenvEnv = process.env.MULTITRACK_RUNTIME_VENV;
   process.env.MIA_ASR_MODELS_DIR = localModelsDir;
-  if (fs.existsSync(externalVenv)) process.env.MULTITRACK_RUNTIME_VENV = externalVenv;
 
   const store = new CaptureStore(root, { segmentSeconds: 2 });
   const state = store.configure(meetingId, roster[0], roster);
@@ -1043,6 +1113,7 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
   });
 
   const pilot = installMultiTrack(app, io, {
+    mlConsumerOptions: {fixture:true},
     enabled: true,
     liveDemoEnabled: true,
     serverMicCapacity: 2,
@@ -1130,7 +1201,7 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
 
   const analyzeRes = await liveAnalyzer.analyzeNow(meetingId, roster[0]);
   assert.equal(analyzeRes.ok, true, analyzeRes.message);
-  assert.equal(analyzeRes.run.mlReceipt?.delivery_status, "DELIVERED_TO_ML");
+  assert.equal(analyzeRes.run.mlReceipt?.delivery_status, "FIXTURE_RECEIPT_CONFIRMED");
   const snap = await liveAnalyzer.snapshot(meetingId);
   assert.equal(snap.cards.length, 1);
   assert.ok(snap.cards[0].proposal.source_refs.length >= 1);

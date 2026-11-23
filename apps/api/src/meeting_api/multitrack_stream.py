@@ -195,7 +195,7 @@ def main():
                 if msg.get('warm'):
                     session=backend.create_session()
                     session.close()
-                    print(json.dumps({'warmed': True}),flush=True)
+                    print(json.dumps({'warmed': True, 'python_executable': sys.executable}),flush=True)
                     continue
                 tid=msg['track_id']
                 previous_rows=[]
@@ -213,7 +213,7 @@ def main():
                 if msg['eof']:
                     tracks.pop(tid).close_source()
             except Exception as exc:
-                failed=tracks.pop(msg['track_id'],None)
+                failed=tracks.pop(msg.get('track_id'),None)
                 if failed:
                     failed.close_source()
                 if failed and failed.decoder:

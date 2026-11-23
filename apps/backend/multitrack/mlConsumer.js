@@ -1,12 +1,4 @@
-// Multi-track S01 StreamingJournal -> ML Snapshot Consumer.
-// Pulls S01 snapshots with FINAL_ONLY default policy, cursor pagination,
-// deterministic request_id idempotency/retry, and 409 clock-revision resync.
-// Records DELIVERED_TO_ML receipt only after real ML analysis completes.
-
-function makeRequestId(meetingId, tag, pollSeq, pageIdx) {
-  const prefix = String(meetingId || "meet").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24) || "meet";
-  return `mlc-${prefix}-${tag}-${pollSeq}-p${pageIdx}`;
-}
+import { randomUUID } from 'node:crypto';
 
 export function createMlSnapshotConsumer({
   store,
@@ -38,7 +30,7 @@ export function createMlSnapshotConsumer({
       meetingId,
       policy,
       sinceCursor: null,
-      pollSeq: 0,
+      scope: JSON.stringify([identity, Boolean(fixture), policy]),
       lastJournalHead: 0,
       lastSyncRevision: 0,
       clockRevisionResets: 0,
@@ -53,6 +45,27 @@ export function createMlSnapshotConsumer({
       lastError: null,
       polling: null,
     };
+    const db = streaming.journal(meetingId).db;
+    db.exec(`CREATE TABLE IF NOT EXISTS consumer_pages(
+        scope TEXT NOT NULL, exchange_id TEXT PRIMARY KEY, request_id TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS consumer_ack(
+        scope TEXT, segment TEXT, revision INTEGER, PRIMARY KEY(scope, segment));`);
+    // Rehydrate only this consumer's accepted, immutable pages. No ASR or external call.
+    for (const page of db.prepare(`SELECT p.exchange_id,p.request_id,s.response,e.payload_sha256,e.delivery_status
+        FROM consumer_pages p JOIN snapshots s ON s.identity=? AND s.k=p.request_id
+        LEFT JOIN exchanges e ON e.exchange_id=p.exchange_id WHERE p.scope=? ORDER BY p.rowid`).iterate(identity,c.scope)) {
+      const snap = JSON.parse(page.response);
+      applyPage(c,{...page,snapshot:snap,is_fixture:fixture});
+      c.sinceCursor=snap.next_cursor;
+      if (['DELIVERED_TO_ML','FIXTURE_RECEIPT_CONFIRMED'].includes(page.delivery_status)) {
+        c.unconfirmedExchanges=c.unconfirmedExchanges.filter(e=>e.exchange_id!==page.exchange_id);
+        c.lastReceipt={exchange_id:page.exchange_id,request_id:page.request_id,payload_sha256:page.payload_sha256,
+          delivery_status:page.delivery_status,is_fixture:fixture};
+      }
+    }
+    for(const row of db.prepare('SELECT segment,revision FROM consumer_ack WHERE scope=?').iterate(c.scope)){
+      if(c.seenState.get(row.segment)?.revision===row.revision)c.pendingIds.delete(row.segment);
+    }
     states.set(meetingId, c);
     return c;
   }
@@ -99,68 +112,22 @@ export function createMlSnapshotConsumer({
       unmapped_count: (snap.unmapped_segments || []).length,
     };
 
-    let hasNewOrUpdated = false;
-
-    for (const raw of snap.segments || []) {
-      if (!raw?.segment_id) continue;
-      const seg = normalizeSegment(raw);
-      const rev = Number(seg.revision || 1);
-      if (String(seg.disposition || "CURRENT").toUpperCase() === "RETRACTED") {
-        c.mappedSegments.delete(seg.segment_id);
-        c.unmappedSegments.delete(seg.segment_id);
-        c.pendingIds.delete(seg.segment_id);
-        c.seenState.set(seg.segment_id, { revision: rev, clock_status: seg.clock_status, disposition: "RETRACTED" });
-        continue;
-      }
-      const prev = c.seenState.get(seg.segment_id);
-      if (prev && prev.revision > rev) continue;
-      const changed = !prev || prev.revision < rev || prev.clock_status !== seg.clock_status || prev.disposition === "RETRACTED";
-      c.unmappedSegments.delete(seg.segment_id);
-      c.mappedSegments.set(seg.segment_id, seg);
-      c.seenState.set(seg.segment_id, { revision: rev, clock_status: seg.clock_status, disposition: "CURRENT" });
-      if (changed && seg.is_final && String(seg.text || "").trim()) {
-        c.pendingIds.add(seg.segment_id);
-        hasNewOrUpdated = true;
+    for(const [bucket, rows] of [[c.mappedSegments,snap.segments],[c.unmappedSegments,snap.unmapped_segments]]){
+      for(const raw of rows || []){
+        if(!raw.segment_id)continue;
+        const seg=normalizeSegment(raw), key=seg.segment_id, previous=c.seenState.get(key);
+        if(previous && previous.revision>=seg.revision)continue;
+        c.mappedSegments.delete(key);
+        c.unmappedSegments.delete(key);
+        c.pendingIds.delete(key);
+        c.seenState.set(key,{revision:seg.revision});
+        if(seg.disposition==='RETRACTED')continue;
+        if(bucket===c.unmappedSegments){seg.start_ms=null;seg.end_ms=null;}
+        bucket.set(key,seg);
+        if(seg.is_final && seg.text?.trim())c.pendingIds.add(key);
       }
     }
-
-    for (const raw of snap.unmapped_segments || []) {
-      if (!raw?.segment_id) continue;
-      const seg = normalizeSegment(raw);
-      const rev = Number(seg.revision || 1);
-      if (String(seg.disposition || "CURRENT").toUpperCase() === "RETRACTED") {
-        c.unmappedSegments.delete(seg.segment_id);
-        c.mappedSegments.delete(seg.segment_id);
-        c.pendingIds.delete(seg.segment_id);
-        c.seenState.set(seg.segment_id, { revision: rev, clock_status: seg.clock_status, disposition: "RETRACTED" });
-        continue;
-      }
-      const prev = c.seenState.get(seg.segment_id);
-      if (prev && prev.revision > rev) continue;
-      const changed = !prev || prev.revision < rev || prev.disposition === "RETRACTED";
-      if (!c.mappedSegments.has(seg.segment_id)) {
-        c.unmappedSegments.set(seg.segment_id, seg);
-      }
-      c.seenState.set(seg.segment_id, { revision: rev, clock_status: seg.clock_status, disposition: "CURRENT" });
-      if (changed && seg.is_final && String(seg.text || "").trim()) {
-        c.pendingIds.add(seg.segment_id);
-        hasNewOrUpdated = true;
-      }
-    }
-
-    if (
-      hasNewOrUpdated ||
-      (snap.segments?.length || 0) + (snap.unmapped_segments?.length || 0) > 0 ||
-      c.unconfirmedExchanges.length === 0
-    ) {
-      if (!c.unconfirmedExchanges.some((e) => e.exchange_id === page.exchange_id)) {
-        c.unconfirmedExchanges.push({
-          exchange_id: page.exchange_id,
-          request_id: page.request_id,
-          payload_sha256: page.payload_sha256,
-        });
-      }
-    }
+    c.unconfirmedExchanges.push({exchange_id:page.exchange_id,request_id:page.request_id,payload_sha256:page.payload_sha256});
   }
 
   function buildPayload(c, state) {
@@ -178,7 +145,7 @@ export function createMlSnapshotConsumer({
     return {
       meetingId: c.meetingId,
       meetingStartedAt: state?.created_at || null,
-      status: meta.status,
+      status: unmapped.length ? "PARTIAL" : meta.status,
       policy: meta.policy,
       window: meta.window,
       coverage: meta.coverage,
@@ -206,72 +173,67 @@ export function createMlSnapshotConsumer({
     const journalHead = journal.db.prepare("SELECT coalesce(max(id),0) AS head FROM events").get()?.head || 0;
     const syncRevision = state.sync_revision || 0;
 
-    if (!force && c.sinceCursor && journalHead === c.lastJournalHead && syncRevision === c.lastSyncRevision) {
-      return buildPayload(c, state);
+    const coverageVersion=JSON.stringify([state.phase,state.turns?.map(t=>[t.turn_id,t.approvedAt,t.endedAt]),
+      state.tracks.map(t=>[t.track_id,t.bytes,t.failure,t.capture_error,t.closed,journal.mark(t.track_id)?.finalized])]);
+    const db=journal.db;
+    const intentKey='consumer-intent:'+c.scope;
+    const pending=db.prepare('SELECT v FROM settings WHERE k=?').get(intentKey);
+    if(!force && !pending && c.coverageVersion===coverageVersion && !c.lastSnapshotMeta?.has_more && c.lastJournalHead===journalHead && c.lastSyncRevision===syncRevision){
+      const cached=buildPayload(c,state);
+      if(!c.published){c.published=true;liveAnalyzer?.ingestMultiTrackSnapshot?.(c.meetingId,cached);}
+      return cached;
     }
-    if (!force && !c.sinceCursor && journalHead === 0) {
-      return buildPayload(c, state);
-    }
-
-    c.pollSeq += 1;
-    const seq = c.pollSeq;
-    try {
-      let page;
-      if (c.sinceCursor) {
-        try {
-          page = await requestPageWithRetry(c, {
-            since_cursor: c.sinceCursor,
-            policy: c.policy,
-            request_id: makeRequestId(c.meetingId, "cur", seq, 0),
-          });
-        } catch (error) {
-          if (error?.status === 409 && /Clock revision/i.test(String(error.message || ""))) {
-            c.clockRevisionResets += 1;
-            c.sinceCursor = null;
-            c.mappedSegments.clear();
-            c.unmappedSegments.clear();
-            page = await requestPageWithRetry(c, {
-              start_ms: 0,
-              end_ms: null,
-              policy: c.policy,
-              request_id: makeRequestId(c.meetingId, "resync", seq, 0),
-            });
-          } else {
-            throw error;
-          }
+    let intent=pending ? JSON.parse(pending.v) : null;
+    let reset=false;
+    let catchUp=false;
+    let resumedPagination=Boolean(c.lastSnapshotMeta?.has_more);
+    try{
+      do{
+        if(!intent){
+          const query=!reset && c.sinceCursor ? {since_cursor:c.sinceCursor} : {start_ms:0,end_ms:null};
+          intent={reset,head:journalHead,sync:syncRevision,query:{...query,policy:c.policy,request_id:randomUUID()}};
+          db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(intentKey,JSON.stringify(intent));
         }
-      } else {
-        page = await requestPageWithRetry(c, {
-          start_ms: 0,
-          end_ms: null,
-          policy: c.policy,
-          request_id: makeRequestId(c.meetingId, "win", seq, 0),
-        });
-      }
-
-      applyPage(c, page);
-      c.sinceCursor = page.snapshot?.next_cursor || null;
-
-      let pageIdx = 1;
-      while (page.snapshot?.has_more && c.sinceCursor) {
-        page = await requestPageWithRetry(c, {
-          since_cursor: c.sinceCursor,
-          policy: c.policy,
-          request_id: makeRequestId(c.meetingId, "page", seq, pageIdx++),
-        });
-        applyPage(c, page);
-        c.sinceCursor = page.snapshot?.next_cursor || null;
-      }
-
-      c.lastJournalHead = journal.db.prepare("SELECT coalesce(max(id),0) AS head FROM events").get()?.head || journalHead;
-      c.lastSyncRevision = store.load(c.meetingId)?.sync_revision || syncRevision;
-      c.lastError = null;
-    } catch (error) {
-      c.lastError = String(error?.message || error).slice(0, 240);
-      throw error;
-    }
+        let page;
+        try{page=await requestPageWithRetry(c,intent.query);}
+        catch(error){
+          if(error.status!==409 || !intent.query.since_cursor || !/Clock revision/i.test(error.message))throw error;
+          reset=true;intent=null;continue;
+        }
+        db.exec('BEGIN IMMEDIATE');
+        try{
+          if(intent.reset){
+            db.prepare('DELETE FROM consumer_pages WHERE scope=?').run(c.scope);
+            db.prepare('DELETE FROM consumer_ack WHERE scope=?').run(c.scope);
+          }
+          db.prepare('INSERT INTO consumer_pages VALUES(?,?,?)').run(c.scope,page.exchange_id,page.request_id);
+          db.prepare('DELETE FROM settings WHERE k=?').run(intentKey);
+          db.exec('COMMIT');
+        }catch(error){db.exec('ROLLBACK');throw error;}
+        if(intent.reset){
+          c.clockRevisionResets++;
+          c.mappedSegments.clear();c.unmappedSegments.clear();c.seenState.clear();c.pendingIds.clear();
+          c.unconfirmedExchanges=[];c.lastReceipt=null;
+        }
+        applyPage(c,page);
+        c.sinceCursor=page.snapshot.next_cursor;
+        catchUp=intent.head!==journalHead || intent.sync!==syncRevision;
+        if (resumedPagination && !page.snapshot.has_more) {
+          // The recovered page cursor was pinned to an older journal head.
+          catchUp = true;
+          resumedPagination = false;
+        }
+        intent=null;reset=false;
+      }while(reset || catchUp || c.lastSnapshotMeta.has_more);
+      // A FINAL committed during an awaited pull belongs to the next poll.
+      c.lastJournalHead=journalHead;
+      c.lastSyncRevision=syncRevision;
+      c.coverageVersion=coverageVersion;
+      c.lastError=null;
+    }catch(error){c.lastError=String(error.message || error).slice(0,240);throw error;}
 
     const payload = buildPayload(c, store.load(c.meetingId) || state);
+    c.published=true;
     liveAnalyzer?.ingestMultiTrackSnapshot?.(c.meetingId, payload);
     return payload;
   }
@@ -279,13 +241,7 @@ export function createMlSnapshotConsumer({
   async function poll(meetingId, options = {}) {
     if (!isMultiTrack(meetingId)) return null;
     const c = ensure(meetingId);
-    if (c.polling) {
-      await c.polling.catch(() => {});
-      if (!options.force) {
-        const state = store.load(meetingId);
-        return state ? buildPayload(c, state) : null;
-      }
-    }
+    while(c.polling)await c.polling;
     const p = runPoll(c, options);
     c.polling = p;
     try {
@@ -295,21 +251,29 @@ export function createMlSnapshotConsumer({
     }
   }
 
-  function confirmPendingReceipts(meetingId, consumedSegmentIds = null) {
-    const c = states.get(meetingId);
-    if (!c) return null;
-    const pendingExchanges = c.unconfirmedExchanges.splice(0);
-    let latestReceipt = c.lastReceipt;
-    for (const ex of pendingExchanges) {
-      latestReceipt = liveDemo.confirmMlReceipt(meetingId, ex, service);
+  function confirmPendingReceipts(meetingId, consumed, throughExchange){
+    const c=states.get(meetingId);
+    if(!c)return null;
+    const end=c.unconfirmedExchanges.findIndex(ex=>ex.exchange_id===throughExchange);
+    if(end<0)return c.lastReceipt?.exchange_id===throughExchange?c.lastReceipt:null;
+    const db=streaming.journal(meetingId).db;
+    db.exec('BEGIN IMMEDIATE');
+    let receipt;
+    try{
+      for(const ex of c.unconfirmedExchanges.slice(0,end+1)){
+        receipt=liveDemo.confirmMlReceipt(meetingId,ex,service);
+      }
+      for(const [key,seg] of consumed){
+        db.prepare('INSERT OR REPLACE INTO consumer_ack VALUES(?,?,?)').run(c.scope,key,seg.revision);
+      }
+      db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+    c.unconfirmedExchanges.splice(0,end+1);
+    for(const [key,seg] of consumed){
+      if(c.seenState.get(key)?.revision===seg.revision)c.pendingIds.delete(key);
     }
-    c.lastReceipt = latestReceipt;
-    if (Array.isArray(consumedSegmentIds)) {
-      for (const segId of consumedSegmentIds) c.pendingIds.delete(segId);
-    } else {
-      c.pendingIds.clear();
-    }
-    return latestReceipt;
+    c.lastReceipt=receipt;
+    return receipt;
   }
 
   function getState(meetingId) {

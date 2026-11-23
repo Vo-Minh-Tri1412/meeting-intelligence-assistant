@@ -54,15 +54,16 @@ def normalize_proposal_batch(
         if isinstance(workspace_context, dict)
         else None
     )
-    unmapped_revisions = {
-        str(item.get("segment_id")).strip(): max(1, int(item.get("revision") or 1))
-        for item in (
-            transcript_coverage.get("unmapped_segments", [])
-            if isinstance(transcript_coverage, dict)
-            else []
-        )
-        if isinstance(item, dict) and str(item.get("segment_id") or "").strip()
-    }
+    unmapped_revisions = {}
+    if isinstance(transcript_coverage, dict):
+        for item in transcript_coverage.get("unmapped_segments") or []:
+            if not isinstance(item, dict) or item.get("disposition") == "RETRACTED":
+                continue
+            segment_id = str(item.get("segment_id") or "").strip()
+            if segment_id:
+                unmapped_revisions[segment_id] = max(1, int(item.get("revision") or 1))
+                if item.get("status") == "PARTIAL" or item.get("is_final") is False:
+                    provisional_segment_ids.add(segment_id)
     known_task_ids = {
         str(item.get("id"))
         for item in (workspace_context or {}).get("tasks", [])
@@ -98,10 +99,13 @@ def normalize_proposal_batch(
             elif seg_id in unmapped_revisions:
                 revision = unmapped_revisions[seg_id]
                 cites_unmapped_clock = True
-            elif segment_revisions or unmapped_revisions:
+            elif transcripts is not None or transcript_coverage is not None:
+                missing.append("source_refs")
                 continue
             else:
                 revision = max(1, int(ref.revision or 1))
+            if ref.revision is not None and ref.revision != revision:
+                missing.append("source_revision")
             quote = ref.quote.strip() if ref.quote and ref.quote.strip() else None
             refs.append(SourceRef(segment_id=seg_id, revision=revision, quote=quote))
 
@@ -112,7 +116,7 @@ def normalize_proposal_batch(
             if cites_unmapped_clock:
                 missing.append("validated_clock")
                 status = "needs_clarification"
-            if all(r.segment_id in provisional_segment_ids for r in refs):
+            if any(r.segment_id in provisional_segment_ids for r in refs):
                 missing.append("final_transcript")
                 status = "needs_clarification"
 

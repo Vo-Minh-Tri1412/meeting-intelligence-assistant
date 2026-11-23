@@ -647,7 +647,8 @@ def test_multitrack_s01_snapshot_contract_parses_into_gemini_proposal_analyzer(m
         # Authoritative S01 revision (3) from snapshot overrides LLM's guessed revision (1).
         assert p1.source_refs[0].segment_id == "track-host:0"
         assert p1.source_refs[0].revision == 3
-        assert p1.status == "ready"
+        assert p1.status == "needs_clarification"
+        assert "source_revision" in p1.missing_fields
         # Proposal citing only a PARTIAL (is_final=False) segment is downgraded to needs_clarification.
         assert p2.source_refs[0].segment_id == "track-mod:4800"
         assert p2.source_refs[0].revision == 2
@@ -739,3 +740,30 @@ def test_unvalidated_clock_only_snapshot_never_fabricates_timestamps_or_reports_
         assert prompt_json["transcript_coverage"]["unmapped_segments"][0]["start_ms"] is None
     finally:
         analyzer.close()
+
+def test_mixed_snapshot_references_require_all_evidence_to_be_current_and_final():
+    from meeting_api.transcript_job import parse_transcript_input
+    from meeting_intelligence.tools.definitions.proposals import LlmProposalEnvelope
+    from meeting_intelligence.tools.handlers.validator import normalize_proposal_batch
+
+    rows = [
+        dict(segment_id=key, revision=2, start_ms=0, end_ms=500, text=key, status=status,
+             disposition=disposition, clock_status="VALIDATED_RELATIVE")
+        for key, status, disposition in [
+            ("a", "FINAL", "CURRENT"), ("b", "PARTIAL", "CURRENT"), ("c", "PARTIAL", "RETRACTED"),
+        ]
+    ]
+    segments = parse_transcript_input("m", segments_data=rows)
+    for key, rev, missing in [("a", 2, None), ("a", 1, "source_revision"),
+                              ("b", 2, "final_transcript"), ("c", 2, "source_refs")]:
+        envelope = LlmProposalEnvelope.model_validate({
+            "result": "proposals", "summary": "Test", "proposals": [{
+                "proposal_id": "p", "title": "Review", "operation": "create_task",
+                "source_refs": [{"segment_id": "a", "revision": 2}, {"segment_id": key, "revision": rev}],
+            }],
+        })
+        proposal = normalize_proposal_batch(envelope, meeting_id="m", transcripts=segments).proposals[0]
+        if missing:
+            assert proposal.status == "needs_clarification" and missing in proposal.missing_fields
+        else:
+            assert proposal.status == "ready"

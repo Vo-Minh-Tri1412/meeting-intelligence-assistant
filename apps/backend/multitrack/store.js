@@ -382,7 +382,8 @@ export class CaptureStore {
         const name=`${t.track_id}/transcript.${ext}`,file=path.join(dir,name);
         if(fs.existsSync(file))entries.push({name,file});
       }
-      const projectionDir=fs.mkdtempSync(path.join(scratch,'export-projection-'));
+      const projectionDir=path.join(scratch,'export-projection-'+randomUUID().replaceAll('-',''));
+      fs.mkdirSync(projectionDir,{mode:0o700});
       try {
       if(journal)entries.push({name:'streaming_s01/events.jsonl',file:journal.export(projectionDir,id,s)});
       if(journal){

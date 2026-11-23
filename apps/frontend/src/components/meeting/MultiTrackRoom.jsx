@@ -24,6 +24,7 @@ export default function MultiTrackRoom(){
   const [downloadMeeting,setDownloadMeeting]=useState(null);
   const liveProposals=useLiveProposals(socket,meetingId,Boolean(joined&&status?.operator));
   const proposalCards=sortedCards(liveProposals.state);
+  const latestSummary=liveProposals.state.runs.find(run=>run.externalInference==='GEMINI_COMPLETED'&&run.summary)?.summary;
   const seekS01Segment=segmentId=>{
     if(!segmentId)return;
     const el=document.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"]`);
@@ -189,7 +190,13 @@ export default function MultiTrackRoom(){
       {status.job.error&&<p role="alert">{status.job.error}</p>}
       {status.streaming_startup?.status==='FAILED'&&<p role="alert">S01 streaming runtime error: {status.streaming_startup.error||'S01 worker failed to start'}</p>}
       {status.is_host&&(status.phase==='OPEN'||status.phase==='FINALIZED'&&!['RUNNING','QUEUED'].includes(status.job.status))&&<details><summary>Operator: import verified clock evidence</summary><p>Upload annotations tied to the original audio hashes. Packet receipt times and an unverified calibration sound are insufficient. Original audio and transcripts remain unchanged.</p><input type="file" accept="application/json,.json" aria-label="Verified synchronization evidence" onChange={async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>32768)throw Error('Clock evidence exceeds32KiB');const evidence=JSON.parse(await file.text());const response=await fetch(`${origin}/pilot/${meetingId}/synchronization`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(evidence)});if(!response.ok)throw Error((await response.json()).error||'Synchronization import failed');setError('');const current=await fetch(`${origin}/pilot/${meetingId}/status`,{credentials:'include'});if(current.ok)setStatus(await current.json());}catch(error){setError(error.message);}}}/></details>}
-      {status.operator&&live&&<section aria-label="Live S01 transcript"><h3>Streaming S01</h3>{live.progress.map(p=><p key={p.track}>{p.track} · {p.status} · {p.processed} samples processed · {Math.max(0,(status.tracks.find(t=>t.track_id===p.track)?.sample_count||0)-p.processed)} samples queued</p>)}{live.segments.filter(r=>r.disposition!=='RETRACTED').map(r=><p key={r.segment_id} data-segment-id={r.segment_id}>{r.participant_id} · {r.status} r{r.revision} · {r.clock_status} · {privacyMask?'[REDACTED — PRIVACY MODE]':r.text}</p>)}</section>}
+      {status.operator&&live&&<section aria-label="Live S01 transcript"><h3>Streaming S01</h3>{live.progress.map(p=><p key={p.track}>{p.track} · {p.status} · {p.processed} samples processed · {Math.max(0,(status.tracks.find(t=>t.track_id===p.track)?.sample_count||0)-p.processed)} samples queued</p>)}{live.segments.filter(r=>r.disposition!=='RETRACTED').map(r=><p key={r.segment_id} data-segment-id={r.segment_id}>{r.participant_id} · {r.track_id} · {r.status} r{r.revision} · {r.clock_status} · {privacyMask?'[REDACTED — PRIVACY MODE]':r.text}</p>)}</section>}
+      {status.operator && !status.demo_enabled && <>
+        {liveHasMore && <button onClick={loadOlderLive}>Load earlier S01 segments</button>}
+        {status.tracks.flatMap(t=>(t.gaps||[]).map(g=><p key={t.track_id+'-'+g.start}>
+          {t.track_id} · {g.status} · samples [{g.start}, {g.end??'unknown'})
+        </p>))}
+      </>}
       {status.operator&&(
         <section aria-label="ML analysis status and proposals" data-testid="multitrack-ml-proposals" style={{marginTop:16,padding:12,border:'1px solid #cbd5e1',borderRadius:6}}>
           <h3>ML Analysis &amp; Live Proposals (S01 Snapshot Consumer)</h3>
@@ -198,6 +205,7 @@ export default function MultiTrackRoom(){
             Policy: <strong>{liveProposals.state.status?.policy||'FINAL_ONLY'}</strong> ·
             S01 Segments: <strong>{liveProposals.state.status?.segmentCount??0}</strong> ({liveProposals.state.status?.pendingSegments??0} pending) ·
             Snapshot: <strong>{liveProposals.state.status?.snapshotStatus||'PARTIAL'}</strong> ·
+            Gemini: <strong>{liveProposals.state.status?.externalInference||'NOT_VERIFIED'}</strong> ·
             Receipt: <strong data-testid="ml-receipt-status">{liveProposals.state.status?.lastReceipt?.delivery_status||exchangesMeta?.ml_integration_gate||'PENDING'}</strong>
           </p>
           {liveProposals.state.status?.lastError&&(
@@ -231,6 +239,7 @@ export default function MultiTrackRoom(){
               </button>
             </div>
           )}
+          {latestSummary&&!privacyMask&&<p aria-label="Gemini summary">{latestSummary}</p>}
           {proposalCards.length===0?(
             <p>No live proposals yet. Tasks and events are never auto-applied without host approval.</p>
           ):(
@@ -314,7 +323,13 @@ export default function MultiTrackRoom(){
           )}
         </section>
       )}
-      {status.operator&&transcripts&&<><h3>Individual S02 transcripts</h3>{transcripts.individual.map(d=><section key={d.track_id}><h4>Track owner: {d.participant_id} · epoch {d.recording_epoch} · {d.status}</h4>{d.error&&<p>{d.error}</p>}{d.audio_source&&d.playback_allowed&&<audio controls preload="none" src={`${origin}/pilot/${meetingId}/audio/${d.track_id}`}/>}{privacyMask?<p>[REDACTED — PRIVACY MODE]</p>:<PilotSubtitles track={d}/>}</section>)}<p>Merged timeline: {transcripts.merged?.status||'Pending'}. Unsynchronized tracks retain source-relative times.</p></>}
+      {status.operator&&transcripts&&<section aria-label="Individual S02 transcripts"><h3>Individual S02 transcripts</h3>{transcripts.individual.map(d=><section key={d.track_id}><h4>Track owner: {d.participant_id} · epoch {d.recording_epoch} · {d.status}</h4>{d.error&&<p>{d.error}</p>}{d.audio_source&&d.playback_allowed&&<audio controls preload="none" src={`${origin}/pilot/${meetingId}/audio/${d.track_id}`}/>}{privacyMask?<p>[REDACTED — PRIVACY MODE]</p>:<PilotSubtitles track={d}/>}</section>)}<p>Merged timeline: {transcripts.merged?.status||'Pending'}. Unsynchronized tracks retain source-relative times.</p></section>}
+      {status.operator && transcripts?.merged?.status==='COMPLETE' && !privacyMask &&
+        <section aria-label="Validated S02 timeline"><h3>Validated S02 timeline</h3>
+          {transcripts.merged.segments.map(row=><p key={row.segment_id}>
+            {row.track_id} · {row.start_ms}–{row.end_ms} ms · {row.text}
+          </p>)}
+        </section>}
       {status.operator&&status.demo_enabled&&(
         <LiveAsrDemoPanel
           origin={origin}

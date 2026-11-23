@@ -30,7 +30,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     preserveLegacy:true,maxMeetingBytes:Number(process.env.MULTITRACK_MEETING_BYTES||512*1024**2),maxTotalBytes:Number(process.env.MULTITRACK_TOTAL_BYTES||2*1024**3)});}catch(error){releaseRoot();throw error;}
   const streaming=new StreamingWorker(store,root,2*serverMicCapacity);
   store.streaming=streaming;
-  if(process.env.MULTITRACK_PRIMARY_ENABLED==='true'&&process.env.MULTITRACK_S01_PREWARM==='true')streaming.prewarm();
+  if(process.env.MULTITRACK_S01_PREWARM==='true')streaming.prewarm();
   streaming.recoverCommitted();
   store.groupingEnabled=groupingEnabled;
   function statusFor(id,email,socketId) {
@@ -135,7 +135,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     const total=journal.db.prepare('SELECT count(*) AS n FROM latest_events').get().n;
     res.set('Cache-Control','no-store').json({
       mode:sinceId!=null?'DELTA':'LATEST',
-      head_event_id:head,
+      head_event_id:sinceId!=null?(page.at(-1)?.id??sinceId):beforeId!=null?0:head,
       total_segments:total,
       has_more:rows.length>page.length,
       segments:page.map(x=>{const r=JSON.parse(x.row);return {...r,event_id:x.id,meeting_id:id,...project(state,state.tracks.find(t=>t.track_id===r.track_id),r.source_sample_start,r.source_sample_end)};}),
@@ -166,7 +166,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       record=ingestEvidence(store,id,operator,req.body,windows);
     }catch(e){throw new CaptureError(e.message,400);}const s=store.required(req.params.id);
     if(s.phase==='OPEN'){void mlConsumer.poll(req.params.id).catch(()=>{});publish(req.params.id);return res.json(record);}
-    await new Promise((ok,no)=>{const venvDir=process.env.MULTITRACK_RUNTIME_VENV||path.join(root,'.venv');const venvPy=path.join(venvDir,process.platform==='win32'?'Scripts/python.exe':'bin/python');const py=process.env.MULTITRACK_PY_LAUNCHER||(fs.existsSync(venvPy)?venvPy:(process.platform==='win32'?'py':'python3'));const child=spawn(py,['-X','utf8',path.join(root,'experiments/participant_tracks_phase3_1/remerge.py'),'--job-dir',store.dir(req.params.id)],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VIRTUAL_ENV:venvDir}});child.once('error',no);child.once('close',code=>code===0?ok():no(Error('Synchronization saved; merge revision failed. Individual/native outputs preserved.')));});
+    await new Promise((ok,no)=>{const venvDir=process.env.MULTITRACK_RUNTIME_VENV||path.join(root,'.venv');const venvPy=path.join(venvDir,process.platform==='win32'?'Scripts/python.exe':'bin/python');const py=process.env.MULTITRACK_PY_LAUNCHER||((process.env.MULTITRACK_RUNTIME_VENV||fs.existsSync(venvPy))?venvPy:(process.platform==='win32'?'py':'python3'));const child=spawn(py,['-X','utf8',path.join(root,'experiments/participant_tracks_phase3_1/remerge.py'),'--job-dir',store.dir(req.params.id)],{cwd:root,windowsHide:true,stdio:'ignore',env:{...process.env,VIRTUAL_ENV:venvDir}});child.once('error',no);child.once('close',code=>code===0?ok():no(Error('Synchronization saved; merge revision failed. Individual/native outputs preserved.')));});
     s.sync_merge_revision=record.revision;store.save(s);if(!s.tracks.some(t=>t.storage))await store.bundle(req.params.id,operator);publish(req.params.id);res.json(record);
     } finally {syncBusy.delete(req.params.id);}
   }));

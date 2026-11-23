@@ -156,8 +156,10 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
         row.unmapped_count??null,row.track_count??null,row.coverage_summary?JSON.stringify(row.coverage_summary):null,
         row.delivery_status,row.error??null
       );
+      return true;
     }catch(error){
       recordObsError(id,error);
+      return false;
     }
   }
 
@@ -274,7 +276,7 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
       const rawJson=saved?saved.response:JSON.stringify(result);
       const digest=sha256(rawJson);
       const cov=summarizeCoverage(result);
-      writeExchangeRow(journal,id,{
+      const recorded=writeExchangeRow(journal,id,{
         exchange_id:exchangeId,at,mode:'ML_SERVICE',identity:service.identity,is_fixture:isFixture,
         request_id:result.request_id,snapshot_key:result.request_id,
         query_type:queryType,start_ms:result.window?.start_ms??null,end_ms:result.window?.end_ms??null,
@@ -284,6 +286,7 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
         mapped_count:result.segments?.length??0,unmapped_count:result.unmapped_segments?.length??0,
         track_count:cov.tracks,coverage_summary:cov,delivery_status:'HTTP_RESPONSE_FINISHED',error:null,
       });
+      if(!recorded)throw new CaptureError('ML exchange not persisted; retry snapshot',503);
       return {
         exchange_id:exchangeId,
         request_id:result.request_id,

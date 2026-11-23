@@ -51,6 +51,7 @@ export function createLiveAnalyzer({
   routerTimeoutMs = 1000,
   defaultIntervalMs = 60000,
   autoByDefault = true,
+  geminiConfigured = null,
   tickMs = 5000,
   now = () => Date.now(),
   roomSize = (meetingId) =>
@@ -96,6 +97,7 @@ export function createLiveAnalyzer({
       segmentCount: s.segments.size,
       ...(s.isMultiTrack ? {
         captureMode: "MULTITRACK",
+        externalInference: s.externalInference || (geminiConfigured===false?"GEMINI_NOT_CONFIGURED":"NOT_VERIFIED"),
         policy: mt?.policy || "FINAL_ONLY",
         snapshotStatus: mt?.status || "PARTIAL",
         mappedCount: mt?.segments?.length || 0,
@@ -123,6 +125,7 @@ export function createLiveAnalyzer({
 
   function onTranscript(meetingId, event) {
     const seg = event?.segment;
+    if (mlConsumer?.isMultiTrack(meetingId)) return;
     if (!seg?.segment_id || !seg.is_final || typeof seg.text !== "string" || !seg.text.trim()) return;
     const s = ensure(meetingId);
     const prev = s.segments.get(seg.segment_id);
@@ -157,14 +160,14 @@ export function createLiveAnalyzer({
 
     const nextSegments = new Map();
     const all = [...(snap.segments || []), ...(snap.unmapped_segments || [])];
-    for (const [idx, seg] of all.entries()) {
-      if (!seg?.segment_id || !String(seg.text || "").trim()) continue;
+    for (const seg of all) {
+      if (!seg?.segment_id || seg.disposition === "RETRACTED" || !String(seg.text || "").trim()) continue;
       nextSegments.set(seg.segment_id, {
         ...seg,
         segment_id: seg.segment_id,
         revision: seg.revision || 1,
-        start_ms: Number.isFinite(seg.start_ms) ? seg.start_ms : idx * 1000,
-        end_ms: Number.isFinite(seg.end_ms) ? seg.end_ms : (Number.isFinite(seg.start_ms) ? seg.start_ms : idx * 1000),
+        start_ms: seg.clock_status==="VALIDATED_RELATIVE" && Number.isFinite(seg.start_ms) ? seg.start_ms : null,
+        end_ms: seg.clock_status==="VALIDATED_RELATIVE" && Number.isFinite(seg.end_ms) ? seg.end_ms : null,
         speaker_id: seg.speaker_id ?? null,
         text: seg.text,
         is_final: seg.status ? String(seg.status).toUpperCase() === "FINAL" : Boolean(seg.is_final ?? true),
@@ -228,19 +231,23 @@ export function createLiveAnalyzer({
   }
 
   async function run(s, trigger, requestedBy) {
-    if (s.running) return { ok: false, message: "Analysis in progress, please wait." };
+    if (s.running || s.pollingForAnalysis) return { ok: false, message: "Analysis in progress, please wait." };
     if (mlConsumer?.isMultiTrack(s.meetingId)) {
+      s.pollingForAnalysis = true;
       try {
         await mlConsumer.poll(s.meetingId, { force: trigger === "manual" && !s.segments.size });
       } catch (error) {
         s.lastError = String(error?.message || error).slice(0, 300);
         emitStatus(s);
         return { ok: false, message: s.lastError };
+      } finally {
+        s.pollingForAnalysis = false;
       }
     }
     const segments = recentTranscript(s.segments.values());
     const mt = s.isMultiTrack ? s.multiTrackSnapshot : null;
     const totalCount = mt ? ((mt.segments?.length || 0) + (mt.unmapped_segments?.length || 0)) : segments.length;
+    if (mt && geminiConfigured === false) return {ok:false,message:"GEMINI_NOT_CONFIGURED"};
     if (!totalCount) return { ok: false, message: "No transcript to analyze yet." };
     s.running = true;
     const consumed = s.pending;
@@ -263,7 +270,7 @@ export function createLiveAnalyzer({
     };
     try {
       await s.ready;
-      if (trigger === "auto" && routerMode !== "off") {
+      if (trigger === "auto" && routerMode !== "off" && (!mt || !mt.unmapped_segments.length)) {
         const started = performance.now();
         const input = buildRouterInput(segments, consumed.values(), s.cards.values());
         const route = await routeAutomatic(router, input, routerTimeoutMs);
@@ -310,12 +317,6 @@ export function createLiveAnalyzer({
       if (result?.assistant_status === "failed" || !batch) {
         throw new Error(result?.assistant_error || "The analysis worker returned no proposal batch.");
       }
-      if (mt && mlConsumer) {
-        const receipt = mlConsumer.confirmPendingReceipts(s.meetingId, [...consumed.keys()]);
-        const latestState = mlConsumer.getState(s.meetingId);
-        if (latestState) s.multiTrackSnapshot = latestState;
-        if (receipt) run.mlReceipt = receipt;
-      }
       run.summary = batch.summary || result.assistant_response || null;
       run.questions = batch.questions || [];
       run.result = batch.result || null;
@@ -323,6 +324,17 @@ export function createLiveAnalyzer({
         ? result.technical_suggestions : [];
       const changes = (batch.proposals || []).map((d) => mergeDraft(s, d, run, context));
       await Promise.all(changes.map((c) => store.saveCard(c.card)));
+      if (mt && mlConsumer) {
+        const receipt = mlConsumer.confirmPendingReceipts(s.meetingId, consumed, mt.lastExchange?.exchange_id);
+        s.externalInference = mlConsumer.service.fixture ? "FIXTURE_ONLY" : (result.gemini_response_id ? "GEMINI_COMPLETED" : "NOT_VERIFIED");
+        run.externalInference = s.externalInference;
+        const latestState = mlConsumer.getState(s.meetingId);
+        if (latestState) s.multiTrackSnapshot = latestState;
+        if (receipt) run.mlReceipt = receipt;
+        for(const [id,seg] of consumed){
+          if(s.pending.get(id)?.revision===seg.revision && mt.clockRevisionResets===latestState?.clockRevisionResets)s.pending.delete(id);
+        }
+      }
       const visible = changes.filter((c) => c.change !== "seen");
       if (visible.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes: visible });
       s.lastError = null;
@@ -345,7 +357,8 @@ export function createLiveAnalyzer({
   async function snapshot(meetingId) {
     const s = ensure(meetingId);
     if (mlConsumer?.isMultiTrack(meetingId)) {
-      await mlConsumer.poll(meetingId).catch(() => {});
+      const payload = await mlConsumer.poll(meetingId).catch(() => null);
+      if (payload && !s.multiTrackSnapshot) ingestMultiTrackSnapshot(meetingId, payload);
     }
     await s.ready;
     const runs = await store.listRuns(meetingId).catch(() => []);

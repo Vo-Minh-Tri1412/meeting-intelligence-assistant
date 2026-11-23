@@ -18,6 +18,7 @@ TIMESTAMP_LINE_RE = re.compile(
 
 
 class LiveTranscriptAnalysisResult(AudioAnalysisResult):
+    gemini_response_id: str | None = None
     technical_suggestions: list[TechnicalSuggestion]
 
 
@@ -34,6 +35,10 @@ def parse_started_at(raw: str | None) -> datetime | None:
 
 
 def _has_unvalidated_clock_or_missing_timestamp(item: dict) -> bool:
+    if "track_id" in item and item.get("clock_status") != "VALIDATED_RELATIVE":
+        return True
+    if "clock_status" in item and item.get("start_ms") is None:
+        return True
     clock_status = item.get("clock_status")
     if clock_status is not None and str(clock_status) != "VALIDATED_RELATIVE":
         return True
@@ -89,7 +94,7 @@ def parse_transcript_input(
                 end_raw = item.get("end_ms")
                 end_ms = max(start_ms, int(round(float(end_raw)))) if end_raw is not None else None
             else:
-                end_ms = start_ms + 4000
+                end_ms = None if "track_id" in item or "clock_status" in item else start_ms + 4000
             # Do not treat participant_id / track owner as a voice-verified speaker_id.
             raw_speaker = item.get("speaker_id")
             speaker = (
@@ -449,6 +454,8 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
         result.assistant_response = structured.markdown_response
         if isinstance(result, LiveTranscriptAnalysisResult):
             result.technical_suggestions = structured.technical_suggestions
+            if agent_factory is gemini_agent:
+                result.gemini_response_id = getattr(agent, "last_response_id", None)
         result.assistant_status = "completed"
     except AgentError as exc:
         result.assistant_status = "failed"
