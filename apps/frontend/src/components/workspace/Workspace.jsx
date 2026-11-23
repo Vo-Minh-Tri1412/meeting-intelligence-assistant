@@ -750,12 +750,13 @@ function Workspace() {
     setSaving(true);
     setError("");
     try {
-      await joinMeetApiCall({ meetId: meetingId.trim(), password });
+      const trimmedId = meetingId.trim();
+      await joinMeetApiCall({ meetId: trimmedId, password });
       setMeetingId("");
       setPassword("");
       setShowJoinMeeting(false);
       await loadWorkspace();
-      navigate(`/meet/${meetingId.trim()}`);
+      navigate(`/meet/${trimmedId}`);
     } catch (requestError) {
       setError((requestError.response?.data?.msg ? tServer(requestError.response.data.msg) : t("Unable to join meeting.")));
     } finally {

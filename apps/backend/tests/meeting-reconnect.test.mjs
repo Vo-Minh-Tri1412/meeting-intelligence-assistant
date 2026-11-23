@@ -141,6 +141,19 @@ test('a host who explicitly leaves still ends the meeting immediately',async()=>
   assert.equal(e.pending().length,0);
 });
 
+test('switching the same socket to another room does not leave an old-room host grace timer',async()=>{
+  const e=environment();
+  const host=e.socket('h1','host@example.test'),a=e.socket('a1','a@example.test');
+  await host.fire('meeting:join','room-a');
+  await a.fire('meeting:join','room-a');
+  await host.fire('meeting:join','room-b');
+  assert.equal(e.pending().length,0,'room switch must not create an old-room host timeout');
+  assert.equal(e.ended().length,0,'room switch must not end the original meeting');
+  assert.equal(host.rooms.has('meeting:room-a'),false);
+  assert.equal(host.rooms.has('meeting:room-b'),true);
+  assert.equal(a.rooms.has('meeting:room-a'),true);
+});
+
 test('a participant disconnect never ends the meeting and is logged with its reason',async()=>{
   const e=environment();
   const host=e.socket('h1','host@example.test'),a=e.socket('a1','a@example.test');

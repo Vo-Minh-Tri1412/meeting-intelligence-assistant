@@ -81,6 +81,16 @@ test('a failed meeting lookup produces a safe error instead of a rejected promis
   await assert.doesNotReject(()=>s.fire('meeting:join','missing'));
   assert.equal(s.sent.at(-1).event,'meeting:error');
 });
+test('the same account cannot create a duplicate live socket in one meeting',async()=>{
+  const e=environment();
+  const first=e.socket('owner-1','owner@example.test');
+  const duplicate=e.socket('owner-2','OWNER@example.test');
+  await first.fire('meeting:join','room-a');
+  await duplicate.fire('meeting:join','room-a');
+  assert.equal(first.rooms.has('meeting:room-a'),true);
+  assert.equal(duplicate.rooms.has('meeting:room-a'),false);
+  assert.match(duplicate.sent.at(-1).payload.message,/already connected/i);
+});
 test('email matching is case-insensitive and host leave ends the shared room',async()=>{
   const e=environment();
   const host=e.socket('host','OWNER@EXAMPLE.TEST');

@@ -2,9 +2,10 @@ import { createMeetingJoin } from "./meetingJoin.js";
 import { v4 as uuidV4 } from "uuid";
 import { storeMeetId, getStoredMeetId, updateStoredMeetInfo, getMeetingsForUser, getMeetingParticipants } from "../data/meets.js";
 import { getUser } from "../data/users.js";
-import { listAccessibleProjects, buildMemberDirectory } from "../data/projects.js";
+import { listAccessibleProjects, buildMemberDirectory, canAccessProject } from "../data/projects.js";
 import { validString, validUUID } from "../utils/validatiton.js";
 import hash from "../utils/encryption.js";
+import { projects } from "../config/mongoCollections.js";
 
 export const createMeet = async(req, res)=>{
 
@@ -89,10 +90,20 @@ export const getWorkspace = async (req, res) => {
     }
 };
 
+async function claimProjectParticipant(meeting, email) {
+    if (!meeting?.projectId) return false;
+    const col = await projects();
+    const project = await col.findOne({ id: meeting.projectId });
+    if (!project || !canAccessProject(project, email)) return false;
+    await updateStoredMeetInfo(meeting.meetId, email);
+    return true;
+}
+
 export const joinMeet = createMeetingJoin({
     getMeeting: getStoredMeetId,
     claimParticipant: updateStoredMeetInfo,
     comparePassword: hash.compareHash,
     validUUID,
     validPassword: (value) => validString(value, "password", 6),
+    claimProjectParticipant,
 });

@@ -30,6 +30,13 @@ function roomHasHost(io, room) {
   return false;
 }
 
+function roomHasOtherHost(io, room, currentSocketId) {
+  for (const id of io.sockets.adapter.rooms.get(room) || []) {
+    if (id !== currentSocketId && io.sockets.sockets.get(id)?.data?.isMeetingHost) return true;
+  }
+  return false;
+}
+
 /** Register signaling only after server-side membership and room-capacity checks (up to 6 participants). */
 export function registerMeetingHandlers(
   io,
@@ -73,15 +80,19 @@ export function registerMeetingHandlers(
    * explicit=false: the host's connection dropped -> wait hostGraceMs for the host to rejoin
    * before ending, so a short network/tunnel hiccup does not kick everyone out.
    */
-  const leave = ({ explicit = true } = {}) => {
+  const leave = ({ explicit = true, allowHostGrace = true } = {}) => {
     const room = socket.data.meetingRoom;
     if (!room) return;
     if (socket.data.isMeetingHost) {
       const hostEmail = socket.data.meetingName;
       if (explicit) {
+        if (!roomHasOtherHost(io, room, socket.id)) {
+          cancelHostGrace(room);
+          socket.to(room).emit("meeting:ended-by-host", endedByHostPayload(room, hostEmail));
+        }
+      } else if (!allowHostGrace) {
         cancelHostGrace(room);
-        socket.to(room).emit("meeting:ended-by-host", endedByHostPayload(room, hostEmail));
-      } else if (!graceTimers.has(room)) {
+      } else if (!roomHasOtherHost(io, room, socket.id) && !graceTimers.has(room)) {
         graceTimers.set(room, setTimer(() => {
           graceTimers.delete(room);
           if (roomHasHost(io, room)) return;
@@ -122,6 +133,10 @@ export function registerMeetingHandlers(
         return;
       }
       if (!roster.includes(normalizedEmail) && meeting.projectId && claimProjectParticipant) {
+        if (meeting.captureMode !== 'MULTITRACK' && roster.length >= maxParticipants) {
+          socket.emit("meeting:error", { message: `This meeting supports up to ${maxParticipants} participants.` });
+          return;
+        }
         const claimed = await claimProjectParticipant(meeting, email).catch(() => false);
         if (claimed) {
           roster = Array.from(new Set([...roster, normalizedEmail]));
@@ -137,6 +152,16 @@ export function registerMeetingHandlers(
       if (members.length >= maxParticipants) {
         socket.emit("meeting:error", {
           message: `This meeting supports up to ${maxParticipants} connected participants.`,
+        });
+        return;
+      }
+      const duplicateSession = members.find((id) => {
+        const memberSocket = io.sockets.sockets.get(id);
+        return normalizeMeetingEmail(memberSocket?.data?.meetingName) === normalizedEmail;
+      });
+      if (duplicateSession) {
+        socket.emit("meeting:error", {
+          message: "This account is already connected to this meeting in another tab.",
         });
         return;
       }
@@ -170,12 +195,13 @@ export function registerMeetingHandlers(
       const hostEmail = meeting.owner?.emailId || "";
       const normalizedHostEmail = normalizeMeetingEmail(hostEmail);
       const joinedPayload = {
+        meetingId,
         participants,
         peers,
         selfSocketId: socket.id,
         selfEmail: email,
         selfDisplayName: resolvedSelfName,
-        isHost: !normalizedHostEmail || normalizedHostEmail === normalizedEmail,
+        isHost: Boolean(normalizedHostEmail && normalizedHostEmail === normalizedEmail),
         hostEmail,
         meetingTitle: meeting.name || "",
         projectId: meeting.projectId || null,
@@ -187,7 +213,7 @@ export function registerMeetingHandlers(
         socket.emit("meeting:joined", joinedPayload);
         return;
       }
-      leave();
+      leave({ explicit: false, allowHostGrace: false });
       if (joinedPayload.isHost) cancelHostGrace(room);
       socket.data.meetingRoom = room;
       socket.data.meetingName = email;
@@ -201,8 +227,11 @@ export function registerMeetingHandlers(
         name: email,
         displayName: resolvedSelfName,
       });
-    } catch {
-      socket.emit("meeting:error", { message: "Unable to join this meeting. Check access and try again." });
+    } catch (err) {
+      const message = err?.message === "Use the multi-track session"
+        ? "This meeting requires multi-track mode. Please refresh or join via the multi-track room."
+        : (err?.message || "Unable to join this meeting. Check access and try again.");
+      socket.emit("meeting:error", { message });
     }
   });
 

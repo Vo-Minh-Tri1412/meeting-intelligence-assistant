@@ -142,6 +142,7 @@ function MeetingRoom() {
   const remoteEverJoinedRef = useRef(false);
   const rosterRef = useRef([]);
   const endingRef = useRef(false);
+  const capturedRef = useRef(null);
 
   // Pre-join lobby state — camera and mic are OFF by default so entering the URL never auto-exposes user
   const [inRoom, setInRoom] = useState(false);
@@ -158,8 +159,13 @@ function MeetingRoom() {
   const [audioAvailable, setAudioAvailable] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState("");
   const [finishing, setFinishing] = useState(false);
+  const [uploadFailed, setUploadFailed] = useState(false);
   const [uploadPct, setUploadPct] = useState(0);
   const [error, setError] = useState("");
+  const [password, setPassword] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [cleaningUp, setCleaningUp] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
@@ -202,7 +208,7 @@ function MeetingRoom() {
           hostEmailRef.current = ownerEmail;
           const normalizedOwnerEmail = String(ownerEmail).trim().toLowerCase();
           const normalizedEmail = email.trim().toLowerCase();
-          const hostFlag = !normalizedOwnerEmail || normalizedOwnerEmail === normalizedEmail;
+          const hostFlag = Boolean(normalizedOwnerEmail && normalizedOwnerEmail === normalizedEmail);
           isHostRef.current = hostFlag;
           setIsHostState(hostFlag);
           if (matched.projectId) {
@@ -211,6 +217,23 @@ function MeetingRoom() {
             if (proj?.name) setProjectName(proj.name);
           }
         }
+        // Verify authorization/password requirement directly with backend
+        const origin = resolveBackendOrigin();
+        axios
+          .post(`${origin}/meeting/join`, { meetId: meetingId }, { withCredentials: true })
+          .then(() => {
+            if (!cancelled) setNeedsPassword(false);
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            const status = err?.response?.status;
+            const msg = err?.response?.data?.msg;
+            if (status === 409 || msg === "Meeting is full") {
+              setError(t("Meeting is full"));
+            } else if (status === 400 || (status === 403 && !msg?.includes("full"))) {
+              setNeedsPassword(true);
+            }
+          });
       })
       .catch((err) => {
         if (err?.response?.status === 403) {
@@ -344,13 +367,54 @@ function MeetingRoom() {
     event.preventDefault();
     setError("");
     const cleanName = displayName.trim();
+    if (!cleanName) {
+      setError(t("Display name cannot be empty spaces"));
+      return;
+    }
+    if (needsPassword && password.trim().length !== 6) {
+      setError(t("Provide a valid meeting ID and six-character password"));
+      return;
+    }
     displayNameRef.current = cleanName;
     if (cleanName && cleanName !== initialSavedNameRef.current) {
       updateProfileApiCall({ displayName: cleanName })
         .then(() => { initialSavedNameRef.current = cleanName; })
         .catch(() => {});
     }
-    setInRoom(true);
+
+    // Verify membership / password via REST before entering the room
+    setVerifying(true);
+    try {
+      const origin = resolveBackendOrigin();
+      await axios.post(
+        `${origin}/meeting/join`,
+        { meetId: meetingId, password: password ? password.trim() : undefined },
+        { withCredentials: true },
+      );
+      setNeedsPassword(false);
+      setInRoom(true);
+    } catch (err) {
+      const status = err?.response?.status;
+      const msg = err?.response?.data?.msg || "Unable to join meeting.";
+      if (status === 409 || msg === "Meeting is full") {
+        setError(t("Meeting is full"));
+      } else if (msg === "You are not authorized to join this meeting.") {
+        setError(t("You are not authorized to join this meeting."));
+      } else if (!password && (status === 400 || status === 403)) {
+        setNeedsPassword(true);
+        if (msg === "Provide a valid six-character password") {
+          setError(t("Provide a valid meeting ID and six-character password"));
+        } else {
+          setError(msg);
+        }
+      } else if (msg === "Incorrect meeting ID or password") {
+        setError(t("Incorrect meeting ID or password"));
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setVerifying(false);
+    }
   };
 
   // Active WebRTC room session (runs only after user clicks "Join meeting" in lobby)
@@ -391,7 +455,7 @@ function MeetingRoom() {
       localVideoRef.current.srcObject = localStreamRef.current;
     }
 
-    const socket = io(origin, { withCredentials: true });
+    const socket = io(origin, { withCredentials: true, autoConnect: false });
     socketRef.current = socket;
     const reconnectPolicy = createSocketReconnectPolicy();
     let reconnectTimer = null;
@@ -421,6 +485,8 @@ function MeetingRoom() {
           lookupDirectoryName(directoryRef.current, remoteEmail),
         stream: null,
         pendingCandidates: [],
+        polite: String(socket.id || "") > String(remoteSocketId || ""),
+        makingOffer: false,
       };
       peersRef.current.set(remoteSocketId, entry);
       remoteEverJoinedRef.current = true;
@@ -528,12 +594,7 @@ function MeetingRoom() {
         /* Fallback to public STUN */
       }
       if (!active) return;
-      if (socket.connected) {
-        socket.emit("meeting:join", {
-          meetingId,
-          displayName: displayNameRef.current,
-        });
-      }
+      socket.connect();
     };
 
     socket.on("connect", () => {
@@ -543,9 +604,27 @@ function MeetingRoom() {
       });
     });
 
-    socket.on("meeting:error", ({ message }) => setError(message));
+    socket.on("meeting:error", ({ message }) => {
+      setCleaningUp(true);
+      for (const entry of peersRef.current.values()) {
+        entry.recovery?.dispose();
+        entry.pc.close();
+      }
+      capture.detachAllRemotePeers();
+      peersRef.current.clear();
+      setRemotePeers([]);
+      capture.abort();
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketReady(false);
+      setError(message);
+      setInRoom(false);
+      setCleaningUp(false);
+    });
 
     socket.on("meeting:joined", ({
+      meetingId: joinedMeetingId,
       peers = [],
       selfEmail: me,
       selfDisplayName,
@@ -556,6 +635,21 @@ function MeetingRoom() {
       roster: roomRoster,
       directory = {},
     }) => {
+      if (joinedMeetingId && joinedMeetingId !== meetingId) {
+        setError(t("The server joined a different meeting room. Please leave and rejoin."));
+        capture.abort();
+        for (const entry of peersRef.current.values()) {
+          entry.recovery?.dispose();
+          entry.pc.close();
+        }
+        peersRef.current.clear();
+        setRemotePeers([]);
+        socket.disconnect();
+        socketRef.current = null;
+        setSocketReady(false);
+        setInRoom(false);
+        return;
+      }
       reconnectPolicy.onJoined();
       setReconnecting(false);
       isHostRef.current = Boolean(isHost);
@@ -583,9 +677,34 @@ function MeetingRoom() {
         seenSpeakersRef.current.add(updatedSelfSpeaker);
         capture.setSelfSpeaker(updatedSelfSpeaker);
       }
+      const activePeerIds = new Set(
+        peers.map((peer) => peer?.socketId).filter(Boolean),
+      );
+      for (const [socketId, entry] of peersRef.current.entries()) {
+        if (activePeerIds.has(socketId)) continue;
+        entry.recovery?.dispose();
+        entry.pc.close();
+        capture.detachRemotePeer(socketId);
+        peersRef.current.delete(socketId);
+      }
+      syncRemoteState();
       peers.forEach((peer) => {
         if (peer?.socketId) {
-          getOrCreatePeer(peer.socketId, peer.name, peer.displayName);
+          const entry = getOrCreatePeer(peer.socketId, peer.name, peer.displayName);
+          if (isIceInitiator(socket.id, peer.socketId) && entry.pc.signalingState === "stable") {
+            entry.makingOffer = true;
+            entry.pc.createOffer()
+              .then(async (offer) => {
+                await entry.pc.setLocalDescription(offer);
+                socket.emit("meeting:offer", { to: peer.socketId, offer });
+              })
+              .catch(() => {
+                setError(t("Unable to renegotiate audio/video with an existing participant."));
+              })
+              .finally(() => {
+                entry.makingOffer = false;
+              });
+          }
         }
       });
     });
@@ -593,12 +712,16 @@ function MeetingRoom() {
     socket.on("meeting:peer-joined", async ({ socketId, name, displayName: peerDisp }) => {
       if (!socketId) return;
       const entry = getOrCreatePeer(socketId, name, peerDisp);
+      if (!isIceInitiator(socket.id, socketId) || entry.pc.signalingState !== "stable") return;
       try {
+        entry.makingOffer = true;
         const offer = await entry.pc.createOffer();
         await entry.pc.setLocalDescription(offer);
         socket.emit("meeting:offer", { to: socketId, offer });
       } catch {
         setError(t("Unable to negotiate audio/video with a newly joined participant."));
+      } finally {
+        entry.makingOffer = false;
       }
     });
 
@@ -606,14 +729,15 @@ function MeetingRoom() {
       if (!from || !offer) return;
       const entry = getOrCreatePeer(from, name, peerDisp);
       try {
-        if (entry.pc.signalingState !== "stable") {
-          await Promise.all([
-            entry.pc.setLocalDescription({ type: "rollback" }).catch(() => {}),
-            entry.pc.setRemoteDescription(new RTCSessionDescription(offer)),
-          ]);
-        } else {
-          await entry.pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const offerCollision =
+          entry.pc.signalingState !== "stable" ||
+          entry.makingOffer;
+        if (offerCollision && !entry.polite) return;
+        if (offerCollision) {
+          entry.makingOffer = false;
+          await entry.pc.setLocalDescription({ type: "rollback" });
         }
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(offer));
         for (const candidate of entry.pendingCandidates.splice(0)) {
           await entry.pc.addIceCandidate(new RTCIceCandidate(candidate));
         }
@@ -676,7 +800,6 @@ function MeetingRoom() {
       }
       peersRef.current.clear();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
-      socket.emit("meeting:leave", meetingId);
       socket.disconnect();
       if (sharedMediaId) {
         navigate(`/media/${sharedMediaId}?tab=analysis`, { replace: true });
@@ -686,28 +809,39 @@ function MeetingRoom() {
     });
 
     socket.on("disconnect", (reason) => {
-      for (const entry of peersRef.current.values()) {
-        entry.recovery?.dispose();
-        entry.pc.close();
-      }
-      capture.detachAllRemotePeers();
-      peersRef.current.clear();
-      setRemotePeers([]);
       if (!active || endingRef.current) return;
       console.warn(`[meeting] socket disconnected: ${reason}`);
       const decision = reconnectPolicy.onDisconnect(reason);
       if (decision.action === "auto") {
         setReconnecting(true);
+        // DON'T clear peers — Socket.IO will auto-reconnect and meeting:joined will re-sync
       } else if (decision.action === "reconnect") {
-        // Server-side disconnects are never retried by Socket.IO itself: reconnect and rejoin.
         setReconnecting(true);
         clearTimeout(reconnectTimer);
         reconnectTimer = setTimeout(() => {
           if (active && !endingRef.current && !socket.connected) socket.connect();
         }, decision.delayMs);
+        // DON'T clear peers — we're reconnecting
       } else if (decision.action === "give-up") {
+        // Only clear peers when giving up
+        for (const entry of peersRef.current.values()) {
+          entry.recovery?.dispose();
+          entry.pc.close();
+        }
+        capture.detachAllRemotePeers();
+        peersRef.current.clear();
+        setRemotePeers([]);
         setReconnecting(false);
         setError(t("Lost connection to the meeting server. Reload the page to rejoin."));
+      } else {
+        // "none" — intentional disconnect, clean up
+        for (const entry of peersRef.current.values()) {
+          entry.recovery?.dispose();
+          entry.pc.close();
+        }
+        capture.detachAllRemotePeers();
+        peersRef.current.clear();
+        setRemotePeers([]);
       }
     });
 
@@ -731,7 +865,6 @@ function MeetingRoom() {
       if (!endingRef.current) {
         capture.abort();
       }
-      socket.emit("meeting:leave", meetingId);
       socket.disconnect();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       for (const entry of peersMap.values()) {
@@ -824,6 +957,60 @@ function MeetingRoom() {
 
   const canSynthesizeOnExit = isHostState;
 
+  const uploadCapturedRecording = async (capturedData) => {
+    setFinishing(true);
+    setUploadFailed(false);
+    setUploadPct(0);
+    setError("");
+    try {
+      const stamp = Date.now();
+      const masterExt = (capturedData.masterMime || "").includes("audio/") ? "webm" : "webm";
+      const masterFile = new File(
+        [capturedData.masterBlob],
+        `meeting-${meetingId}-${stamp}.${masterExt}`,
+        { type: capturedData.masterMime || "video/webm" },
+      );
+      const speakerFiles = capturedData.tracks.map((track, idx) => ({
+        speakerId: track.speakerId,
+        offsetMs: track.offsetMs || 0,
+        file: new File([track.blob], `speaker-${idx}-${stamp}.webm`, {
+          type: track.blob.type || "audio/webm",
+        }),
+      }));
+
+      const participants = Array.from(
+        new Set([...seenSpeakersRef.current, ...rosterRef.current].filter(Boolean)),
+      );
+      const title =
+        meetingTitle ||
+        `Meeting ${new Date().toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" })}`;
+
+      const uploaded = await uploadMultiTrackMedia(masterFile, speakerFiles, {
+        title,
+        invokeLlm: true,
+        profile: "deep",
+        projectId: projectIdRef.current || undefined,
+        meetId: meetingId,
+        meetingStartedAt: capturedData.startedAtIso,
+        participants,
+        onProgress: setUploadPct,
+      });
+      if (isHostRef.current && socketRef.current?.connected) {
+        socketRef.current.emit("meeting:ended-by-host", {
+          meetingId,
+          mediaId: uploaded.id,
+        });
+      }
+      socketRef.current?.emit("meeting:leave", meetingId);
+      socketRef.current?.disconnect();
+      navigate(`/media/${uploaded.id}?tab=analysis`, { replace: true });
+    } catch (uploadErr) {
+      setFinishing(false);
+      setUploadFailed(true);
+      setError(mediaError(uploadErr));
+    }
+  };
+
   const endMeeting = async () => {
     if (endingRef.current) return;
     endingRef.current = true;
@@ -831,6 +1018,7 @@ function MeetingRoom() {
 
     if (["RUNNING", "RECONNECTING"].includes(liveAudio.phase)) await liveAudio.stop();
     if (!isHostRef.current) {
+      capture.abort();
       socketRef.current?.emit("meeting:leave", meetingId);
       socketRef.current?.disconnect();
       for (const entry of peersRef.current.values()) entry.pc.close();
@@ -862,58 +1050,8 @@ function MeetingRoom() {
       return;
     }
 
-    setFinishing(true);
-    setUploadPct(0);
-    try {
-      const stamp = Date.now();
-      const masterExt = (captured.masterMime || "").includes("audio/") ? "webm" : "webm";
-      const masterFile = new File(
-        [captured.masterBlob],
-        `meeting-${meetingId}-${stamp}.${masterExt}`,
-        { type: captured.masterMime || "video/webm" },
-      );
-      const speakerFiles = captured.tracks.map((track, idx) => ({
-        speakerId: track.speakerId,
-        offsetMs: track.offsetMs || 0,
-        file: new File([track.blob], `speaker-${idx}-${stamp}.webm`, {
-          type: track.blob.type || "audio/webm",
-        }),
-      }));
-
-      const participants = Array.from(
-        new Set([...seenSpeakersRef.current, ...rosterRef.current].filter(Boolean)),
-      );
-      const title =
-        meetingTitle ||
-        `Meeting ${new Date().toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" })}`;
-
-      const uploaded = await uploadMultiTrackMedia(masterFile, speakerFiles, {
-        title,
-        invokeLlm: true,
-        profile: "deep",
-        projectId: projectIdRef.current || undefined,
-        meetId: meetingId,
-        meetingStartedAt: captured.startedAtIso,
-        participants,
-        onProgress: setUploadPct,
-      });
-      if (isHostRef.current && socketRef.current?.connected) {
-        socketRef.current.emit("meeting:ended-by-host", {
-          meetingId,
-          mediaId: uploaded.id,
-        });
-      }
-      socketRef.current?.emit("meeting:leave", meetingId);
-      socketRef.current?.disconnect();
-      navigate(`/media/${uploaded.id}?tab=analysis`, { replace: true });
-    } catch (uploadErr) {
-      socketRef.current?.emit("meeting:leave", meetingId);
-      socketRef.current?.disconnect();
-      endingRef.current = false;
-      setFinishing(false);
-      setError(mediaError(uploadErr));
-      navigate("/workspace?view=uploads");
-    }
+    capturedRef.current = captured;
+    await uploadCapturedRecording(captured);
   };
 
   const sendMessage = (event) => {
@@ -933,6 +1071,39 @@ function MeetingRoom() {
     }
   };
 
+  if (uploadFailed) {
+    return (
+      <div className="meeting-room meeting-ending-screen" {...roomProps}>
+        <div className="meeting-ending-card">
+          <h2>{t("Recording upload failed")}</h2>
+          <p style={{ color: "#f87171", marginBottom: 16 }}>{error || t("Unable to save the meeting recording.")}</p>
+          <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
+            <button
+              type="button"
+              className="lobby-back-btn"
+              onClick={() => {
+                socketRef.current?.emit("meeting:leave", meetingId);
+                socketRef.current?.disconnect();
+                navigate("/workspace?view=uploads");
+              }}
+            >
+              {t("Leave without saving")}
+            </button>
+            <button
+              type="button"
+              className="lobby-join-btn"
+              onClick={() => {
+                if (capturedRef.current) uploadCapturedRecording(capturedRef.current);
+              }}
+            >
+              {t("Retry upload")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (finishing) {
     return (
       <div className="meeting-room meeting-ending-screen" {...roomProps}>
@@ -944,6 +1115,16 @@ function MeetingRoom() {
           <div className="meeting-ending-bar">
             <div style={{ width: `${Math.max(8, uploadPct)}%` }} />
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (cleaningUp) {
+    return (
+      <div className="meeting-room meeting-lobby-screen" {...roomProps}>
+        <div className="meeting-lobby-card" style={{ textAlign: "center", padding: "40px 20px" }}>
+          <h2>{t("Disconnecting…")}</h2>
         </div>
       </div>
     );
@@ -993,12 +1174,29 @@ function MeetingRoom() {
             {t("Your Display Name (mapped to")} {selfEmail || "your account"})
             <input
               required
+              pattern=".*\S.*"
+              title={t("Display name cannot be empty spaces")}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder={t("e.g. Minh Trí / Hải Hiên (Cơm Rang)")}
               maxLength={80}
             />
           </label>
+
+          {needsPassword && (
+            <label className="lobby-field">
+              {t("Meeting password")}
+              <input
+                type="password"
+                required
+                minLength={6}
+                maxLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t("Password")}
+              />
+            </label>
+          )}
 
           <div className="lobby-toggles">
             <button
@@ -1023,8 +1221,8 @@ function MeetingRoom() {
             <button type="button" className="lobby-back-btn" onClick={() => navigate("/workspace?view=meetings")}>
               {t("Back")}
             </button>
-            <button type="submit" className="lobby-join-btn">
-              {t("Join meeting room")}
+            <button type="submit" className="lobby-join-btn" disabled={verifying}>
+              {verifying ? i18nT("Verifying…") : t("Join meeting room")}
             </button>
           </div>
         </form>
