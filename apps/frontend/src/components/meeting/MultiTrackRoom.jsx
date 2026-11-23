@@ -2,6 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import {useParams,useNavigate} from 'react-router-dom';
 import {io} from 'socket.io-client';
 import {MultiTrackCapture,request} from '../../hooks/multiTrackCapture.js';
+import {useLiveProposals} from '../../hooks/useLiveProposals.js';
+import {sortedCards} from './live/liveState.js';
 import {useAuth} from '../conextAPI/authContext';
 import './MultiTrackRoom.css';
 import PilotSubtitles from './PilotSubtitles.jsx';
@@ -20,6 +22,14 @@ export default function MultiTrackRoom(){
   const [demoExchanges,setDemoExchanges]=useState([]),[exchangesMeta,setExchangesMeta]=useState(null),[selectedExchange,setSelectedExchange]=useState(null),[evaluation,setEvaluation]=useState(null);
   const [connected,setConnected]=useState(false);
   const [downloadMeeting,setDownloadMeeting]=useState(null);
+  const liveProposals=useLiveProposals(socket,meetingId,Boolean(joined&&status?.operator));
+  const proposalCards=sortedCards(liveProposals.state);
+  const latestSummary=liveProposals.state.runs.find(run=>run.externalInference==='GEMINI_COMPLETED'&&run.summary)?.summary;
+  const seekS01Segment=segmentId=>{
+    if(!segmentId)return;
+    const el=document.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"]`);
+    el?.scrollIntoView?.({behavior:'smooth',block:'center'});
+  };
   const clearProtected=()=>{
     liveHeadRef.current=0;liveMinIdRef.current=null;liveMapRef.current.clear();
     setLive(null);setLiveSegments([]);setLiveTotal(0);setLiveHasMore(false);
@@ -134,7 +144,7 @@ export default function MultiTrackRoom(){
     if(!evr.ok)throw Error('Unable to load evaluation telemetry');
     setEvaluation(await evr.json());
   });
-  const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);});
+  const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);if(r.status?.operator)liveProposals.sync();});
   const start=act(async()=>{if(!consent)throw Error('Recording consent required');const turn=status.turns.find(t=>t.mine&&t.approvedAt);
     if(!turn)throw Error('Speaking approval required');
     media.current=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -178,9 +188,148 @@ export default function MultiTrackRoom(){
       <button disabled={!joined||!status.operator||status.phase==='FINALIZED'} onClick={act(()=>request(socket.current,'pilot:end',{meeting_id:meetingId}))}>End Meeting</button>
       {status.is_host&&['BLOCKED_RESTART','BLOCKED_CAPACITY'].includes(status.job.status)&&<button onClick={act(async()=>{const r=await fetch(`${origin}/pilot/${meetingId}/batch/retry`,{method:'POST',credentials:'include'});if(!r.ok)throw Error('Batch retry unavailable');})}>Retry interrupted Batch</button>}
       {status.job.error&&<p role="alert">{status.job.error}</p>}
+      {status.streaming_startup?.status==='FAILED'&&<p role="alert">S01 streaming runtime error: {status.streaming_startup.error||'S01 worker failed to start'}</p>}
       {status.is_host&&(status.phase==='OPEN'||status.phase==='FINALIZED'&&!['RUNNING','QUEUED'].includes(status.job.status))&&<details><summary>Operator: import verified clock evidence</summary><p>Upload annotations tied to the original audio hashes. Packet receipt times and an unverified calibration sound are insufficient. Original audio and transcripts remain unchanged.</p><input type="file" accept="application/json,.json" aria-label="Verified synchronization evidence" onChange={async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>32768)throw Error('Clock evidence exceeds32KiB');const evidence=JSON.parse(await file.text());const response=await fetch(`${origin}/pilot/${meetingId}/synchronization`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(evidence)});if(!response.ok)throw Error((await response.json()).error||'Synchronization import failed');setError('');const current=await fetch(`${origin}/pilot/${meetingId}/status`,{credentials:'include'});if(current.ok)setStatus(await current.json());}catch(error){setError(error.message);}}}/></details>}
-      {status.operator&&live&&<section><h3>Streaming S01</h3>{live.progress.map(p=><p key={p.track}>{p.track} · {p.status} · {p.processed} samples processed · {Math.max(0,(status.tracks.find(t=>t.track_id===p.track)?.sample_count||0)-p.processed)} samples queued</p>)}{live.segments.filter(r=>r.disposition!=='RETRACTED').map(r=><p key={r.segment_id}>{r.participant_id} · {r.status} r{r.revision} · {r.clock_status} · {privacyMask?'[REDACTED — PRIVACY MODE]':r.text}</p>)}</section>}
-      {status.operator&&transcripts&&<><h3>Individual S02 transcripts</h3>{transcripts.individual.map(d=><section key={d.track_id}><h4>Track owner: {d.participant_id} · epoch {d.recording_epoch} · {d.status}</h4>{d.error&&<p>{d.error}</p>}{d.audio_source&&d.playback_allowed&&<audio controls preload="none" src={`${origin}/pilot/${meetingId}/audio/${d.track_id}`}/>}{privacyMask?<p>[REDACTED — PRIVACY MODE]</p>:<PilotSubtitles track={d}/>}</section>)}<p>Merged timeline: {transcripts.merged?.status||'Pending'}. Unsynchronized tracks retain source-relative times.</p></>}
+      {status.operator&&live&&<section aria-label="Live S01 transcript"><h3>Streaming S01</h3>{live.progress.map(p=><p key={p.track}>{p.track} · {p.status} · {p.processed} samples processed · {Math.max(0,(status.tracks.find(t=>t.track_id===p.track)?.sample_count||0)-p.processed)} samples queued</p>)}{live.segments.filter(r=>r.disposition!=='RETRACTED').map(r=><p key={r.segment_id} data-segment-id={r.segment_id}>{r.participant_id} · {r.track_id} · {r.status} r{r.revision} · {r.clock_status} · {privacyMask?'[REDACTED — PRIVACY MODE]':r.text}</p>)}</section>}
+      {status.operator && !status.demo_enabled && <>
+        {liveHasMore && <button onClick={loadOlderLive}>Load earlier S01 segments</button>}
+        {status.tracks.flatMap(t=>(t.gaps||[]).map(g=><p key={t.track_id+'-'+g.start}>
+          {t.track_id} · {g.status} · samples [{g.start}, {g.end??'unknown'})
+        </p>))}
+      </>}
+      {status.operator&&(
+        <section aria-label="ML analysis status and proposals" data-testid="multitrack-ml-proposals" style={{marginTop:16,padding:12,border:'1px solid #cbd5e1',borderRadius:6}}>
+          <h3>ML Analysis &amp; Live Proposals (S01 Snapshot Consumer)</h3>
+          <p>
+            Status: <strong data-testid="ml-live-state">{liveProposals.state.status?.state||'idle'}</strong> ·
+            Policy: <strong>{liveProposals.state.status?.policy||'FINAL_ONLY'}</strong> ·
+            S01 Segments: <strong>{liveProposals.state.status?.segmentCount??0}</strong> ({liveProposals.state.status?.pendingSegments??0} pending) ·
+            Snapshot: <strong>{liveProposals.state.status?.snapshotStatus||'PARTIAL'}</strong> ·
+            Gemini: <strong>{liveProposals.state.status?.externalInference||'NOT_VERIFIED'}</strong> ·
+            Receipt: <strong data-testid="ml-receipt-status">{liveProposals.state.status?.lastReceipt?.delivery_status||exchangesMeta?.ml_integration_gate||'PENDING'}</strong>
+          </p>
+          {liveProposals.state.status?.lastError&&(
+            <p role="alert" data-testid="ml-live-error">{liveProposals.state.status.lastError}</p>
+          )}
+          {status.is_host&&(
+            <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:10}}>
+              <button
+                type="button"
+                data-testid="multitrack-analyze-now-btn"
+                disabled={!joined||liveProposals.state.status?.state==='analyzing'}
+                onClick={act(async()=>{
+                  const res=await liveProposals.analyzeNow();
+                  if(!res?.ok)throw Error(res?.message||'ML analysis failed');
+                  if(status.demo_enabled)await refreshExchanges();
+                })}
+              >
+                Analyze S01 Snapshot Now
+              </button>
+              <button
+                type="button"
+                data-testid="multitrack-toggle-auto-ml-btn"
+                disabled={!joined}
+                onClick={act(async()=>{
+                  const nextAuto=!(liveProposals.state.status?.auto??true);
+                  const res=await liveProposals.setAuto(nextAuto);
+                  if(!res?.ok)throw Error(res?.message||'Unable to update automatic ML analysis');
+                })}
+              >
+                {(liveProposals.state.status?.auto??true)?'Pause Auto ML':'Enable Auto ML'}
+              </button>
+            </div>
+          )}
+          {latestSummary&&!privacyMask&&<p aria-label="Gemini summary">{latestSummary}</p>}
+          {proposalCards.length===0?(
+            <p>No live proposals yet. Tasks and events are never auto-applied without host approval.</p>
+          ):(
+            <ul data-testid="multitrack-proposal-list">
+              {proposalCards.map(card=>{
+                const p=card.proposal||{};
+                const refs=(p.source_refs||[]).filter(r=>r?.segment_id);
+                return (
+                  <li key={card.id} data-testid={`proposal-card-${card.id}`} style={{marginBottom:10,padding:8,border:'1px solid #e2e8f0',borderRadius:4}}>
+                    <div>
+                      <strong>[{p.operation}] {p.title}</strong> ·
+                      Readiness: <strong>{p.status}</strong>
+                      {p.missing_fields?.length>0?` (missing: ${p.missing_fields.join(', ')})`:''} ·
+                      Decision: <strong data-testid={`proposal-decision-${card.id}`}>{card.status}</strong>
+                    </div>
+                    {(p.owner||p.deadline||p.start)&&(
+                      <div>
+                        {p.owner?`Owner: ${p.owner} `:''}
+                        {p.deadline?`· Due: ${p.deadline} `:''}
+                        {p.start?`· Time: ${p.start}${p.end?` → ${p.end}`:''}`:''}
+                      </div>
+                    )}
+                    {p.description&&<div>{privacyMask?'[REDACTED — PRIVACY MODE]':p.description}</div>}
+                    {refs.length>0&&(
+                      <div data-testid={`proposal-refs-${card.id}`}>
+                        Source refs:{' '}
+                        {refs.map(r=>(
+                          <button
+                            type="button"
+                            key={`${r.segment_id}:${r.revision}`}
+                            onClick={()=>seekS01Segment(r.segment_id)}
+                            style={{marginRight:6}}
+                          >
+                            <code>{r.segment_id}</code> r{r.revision}{r.quote?`: "${privacyMask?'[REDACTED]':r.quote}"`:''}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {status.is_host&&card.status==='pending'&&(
+                      <div style={{marginTop:6,display:'flex',gap:8}}>
+                        <button
+                          type="button"
+                          data-testid={`approve-proposal-${card.id}`}
+                          onClick={act(async()=>{
+                            const res=await liveProposals.quickApply(card);
+                            if(!res?.ok)throw Error(res?.message||'Unable to apply proposal');
+                          })}
+                        >
+                          Approve &amp; Apply
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`dismiss-proposal-${card.id}`}
+                          onClick={act(async()=>{
+                            const res=await liveProposals.dismiss(card.id);
+                            if(!res?.ok)throw Error(res?.message||'Unable to dismiss proposal');
+                          })}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+                    {status.is_host&&card.status==='dismissed'&&(
+                      <div style={{marginTop:6}}>
+                        <button
+                          type="button"
+                          data-testid={`restore-proposal-${card.id}`}
+                          onClick={act(async()=>{
+                            const res=await liveProposals.restore(card.id);
+                            if(!res?.ok)throw Error(res?.message||'Unable to restore proposal');
+                          })}
+                        >
+                          Undo Dismiss
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+      {status.operator&&transcripts&&<section aria-label="Individual S02 transcripts"><h3>Individual S02 transcripts</h3>{transcripts.individual.map(d=><section key={d.track_id}><h4>Track owner: {d.participant_id} · epoch {d.recording_epoch} · {d.status}</h4>{d.error&&<p>{d.error}</p>}{d.audio_source&&d.playback_allowed&&<audio controls preload="none" src={`${origin}/pilot/${meetingId}/audio/${d.track_id}`}/>}{privacyMask?<p>[REDACTED — PRIVACY MODE]</p>:<PilotSubtitles track={d}/>}</section>)}<p>Merged timeline: {transcripts.merged?.status||'Pending'}. Unsynchronized tracks retain source-relative times.</p></section>}
+      {status.operator && transcripts?.merged?.status==='COMPLETE' && !privacyMask &&
+        <section aria-label="Validated S02 timeline"><h3>Validated S02 timeline</h3>
+          {transcripts.merged.segments.map(row=><p key={row.segment_id}>
+            {row.track_id} · {row.start_ms}–{row.end_ms} ms · {row.text}
+          </p>)}
+        </section>}
       {status.operator&&status.demo_enabled&&(
         <LiveAsrDemoPanel
           origin={origin}

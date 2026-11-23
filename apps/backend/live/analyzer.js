@@ -51,9 +51,13 @@ export function createLiveAnalyzer({
   routerTimeoutMs = 1000,
   defaultIntervalMs = 60000,
   autoByDefault = true,
+  geminiConfigured = null,
   tickMs = 5000,
   now = () => Date.now(),
-  roomSize = (meetingId) => io.sockets.adapter.rooms.get(`meeting:${meetingId}`)?.size || 0,
+  roomSize = (meetingId) =>
+    (io.sockets?.adapter?.rooms?.get(`meeting:${meetingId}`)?.size || 0) +
+    (io.sockets?.adapter?.rooms?.get(`pilot:${meetingId}`)?.size || 0),
+  mlConsumer = null,
 }) {
   const states = new Map();
   const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
@@ -67,6 +71,7 @@ export function createLiveAnalyzer({
       phraseSegments: new Set(), pendingPhrase: false,
       running: false, auto: autoByDefault, intervalMs: defaultIntervalMs, lastError: null,
       originMs: null, cards: new Map(),
+      isMultiTrack: false, multiTrackSnapshot: null,
     };
     s.ready = store.loadCards(meetingId)
       .then((rows) => rows.forEach((c) => s.cards.set(c.id, c)))
@@ -79,6 +84,7 @@ export function createLiveAnalyzer({
 
   function status(s) {
     const base = s.lastRunAt ?? s.windowStart;
+    const mt = s.multiTrackSnapshot;
     return {
       meetingId: s.meetingId,
       state: s.running ? "analyzing" : s.lastError ? "error" : s.auto ? "idle" : "paused",
@@ -89,6 +95,17 @@ export function createLiveAnalyzer({
       lastError: s.lastError,
       pendingSegments: s.pending.size,
       segmentCount: s.segments.size,
+      ...(s.isMultiTrack ? {
+        captureMode: "MULTITRACK",
+        externalInference: s.externalInference || (geminiConfigured===false?"GEMINI_NOT_CONFIGURED":"NOT_VERIFIED"),
+        policy: mt?.policy || "FINAL_ONLY",
+        snapshotStatus: mt?.status || "PARTIAL",
+        mappedCount: mt?.segments?.length || 0,
+        unmappedCount: mt?.unmapped_segments?.length || 0,
+        clockRevisionResets: mt?.clockRevisionResets || 0,
+        lastExchange: mt?.lastExchange || null,
+        lastReceipt: mt?.lastReceipt || null,
+      } : {}),
     };
   }
   const emitStatus = (s) => emit(s.meetingId, "live:status", status(s));
@@ -108,6 +125,7 @@ export function createLiveAnalyzer({
 
   function onTranscript(meetingId, event) {
     const seg = event?.segment;
+    if (mlConsumer?.isMultiTrack(meetingId)) return;
     if (!seg?.segment_id || !seg.is_final || typeof seg.text !== "string" || !seg.text.trim()) return;
     const s = ensure(meetingId);
     const prev = s.segments.get(seg.segment_id);
@@ -127,6 +145,52 @@ export function createLiveAnalyzer({
       runQueuedPhrase(s);
     }
     if (wasEmpty && !s.running) emitStatus(s);
+  }
+
+  function ingestMultiTrackSnapshot(meetingId, snap) {
+    if (!snap) return;
+    const s = ensure(meetingId);
+    s.isMultiTrack = true;
+    s.multiTrackSnapshot = snap;
+    if (snap.meetingStartedAt) {
+      const parsed = Date.parse(snap.meetingStartedAt);
+      if (Number.isFinite(parsed)) s.originMs = parsed;
+    }
+    if (s.originMs == null) s.originMs = now();
+
+    const nextSegments = new Map();
+    const all = [...(snap.segments || []), ...(snap.unmapped_segments || [])];
+    for (const seg of all) {
+      if (!seg?.segment_id || seg.disposition === "RETRACTED" || !String(seg.text || "").trim()) continue;
+      nextSegments.set(seg.segment_id, {
+        ...seg,
+        segment_id: seg.segment_id,
+        revision: seg.revision || 1,
+        start_ms: seg.clock_status==="VALIDATED_RELATIVE" && Number.isFinite(seg.start_ms) ? seg.start_ms : null,
+        end_ms: seg.clock_status==="VALIDATED_RELATIVE" && Number.isFinite(seg.end_ms) ? seg.end_ms : null,
+        speaker_id: seg.speaker_id ?? null,
+        text: seg.text,
+        is_final: seg.status ? String(seg.status).toUpperCase() === "FINAL" : Boolean(seg.is_final ?? true),
+      });
+    }
+    s.segments = nextSegments;
+
+    for (const key of [...s.pending.keys()]) {
+      if (!s.segments.has(key)) s.pending.delete(key);
+    }
+    const wasEmpty = !s.pending.size;
+    for (const segId of snap.pendingSegmentIds || []) {
+      const item = s.segments.get(segId);
+      if (!item) continue;
+      s.pending.set(segId, item);
+      if (s.auto && !s.phraseSegments.has(segId) && isTriggerPhrase(item.text)) {
+        s.phraseSegments.add(segId);
+        s.pendingPhrase = true;
+      }
+    }
+    if (s.pending.size && s.windowStart == null) s.windowStart = now();
+    if (s.pendingPhrase) runQueuedPhrase(s);
+    if ((wasEmpty && s.pending.size && !s.running) || !s.running) emitStatus(s);
   }
 
   function mergeDraft(s, draft, run, context) {
@@ -167,9 +231,24 @@ export function createLiveAnalyzer({
   }
 
   async function run(s, trigger, requestedBy) {
-    if (s.running) return { ok: false, message: "Analysis in progress, please wait." };
+    if (s.running || s.pollingForAnalysis) return { ok: false, message: "Analysis in progress, please wait." };
+    if (mlConsumer?.isMultiTrack(s.meetingId)) {
+      s.pollingForAnalysis = true;
+      try {
+        await mlConsumer.poll(s.meetingId, { force: trigger === "manual" && !s.segments.size });
+      } catch (error) {
+        s.lastError = String(error?.message || error).slice(0, 300);
+        emitStatus(s);
+        return { ok: false, message: s.lastError };
+      } finally {
+        s.pollingForAnalysis = false;
+      }
+    }
     const segments = recentTranscript(s.segments.values());
-    if (!segments.length) return { ok: false, message: "No transcript to analyze yet." };
+    const mt = s.isMultiTrack ? s.multiTrackSnapshot : null;
+    const totalCount = mt ? ((mt.segments?.length || 0) + (mt.unmapped_segments?.length || 0)) : segments.length;
+    if (mt && geminiConfigured === false) return {ok:false,message:"GEMINI_NOT_CONFIGURED"};
+    if (!totalCount) return { ok: false, message: "No transcript to analyze yet." };
     s.running = true;
     const consumed = s.pending;
     s.pending = new Map();
@@ -178,14 +257,20 @@ export function createLiveAnalyzer({
     emitStatus(s);
     const run = {
       id: randomUUID(), meetingId: s.meetingId, trigger, requestedBy, startedAt: iso(s.lastRunAt),
-      finishedAt: null, status: "ok", error: null, segmentCount: segments.length,
+      finishedAt: null, status: "ok", error: null, segmentCount: totalCount,
       summary: null, questions: [], result: null, newIds: [], updatedIds: [],
       technicalSuggestions: [], profile, routerDecision: null, routerFallback: null,
       routerMode: trigger === "auto" ? routerMode : null, routerVersion: null, routerLatencyMs: null,
+      ...(mt ? {
+        snapshotStatus: mt.status,
+        mappedCount: mt.segments?.length || 0,
+        unmappedCount: mt.unmapped_segments?.length || 0,
+        mlReceipt: null,
+      } : {}),
     };
     try {
       await s.ready;
-      if (trigger === "auto" && routerMode !== "off") {
+      if (trigger === "auto" && routerMode !== "off" && (!mt || !mt.unmapped_segments.length)) {
         const started = performance.now();
         const input = buildRouterInput(segments, consumed.values(), s.cards.values());
         const route = await routeAutomatic(router, input, routerTimeoutMs);
@@ -208,10 +293,26 @@ export function createLiveAnalyzer({
       }
       const meeting = await loadMeeting(s.meetingId);
       const context = await loadContext(meeting?.owner?.emailId || "", meeting);
-      const result = await runJob({
-        meetingId: s.meetingId, profile: run.profile, meetingStartedAt: iso(s.originMs),
-        segments, workspaceContext: context, analysisMode: "live",
-      });
+      const jobPayload = mt
+        ? {
+            meetingId: s.meetingId,
+            profile: run.profile,
+            meetingStartedAt: mt.meetingStartedAt || iso(s.originMs),
+            status: mt.status,
+            policy: mt.policy,
+            window: mt.window,
+            coverage: mt.coverage,
+            has_more: mt.has_more,
+            segments: mt.segments,
+            unmapped_segments: mt.unmapped_segments,
+            workspaceContext: context,
+            analysisMode: "live",
+          }
+        : {
+            meetingId: s.meetingId, profile: run.profile, meetingStartedAt: iso(s.originMs),
+            segments, workspaceContext: context, analysisMode: "live",
+          };
+      const result = await runJob(jobPayload);
       const batch = result?.proposal_batch;
       if (result?.assistant_status === "failed" || !batch) {
         throw new Error(result?.assistant_error || "The analysis worker returned no proposal batch.");
@@ -223,6 +324,17 @@ export function createLiveAnalyzer({
         ? result.technical_suggestions : [];
       const changes = (batch.proposals || []).map((d) => mergeDraft(s, d, run, context));
       await Promise.all(changes.map((c) => store.saveCard(c.card)));
+      if (mt && mlConsumer) {
+        const receipt = mlConsumer.confirmPendingReceipts(s.meetingId, consumed, mt.lastExchange?.exchange_id);
+        s.externalInference = mlConsumer.service.fixture ? "FIXTURE_ONLY" : (result.gemini_response_id ? "GEMINI_COMPLETED" : "NOT_VERIFIED");
+        run.externalInference = s.externalInference;
+        const latestState = mlConsumer.getState(s.meetingId);
+        if (latestState) s.multiTrackSnapshot = latestState;
+        if (receipt) run.mlReceipt = receipt;
+        for(const [id,seg] of consumed){
+          if(s.pending.get(id)?.revision===seg.revision && mt.clockRevisionResets===latestState?.clockRevisionResets)s.pending.delete(id);
+        }
+      }
       const visible = changes.filter((c) => c.change !== "seen");
       if (visible.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes: visible });
       s.lastError = null;
@@ -244,6 +356,10 @@ export function createLiveAnalyzer({
 
   async function snapshot(meetingId) {
     const s = ensure(meetingId);
+    if (mlConsumer?.isMultiTrack(meetingId)) {
+      const payload = await mlConsumer.poll(meetingId).catch(() => null);
+      if (payload && !s.multiTrackSnapshot) ingestMultiTrackSnapshot(meetingId, payload);
+    }
     await s.ready;
     const runs = await store.listRuns(meetingId).catch(() => []);
     return { status: status(s), cards: [...s.cards.values()], runs };
@@ -289,10 +405,17 @@ export function createLiveAnalyzer({
     states.delete(meetingId);
   }
 
-  return {
-    onTranscript, snapshot, updateSettings, decide, dispose,
+  function setMlConsumer(consumer) {
+    mlConsumer = consumer;
+    consumer?.setAnalyzer?.(api);
+  }
+
+  const api = {
+    onTranscript, ingestMultiTrackSnapshot, setMlConsumer, snapshot, updateSettings, decide, dispose,
     analyzeNow: (meetingId, email) => run(ensure(meetingId), "manual", email),
     getCard: (meetingId, cardId) => states.get(meetingId)?.cards.get(cardId) || null,
     _states: states,
   };
+  mlConsumer?.setAnalyzer?.(api);
+  return api;
 }

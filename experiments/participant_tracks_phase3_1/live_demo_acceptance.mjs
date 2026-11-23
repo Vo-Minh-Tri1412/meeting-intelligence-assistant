@@ -1,3 +1,4 @@
+import {launchChrome,until} from './qaChrome.mjs';
 // Mini Phase 3 acceptance runner: Chrome UI verification + Dashboard OFF vs ON overhead benchmark.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,50 +25,6 @@ fs.mkdirSync(evidence,{recursive:true});
 
 const sha256=text=>createHash('sha256').update(text).digest('hex');
 const percentile=(v,q)=>v.length?v.toSorted((a,b)=>a-b)[Math.max(0,Math.ceil(v.length*q)-1)]:null;
-
-async function until(fn,ms=25000){
-  const end=Date.now()+ms;
-  while(Date.now()<end){
-    const val=await fn();
-    if(val)return val;
-    await delay(100);
-  }
-  throw Error('Condition timeout');
-}
-
-class CDP{
-  constructor(ws){
-    this.ws=ws;this.n=0;this.pending=new Map();
-    ws.addEventListener('message',e=>{
-      const r=JSON.parse(e.data);
-      if(r.id){
-        const p=this.pending.get(r.id);this.pending.delete(r.id);
-        if(r.error)p?.reject(Error(r.error.message));else p?.resolve(r.result);
-      }
-    });
-  }
-  call(method,params={},sessionId){
-    const id=++this.n;
-    return new Promise((resolve,reject)=>{
-      this.pending.set(id,{resolve,reject});
-      this.ws.send(JSON.stringify({id,method,params,sessionId}));
-    });
-  }
-}
-
-async function launchChrome(profileDir){
-  const chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',[
-    '--headless=new','--remote-debugging-port=0',`--user-data-dir=${profileDir}`,
-    '--no-first-run','--no-default-browser-check','--use-fake-device-for-media-stream',
-    '--use-file-for-fake-audio-capture=C:/file/mia-participant-tracks-poc/experiments/participant_tracks_phase1/evidence/run_20261118/track-1.wav',
-    '--autoplay-policy=no-user-gesture-required','--mute-audio',
-  ],{windowsHide:true,stdio:'ignore'});
-  await until(()=>fs.existsSync(path.join(profileDir,'DevToolsActivePort')));
-  const [port,wsPath]=fs.readFileSync(path.join(profileDir,'DevToolsActivePort'),'utf8').split(/\r?\n/);
-  const ws=new WebSocket(`ws://127.0.0.1:${port}${wsPath}`);
-  await new Promise(ok=>ws.addEventListener('open',ok));
-  return {chrome,cdp:new CDP(ws)};
-}
 
 async function runUiVerification(){
   const profile=path.join(evidence,'chrome-ui-profile');
@@ -162,7 +119,7 @@ async function runUiVerification(){
   await new Promise(ok=>server.listen(19041,'127.0.0.1',ok));
 
   const configPath=path.join(evidence,'ui.vite.config.mjs');
-  fs.writeFileSync(configPath,`import base from ${JSON.stringify(path.join(root,'apps/frontend/vite.config.js').replaceAll('\\','/'))};export default {...base,server:{...base.server,open:false,port:19042,host:'127.0.0.1',strictPort:true}};`);
+  fs.writeFileSync(configPath,`import base from ${JSON.stringify(path.join(root,'apps/frontend/vite.config.ts').replaceAll('\\','/'))};export default {...base,server:{...base.server,open:false,port:19042,host:'127.0.0.1',strictPort:true}};`);
   const vite=spawn(process.execPath,[path.join(root,'apps/frontend/node_modules/vite/bin/vite.js'),'--config',configPath],{
     cwd:path.join(root,'apps/frontend'),windowsHide:true,stdio:'ignore',
     env:{...process.env,VITE_MULTITRACK_CAPTURE_ENABLED:'true',VITE_API_BASE_URL:'http://127.0.0.1:19041'},
@@ -172,7 +129,7 @@ async function runUiVerification(){
   const contexts=[],pages=[];
   try{
     await until(async()=>{try{return (await fetch('http://127.0.0.1:19042')).ok;}catch{return false;}});
-    browser=await launchChrome(profile);
+    browser=await launchChrome(profile,process.env.MIA_QA_WAV_A || path.resolve(root,'../mia-participant-tracks-poc/experiments/participant_tracks_phase1/evidence/run_20261118/track-1.wav'));
     const {cdp}=browser;
     const evaluate=async(p,expression)=>{
       const r=await cdp.call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},p);

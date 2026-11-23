@@ -20,6 +20,11 @@ function unpack(cursor,secret){
   if(!body||cursor.split('.').length!==2||mac!==sign(body,secret))fail('Invalid cursor');
   return JSON.parse(Buffer.from(body,'base64url'));
 }
+function verifiedTimes(projected) {
+  return projected?.clock_status === 'VALIDATED_RELATIVE'
+    ? projected
+    : {...projected, start_ms: null, end_ms: null};
+}
 export function captureGaps(store,track){
   if(track.recovery)return track.recovery.gaps;
   if(!track.chunks?.length&&!track.failure&&!track.closed)return [];
@@ -64,7 +69,7 @@ export async function snapshot(store,journal,id,query,service){
     const relevant=new Set();
     const coverage=[];
     for(const turn of state.turns||[]){
-      if(!turn.approvedAt||(end!==null&&turn.approvedAt-epoch>=end)||(turn.endedAt&&turn.endedAt-epoch<=start))continue;
+      if(!turn.approvedAt||(end!==null&&turn.approvedAt-epoch>=end)||(start>0&&turn.endedAt&&turn.endedAt-epoch<=start))continue;
       const sources=state.tracks.filter(t=>t.turn_id===turn.turn_id);
       const targetStart=Math.max(start,turn.approvedAt-epoch), targetEnd=Math.min(end??observedEnd,(turn.endedAt??(epoch+observedEnd))-epoch);
       if(!sources.length)coverage.push({turn_id:turn.turn_id,status:turn.endedAt?'MISSING_AUDIO':'PENDING_CAPTURE',start_ms:targetStart,end_ms:targetEnd,covered:false});
@@ -81,14 +86,14 @@ export async function snapshot(store,journal,id,query,service){
         for(const range of ranges){if(range.start_ms+range.uncertainty_ms>frontier)break;frontier=Math.max(frontier,range.end_ms-range.uncertainty_ms);}
         const mapped=ranges.at(-1)||project(state,t,mark?.finalized??0,mark?.finalized??0);
         const covered=store.chunkIndex(t).highEnd===saved&&t.integrity?.status!=='INCOMPLETE'&&!t.failure&&!t.capture_error&&!mark?.status?.startsWith('BLOCKED')&&ranges.length>0&&frontier>=targetEnd;
-        const gaps=captureGaps(store,t).map(g=>({...g,source_sample_start:g.start,source_sample_end:g.end,...(g.end!=null?project(state,t,g.start,g.end):{start_ms:null,end_ms:null})}));
+        const gaps=captureGaps(store,t).map(g=>({...g,source_sample_start:g.start,source_sample_end:g.end,...verifiedTimes(g.end!=null?project(state,t,g.start,g.end):null)}));
         const processedEnd=mark?.processed||0;
         const missingBeforeEnd=gaps.reduce((n,g)=>n+Math.max(0,Math.min(processedEnd,g.end??processedEnd)-g.start),0);
         coverage.push({turn_id:turn.turn_id,track_id:t.track_id,recording_epoch:t.recording_epoch,
           saved_source_end:store.chunkIndex(t).highEnd,processed_source_end:processedEnd,
           status:t.failure||t.capture_error?'MISSING_AUDIO':mark?.status||'PENDING',received_end_sample:t.received_end??null,persisted_samples:saved,
           vad_processed_samples:processedEnd-missingBeforeEnd,s01_accounted_samples:processedEnd-missingBeforeEnd,
-          finalized_samples:mark?.finalized||0,processing_watermark:mapped.end_ms,clock_status:mapped.clock_status,
+          finalized_samples:mark?.finalized||0,processing_watermark:verifiedTimes(mapped).end_ms,clock_status:mapped.clock_status,
           start_ms:targetStart,end_ms:targetEnd,validated_ranges:ranges,gaps,covered});
       }
     }
@@ -100,7 +105,7 @@ export async function snapshot(store,journal,id,query,service){
     const page=rows.slice(0,1000),segments=[],unmapped=[];
     for(const event of page){
       const row=JSON.parse(event.row), times=project(state,tracks.get(row.track_id),row.source_sample_start,row.source_sample_end);
-      const value={...row,speaker_attribution:row.speaker_attribution||'UNVERIFIED_TRACK_OWNER_ONLY',meeting_id:id,...times};
+      const value={...row,track_owner_participant_id:row.participant_id,speaker_attribution:row.speaker_attribution||'UNVERIFIED_TRACK_OWNER_ONLY',meeting_id:id,...verifiedTimes(times)};
       if(row.disposition==='RETRACTED'&&since){segments.push({...value,intersects_window:null});continue;}
       if(row.disposition==='RETRACTED')continue;
       if(times.clock_status!=='VALIDATED_RELATIVE'){if(relevant.has(row.track_id))unmapped.push({...value,window_membership:'UNKNOWN'});}

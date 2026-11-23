@@ -78,3 +78,19 @@ def test_batch_restart_uses_only_sealed_tracks(tmp_path, monkeypatch):
     before = [hashlib.sha256(p.read_bytes()).digest() for p in files]
     assert resumable_batch.run_primary(tmp_path, manifest, Path('mock.py')) == 0
     assert before == [hashlib.sha256(p.read_bytes()).digest() for p in files]
+
+@pytest.mark.parametrize('virtual', [False, True])
+def test_batch_8k_uses_adapter_rate_and_preserves_source_coordinates(tmp_path, virtual):
+    import soundfile as sf
+
+    from experiments.participant_tracks_phase3_1.batch_source import open_working
+    from meeting_audio.application.wav_reader import wav_blocks
+    from meeting_audio.settings import AudioSettings
+
+    path = tmp_path / 'speech.wav'
+    pcm = np.random.default_rng(13).integers(-8000, 8000, 8113, dtype=np.int16)
+    sf.write(path, pcm, 8000, subtype='PCM_16')
+    with open_working(path, {}, virtual) as (reader, info):
+        assert (info.original_sample_rate, info.sample_rate, info.frames) == (8000, 16000, len(pcm))
+        result = np.concatenate([b for _, b in wav_blocks(reader, info, AudioSettings())])
+    np.testing.assert_allclose(result, resample_poly(pcm.astype(np.float32) / 32768, 2, 1), atol=1e-6)

@@ -34,7 +34,7 @@ test('rollout changes new-room settings only and rejects unsupported capacity',(
   const names=['MULTITRACK_PRIMARY_ENABLED','MULTITRACK_CAPTURE_ENABLED','MULTITRACK_MIC_CAPACITY'];
   const old=names.map(k=>process.env[k]);
   try{
-    process.env.MULTITRACK_PRIMARY_ENABLED='false';assert.equal(captureSettings().captureMode,'LEGACY');
+    process.env.MULTITRACK_PRIMARY_ENABLED='false';process.env.MULTITRACK_CAPTURE_ENABLED='true';assert.deepEqual(captureSettings(1),{captureMode:'MULTITRACK',micCapacity:1,primaryStreaming:true});
     process.env.MULTITRACK_PRIMARY_ENABLED='true';process.env.MULTITRACK_CAPTURE_ENABLED='false';
     assert.throws(()=>captureSettings(),/unavailable/);
     process.env.MULTITRACK_CAPTURE_ENABLED='true';process.env.MULTITRACK_MIC_CAPACITY='10';

@@ -91,8 +91,17 @@ export class MediaJobs {
     const { id, analysisOnly } = this.queue.shift();
     this.active = true;
     const directory = this.directory(id);
-    const python = process.env.MEDIA_PYTHON_EXECUTABLE || path.join(this.project,
-      process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python");
+    const venvDir = process.env.MULTITRACK_RUNTIME_VENV || path.join(this.project, ".venv");
+    const venvPy = path.join(venvDir, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+    const python = process.env.MEDIA_PYTHON_EXECUTABLE || (
+      fs.existsSync(venvPy)
+        ? venvPy
+        : (process.env.MULTITRACK_PY_LAUNCHER || (process.platform === "win32" ? "py" : "python3"))
+    );
+    const pyPath = ["apps/api/src", "packages/audio/src", "packages/contracts/src", "packages/intelligence/src"]
+      .map((p) => path.join(this.project, p))
+      .concat(process.env.PYTHONPATH ? [process.env.PYTHONPATH] : [])
+      .join(path.delimiter);
     const args = ["-m", "meeting_api.media_job", "--job-dir", directory];
     if (analysisOnly) args.push("--analysis-only");
     const log = fs.openSync(path.join(directory, "worker.log"), "a");
@@ -120,7 +129,7 @@ export class MediaJobs {
     try {
       const child = this.launch(python, args, {
         cwd: this.project, windowsHide: true, stdio: ["ignore", log, log],
-        env: { ...process.env, MIA_PROJECT_ROOT: this.project, PYTHONUNBUFFERED: "1" },
+        env: { ...process.env, MIA_PROJECT_ROOT: this.project, PYTHONPATH: pyPath, PYTHONUNBUFFERED: "1" },
       });
       this.running = { id, child, done };
       child.once("error", () => finish(1));

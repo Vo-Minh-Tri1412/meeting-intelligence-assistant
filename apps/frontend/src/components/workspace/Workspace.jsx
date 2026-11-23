@@ -155,8 +155,10 @@ function Workspace() {
     const context = gsap.context(() => {
       const intro = gsap.timeline({ defaults: { ease: "power3.out" } });
       intro
-        .from(".workspace-sidebar", { x: -24, opacity: 0, duration: 0.55 })
-        .from(".workspace-header > *", { y: 16, opacity: 0, duration: 0.4, stagger: 0.08 }, "-=0.25")
+        .from(".workspace-sidebar", { x: -24, opacity: 0, duration: 0.55, clearProps: "transform,opacity" })
+        // clearProps: a leftover inline transform makes .header-actions a stacking context that traps
+        // the avatar menu under .workspace-view-content (menu visible but not clickable).
+        .from(".workspace-header > *", { y: 16, opacity: 0, duration: 0.4, stagger: 0.08, clearProps: "transform,opacity" }, "-=0.25")
         .from(".workspace-main > .status-strip, .workspace-main > .content-toolbar", {
           y: 18,
           opacity: 0,

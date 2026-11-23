@@ -98,6 +98,7 @@ class GeminiProposalAnalyzer:
         selected = settings.profile(profile)
         if selected.api_key is None:
             raise AgentError("Missing Gemini API key. Set GEMINI_API_KEY in .env and retry.")
+        self.last_response_id: str | None = None
         self._profile = profile
         # Post-meeting synthesis ("deep") must NEVER call a *-lite model or fall back to *-lite.
         if profile == "deep" and "lite" in selected.model.lower():
@@ -194,7 +195,10 @@ class GeminiProposalAnalyzer:
                 "unmapped_segments). Do not treat this snapshot as a complete transcript, do not "
                 "invent timestamps for unmapped_segments, and do not assume "
                 "track_owner_participant_id is a voice-verified speaker when speaker_id is null "
-                "and speaker_attribution is UNVERIFIED_TRACK_OWNER_ONLY.\n"
+                "and speaker_attribution is UNVERIFIED_TRACK_OWNER_ONLY. "
+                "You may extract tentative proposals from transcript_coverage.unmapped_segments "
+                "by citing their segment_id in source_refs, leaving missing timestamps or "
+                "unverified owners ambiguous so they are marked needs_clarification.\n"
             )
         prompt = (
             "Analyze the following meeting data and produce canonical v0.1 proposals. "
@@ -249,11 +253,13 @@ class GeminiProposalAnalyzer:
         return render_batch_markdown(batch)
 
     def _call_model(self, model_name: str, user: types.Content, config: types.GenerateContentConfig):
-        return self._client.models.generate_content(
+        response = self._client.models.generate_content(
             model=model_name,
             contents=[user],
             config=config,
         )
+        self.last_response_id = getattr(response, "response_id", None)
+        return response
 
     def _generate(
         self, prompt: str, *, config: types.GenerateContentConfig | None = None
