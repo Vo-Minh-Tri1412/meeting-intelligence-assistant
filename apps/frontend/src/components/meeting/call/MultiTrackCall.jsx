@@ -1,0 +1,471 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  Captions, Check, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelBottom, PanelRight,
+  PhoneOff, Settings, Sparkles, Stethoscope, TriangleAlert, Users, Video, VideoOff, X,
+} from "lucide-react";
+import { useAuth } from "../../conextAPI/authContext";
+import { joinMeetApiCall, workspaceApiCall } from "../../../service/apiCalls";
+import { useLiveProposals } from "../../../hooks/useLiveProposals.js";
+import { usePreferences } from "../../../preferences/PreferencesProvider";
+import { accentVars, TRANSCRIPT_PX } from "../../../preferences/prefsModel.js";
+import { useI18n } from "../../../i18n/I18nProvider";
+import MeetingLayout from "../layout/MeetingLayout.jsx";
+import { isPanelVisible, revealPanel, togglePanel } from "../layout/layoutActions.js";
+import LivePanel, { SoundToggle } from "../live/LivePanel.jsx";
+import LiveToasts from "../live/LiveToasts.jsx";
+import { playChime } from "../live/liveSound.js";
+import SettingsDialog from "../../settings/SettingsDialog.jsx";
+import { CommsProvider } from "../../comms/CommsProvider";
+import ChatThread from "../../comms/ChatThread";
+import { initialsOf } from "../../comms/commsModel.mjs";
+import { useMultiTrackCall } from "./useMultiTrackCall.js";
+import { asrBlockedReason, micPhase, nameFor, participantsView } from "./callModel.mjs";
+import CallTranscript from "./CallTranscript.jsx";
+import CallParticipants from "./CallParticipants.jsx";
+import CallDiagnostics from "./CallDiagnostics.jsx";
+import CallResults from "./CallResults.jsx";
+import "../MeetingRoom.css";
+import "../live/LivePanel.css";
+import "../TranscriptPanel.css";
+import "../../comms/comms.css";
+import "./call.css";
+
+const LAYOUT_BUTTONS = [
+  { preset: "side", label: "Video left, panel right", Icon: PanelRight },
+  { preset: "bottom", label: "Transcript below (subtitles)", Icon: PanelBottom },
+  { preset: "focus", label: "Video focus", Icon: Maximize2 },
+];
+
+/** Is someone audible right now? (simple level meter on their audio track) */
+function useSpeaking(stream, enabled = true) {
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    const track = stream?.getAudioTracks?.()[0];
+    if (!enabled || !track || typeof AudioContext === "undefined") { setSpeaking(false); return undefined; }
+    const ctx = new AudioContext();
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    ctx.createMediaStreamSource(new MediaStream([track])).connect(analyser);
+    const data = new Uint8Array(analyser.fftSize);
+    const timer = window.setInterval(() => {
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const v of data) sum += ((v - 128) / 128) ** 2;
+      setSpeaking(Math.sqrt(sum / data.length) > 0.04);
+    }, 200);
+    return () => { window.clearInterval(timer); void ctx.close().catch(() => {}); };
+  }, [stream, enabled]);
+  return speaking;
+}
+
+function Tile({ stream, title, muted, micOn, waiting, self = false, t }) {
+  const videoRef = useRef(null);
+  const audioRef = useRef(null);
+  const [hasVideo, setHasVideo] = useState(false);
+  const speaking = useSpeaking(stream, micOn && !self);
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = stream || null;
+    if (audioRef.current && !self) {
+      audioRef.current.srcObject = stream || null;
+      audioRef.current.play?.().catch(() => {});
+    }
+    const check = () => setHasVideo(Boolean(stream?.getVideoTracks().some((v) => v.readyState === "live" && !v.muted)));
+    check();
+    const timer = window.setInterval(check, 1000);
+    return () => window.clearInterval(timer);
+  }, [stream, self]);
+  return (
+    <div className={`video-tile ${speaking ? "is-speaking" : ""}`}>
+      <video ref={videoRef} autoPlay muted playsInline className={hasVideo ? "" : "video-hidden"} />
+      {!self && <audio ref={audioRef} autoPlay muted={muted} />}
+      {!hasVideo && (
+        <div className="video-tile-placeholder">
+          <div className="video-tile-avatar">{initialsOf(title)}</div>
+        </div>
+      )}
+      <label>
+        <span className={`call-tile-mic ${micOn ? "is-on" : ""}`}>
+          {waiting ? <Hourglass size={12} /> : micOn ? <Mic size={12} /> : <MicOff size={12} />}
+        </span>
+        {title}{self ? ` ${t("(You)")}` : ""}
+      </label>
+    </div>
+  );
+}
+
+export default function MultiTrackCall() {
+  const { meetingId } = useParams();
+  const navigate = useNavigate();
+  const { loggedIn } = useAuth();
+  const { t } = useI18n();
+  const { prefs, update: updatePrefs, meetingMode } = usePreferences();
+  const call = useMultiTrackCall(meetingId);
+
+  const [me, setMe] = useState(() => localStorage.getItem("username") || "");
+  const [directory, setDirectory] = useState({});
+  const [meeting, setMeeting] = useState(null);
+  const [pre, setPre] = useState({ loading: true, status: null });
+  const [consent, setConsent] = useState(false);
+  const [password, setPassword] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [sheet, setSheet] = useState(""); // "" | chat | people | diag
+  const [drawer, setDrawer] = useState(null);
+  const [focusCardId, setFocusCardId] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const lobbyVideoRef = useRef(null);
+
+  // Who am I, the member directory and this meeting's name / host.
+  useEffect(() => {
+    if (!loggedIn) { navigate("/login", { replace: true }); return; }
+    workspaceApiCall().then(({ data }) => {
+      if (data?.user?.emailId) setMe(data.user.emailId);
+      setDirectory(data?.memberDirectory || {});
+      setMeeting((data?.meetings || []).find((m) => m.meetId === meetingId) || null);
+    }).catch(() => {});
+    // Already ended? Show the results instead of the lobby.
+    fetch(`${call.origin}/pilot/${meetingId}/status`, { credentials: "include" })
+      .then(async (res) => setPre({ loading: false, status: res.ok ? await res.json() : null }))
+      .catch(() => setPre({ loading: false, status: null }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meetingId, loggedIn]);
+
+  useEffect(() => {
+    if (lobbyVideoRef.current) lobbyVideoRef.current.srcObject = call.camStream || null;
+  }, [call.camStream, call.joined]);
+
+  // Live AI proposals (everyone sees them, only the host decides).
+  const live = useLiveProposals(call.socketRef, meetingId, call.joined);
+  const { notifications, unseen } = live.state;
+  const chimed = useRef(new Set());
+  useEffect(() => { if (call.joined) live.sync(); }, [call.joined]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const fresh = notifications.filter((n) => !chimed.current.has(n.key));
+    fresh.forEach((n) => chimed.current.add(n.key));
+    if (fresh.length && prefs.notifications.sound) playChime();
+  }, [notifications, prefs.notifications.sound]);
+
+  const layout = prefs.meeting.layout;
+  const llmVisible = isPanelVisible(layout, "llm", drawer);
+  const scriptVisible = isPanelVisible(layout, "script", drawer);
+  useEffect(() => { if (llmVisible && unseen.length) live.markSeen?.(); }, [llmVisible, unseen.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const updateLayout = useCallback((patch) => updatePrefs({ meeting: { layout: patch } }), [updatePrefs]);
+  const onPanelButton = (name) => {
+    const next = togglePanel(layout, name, drawer);
+    if (next.patch) updateLayout(next.patch);
+    setDrawer(next.drawer);
+  };
+  const showPanel = (name) => {
+    const next = revealPanel(layout, name, drawer);
+    if (next.patch) updateLayout(next.patch);
+    if (next.drawer !== drawer) setDrawer(next.drawer);
+  };
+  const seekSegment = (segmentId) => {
+    showPanel("script");
+    window.setTimeout(() => {
+      const row = document.querySelector(`.call-transcript [data-segment-id="${CSS.escape(segmentId)}"]`);
+      row?.scrollIntoView({ behavior: "smooth", block: "center" });
+      row?.classList.add("segment-flash");
+      window.setTimeout(() => row?.classList.remove("segment-flash"), 2500);
+    }, 120);
+  };
+  const viewCard = (cardId) => {
+    showPanel("llm");
+    setFocusCardId(cardId);
+    window.setTimeout(() => setFocusCardId((c) => (c === cardId ? null : c)), 2500);
+  };
+
+  // Meeting ended (host pressed End) → everyone goes back to the workspace.
+  useEffect(() => {
+    if (call.ended && call.joined) navigate("/workspace?view=meetings", { replace: true });
+  }, [call.ended, call.joined, navigate]);
+
+  const status = call.status;
+  const host = status?.owner || meeting?.owner?.emailId || "";
+  const isHost = Boolean(status?.is_host);
+  const people = useMemo(() => participantsView(status, call.peers, me, directory, host),
+    [status, call.peers, me, directory, host]);
+  const phase = micPhase({ wanted: call.micWanted, turn: call.turn, capture: call.capturePhase });
+  const title = meeting?.name || t("Meeting");
+  const audible = new Set(status?.audible_sessions || []);
+  const micOnEmails = new Set((status?.mic_on || []).map((e) => e.toLowerCase()));
+
+  const roomProps = {
+    "data-mia-mode": meetingMode,
+    style: { ...accentVars(prefs.meeting.accent), "--mt-transcript-size": `${TRANSCRIPT_PX[prefs.meeting.transcriptSize]}px` },
+  };
+
+  const doJoin = async (event) => {
+    event?.preventDefault();
+    setJoining(true);
+    call.setError("");
+    try {
+      if (needsPassword) await joinMeetApiCall({ meetId: meetingId, password });
+      await call.join();
+    } catch (e) {
+      const msg = e?.response?.data?.msg || e.message || "";
+      if (/Join the meeting before connecting/i.test(msg)) setNeedsPassword(true);
+      else call.setError(msg);
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const leave = async () => { await call.leave(); navigate("/workspace?view=meetings"); };
+  const endForAll = async () => {
+    setConfirmEnd(false);
+    try { await call.endForAll(); } catch (e) { call.setError(e.message); }
+  };
+  const copyLink = async () => {
+    await navigator.clipboard?.writeText(`${window.location.origin}/meet/${meetingId}`).catch(() => {});
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  // ---- Results / not available ----------------------------------------------------------------
+  if (pre.loading) return <div className="meeting-room meeting-lobby-screen" {...roomProps}><Loader2 className="call-spin" /></div>;
+  if (!call.joined && pre.status && pre.status.phase !== "OPEN") {
+    return (
+      <div className="meeting-room meeting-lobby-screen" {...roomProps}>
+        <CallResults meetingId={meetingId} origin={call.origin} title={title} directory={directory} initialStatus={pre.status} />
+      </div>
+    );
+  }
+  if (!call.rtcEnabled) {
+    return (
+      <div className="meeting-room meeting-lobby-screen" {...roomProps}>
+        <div className="meeting-lobby-card"><p>{t("Multi-track meetings are disabled on this server.")}</p></div>
+      </div>
+    );
+  }
+
+  // ---- Lobby ------------------------------------------------------------------------------------
+  if (!call.joined) {
+    return (
+      <div className="meeting-room meeting-lobby-screen multitrack-lobby" {...roomProps}>
+        <form className="meeting-lobby-card" onSubmit={doJoin}>
+          <h2>{title}</h2>
+          {call.error && (
+            <div className="meeting-room-error" role="alert"><span>{t(call.error)}</span></div>
+          )}
+          <div className="lobby-preview">
+            <video ref={lobbyVideoRef} autoPlay muted playsInline className={call.camOn ? "" : "video-hidden"} />
+            {!call.camOn && (
+              <div className="video-tile-placeholder">
+                <div className="video-tile-avatar">{initialsOf(nameFor(me, directory))}</div>
+              </div>
+            )}
+          </div>
+          <div className="lobby-toggles">
+            <button type="button" className={`lobby-toggle-btn ${call.micWanted ? "active" : ""}`} onClick={call.toggleMic}>
+              {call.micWanted ? <Mic size={16} /> : <MicOff size={16} />} {call.micWanted ? t("Mic: ON") : t("Mic: OFF")}
+            </button>
+            <button type="button" className={`lobby-toggle-btn ${call.camOn ? "active" : ""}`} onClick={call.toggleCam}>
+              {call.camOn ? <Video size={16} /> : <VideoOff size={16} />} {call.camOn ? t("Camera: ON") : t("Camera: OFF")}
+            </button>
+          </div>
+          {needsPassword && (
+            <label className="lobby-field">
+              {t("Meeting password")}
+              <input type="password" required minLength={6} maxLength={6} value={password}
+                onChange={(e) => setPassword(e.target.value)} placeholder={t("Password")} />
+            </label>
+          )}
+          <label className="call-consent">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>{t("While my microphone is on, my voice is recorded to create the meeting transcript.")}</span>
+          </label>
+          <div className="lobby-actions">
+            <button type="button" className="lobby-back-btn" onClick={() => { void call.leave(); navigate("/workspace?view=meetings"); }}>
+              {t("Back")}
+            </button>
+            <button type="submit" className="lobby-join-btn" disabled={!consent || joining || !call.connected}>
+              {joining ? t("Joining…") : t("Join meeting room")}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  // ---- In the call ------------------------------------------------------------------------------
+  const tileCount = Math.min(6, 1 + call.peers.length);
+  const panels = {
+    llm: {
+      title: "LLM assistant",
+      icon: <Sparkles size={15} />,
+      badge: unseen.length ? <span className="live-badge">{unseen.length}</span> : null,
+      actions: <SoundToggle soundOn={prefs.notifications.sound} onToggle={() => updatePrefs({ notifications: { sound: !prefs.notifications.sound } })} />,
+      content: <LivePanel live={live} meetingId={meetingId} onSeekSegment={seekSegment} focusCardId={focusCardId} asrRunning={(status?.mic_on || []).length > 0} />,
+    },
+    script: {
+      title: "Transcript",
+      icon: <Captions size={15} />,
+      badge: null,
+      actions: null,
+      content: (
+        <CallTranscript segments={call.transcript} directory={directory} subtitles={layout.preset === "bottom"}
+          blockedReason={asrBlockedReason(call.asrProgress, status?.streaming_startup)} showReason={Boolean(status?.operator)} />
+      ),
+    },
+  };
+
+  const micButton = {
+    off: { Icon: MicOff, cls: "off", label: t("Turn on microphone") },
+    waiting: { Icon: Hourglass, cls: "is-waiting", label: t("Waiting for a free microphone") },
+    starting: { Icon: Loader2, cls: "is-waiting", label: t("Starting microphone…") },
+    stopping: { Icon: Loader2, cls: "is-waiting", label: t("Saving your audio…") },
+    failed: { Icon: TriangleAlert, cls: "off", label: t("Recording stopped — turn the mic off and on again") },
+    live: { Icon: Mic, cls: "", label: t("Mute microphone") },
+  }[phase];
+
+  const sheets = {
+    chat: { title: t("In-call chat"), body: <ChatThread conversationId={`meeting:${meetingId}`} /> },
+    people: {
+      title: t("Participants ({count})", { count: people.filter((p) => p.connected).length }),
+      body: (
+        <CallParticipants people={people} status={status} canModerate={Boolean(status?.operator)} isHost={isHost}
+          onRevoke={call.revokeMic} onModerator={call.setModerator} />
+      ),
+    },
+    diag: {
+      title: t("Diagnostics"),
+      body: <CallDiagnostics status={status} origin={call.origin} meetingId={meetingId} />,
+    },
+  };
+
+  return (
+    <CommsProvider me={me}>
+      <div className="meeting-room multitrack-call" {...roomProps}>
+        <header className="meeting-room-header">
+          <div>
+            <div className="call-title">
+              <strong>{title}</strong>
+              {phase === "live" && <span className="rec-badge"><i className="rec-dot" /> {t("REC")}</span>}
+            </div>
+            <span>
+              {t("{count} in the call", { count: 1 + call.peers.length })}
+              {" · "}
+              {t("{used} / {capacity} microphones open", { used: (status?.mic_on || []).length, capacity: status?.mic_capacity || 0 })}
+            </span>
+          </div>
+          <div className="meeting-header-actions">
+            <div className="mt-layout-switch" role="group" aria-label={t("Meeting layout")}>
+              {LAYOUT_BUTTONS.map(({ preset, label, Icon }) => (
+                <button key={preset} type="button" aria-pressed={layout.preset === preset} title={t(label)} aria-label={t(label)}
+                  onClick={() => { setDrawer(null); updateLayout({ preset }); }}>
+                  <Icon size={15} />
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setSettingsOpen(true)} title={t("Appearance settings")} aria-label={t("Appearance settings")}>
+              <Settings size={15} />
+            </button>
+            <button type="button" onClick={copyLink} title={t("Copy HTTPS room link")}>
+              {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? t("Copied link") : t("Copy link")}
+            </button>
+          </div>
+        </header>
+
+        {!call.connected && (
+          <div className="meeting-room-error" role="status"><span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span></div>
+        )}
+        {(call.error || call.notice) && (
+          <div className="meeting-room-error" role="alert">
+            <span>{t(call.error || call.notice)}</span>
+            <button type="button" onClick={() => { call.setError(""); call.setNotice(""); }} aria-label={t("Dismiss error")}>×</button>
+          </div>
+        )}
+
+        <MeetingLayout
+          layout={layout}
+          drawer={drawer}
+          onLayoutChange={updateLayout}
+          onDrawerChange={setDrawer}
+          panels={panels}
+          stage={(
+            <main className={`video-grid tiles-${tileCount}`}>
+              <Tile self stream={call.camStream} title={nameFor(me, directory)} micOn={phase === "live"} waiting={phase === "waiting"} t={t} />
+              {call.peers.slice(0, 5).map((peer) => {
+                const email = String(peer.name || "").toLowerCase();
+                return (
+                  <Tile key={peer.id} stream={peer.stream} title={nameFor(email, directory)} t={t}
+                    muted={!audible.has(peer.id)} micOn={micOnEmails.has(email)}
+                    waiting={(status?.waiting || []).includes(email)} />
+                );
+              })}
+            </main>
+          )}
+        />
+        <LiveToasts live={live} onView={viewCard} hidden={llmVisible || !prefs.notifications.toasts} />
+        <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab="meeting" />
+
+        {sheet && (
+          <aside className="meeting-chat call-sheet" aria-label={sheets[sheet].title}>
+            <div className="meeting-chat-header">
+              <strong>{sheets[sheet].title}</strong>
+              <button type="button" onClick={() => setSheet("")} aria-label={t("Close")}><X size={16} /></button>
+            </div>
+            <div className="call-sheet-body">{sheets[sheet].body}</div>
+          </aside>
+        )}
+
+        {confirmEnd && (
+          <div className="call-confirm" role="dialog">
+            <p>{t("End the meeting for everyone? Recordings are saved and processed afterwards.")}</p>
+            <div>
+              <button type="button" className="lobby-back-btn" onClick={() => setConfirmEnd(false)}>{t("Cancel")}</button>
+              <button type="button" className="leave-pill" onClick={endForAll}>{t("End for everyone")}</button>
+            </div>
+          </div>
+        )}
+
+        <footer className="meeting-controls">
+          <button type="button" className={`ctrl-circle ${micButton.cls}`} onClick={call.toggleMic}
+            disabled={phase === "stopping"} aria-label={t("Toggle microphone")} title={micButton.label}>
+            <micButton.Icon size={18} className={["starting", "stopping"].includes(phase) ? "call-spin" : ""} />
+          </button>
+          <button type="button" className={`ctrl-circle ${call.camOn ? "" : "off"}`} onClick={call.toggleCam}
+            aria-label={t("Toggle camera")} title={call.camOn ? t("Turn off camera") : t("Turn on camera")}>
+            {call.camOn ? <Video size={18} /> : <VideoOff size={18} />}
+          </button>
+          <button type="button" className={`ctrl-circle ${llmVisible ? "is-active" : ""}`} onClick={() => onPanelButton("llm")}
+            aria-pressed={llmVisible} title={t("Show/hide LLM proposals")} aria-label={t("LLM assistant")}>
+            <Sparkles size={18} />
+            {unseen.length > 0 && <span className="live-badge">{unseen.length}</span>}
+          </button>
+          <button type="button" className={`ctrl-circle ${scriptVisible ? "is-active" : ""}`} onClick={() => onPanelButton("script")}
+            aria-pressed={scriptVisible} title={t("Show/hide transcript")} aria-label={t("Show/hide transcript")}>
+            <Captions size={18} />
+          </button>
+          <button type="button" className={`ctrl-circle ${sheet === "chat" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "chat" ? "" : "chat")}
+            title={t("In-call chat")} aria-label={t("Toggle chat")}>
+            <MessageSquare size={18} />
+          </button>
+          <button type="button" className={`ctrl-circle ${sheet === "people" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "people" ? "" : "people")}
+            title={t("Participants")} aria-label={t("Participants")}>
+            <Users size={18} />
+            {(status?.waiting || []).length > 0 && status?.operator && <span className="live-badge">{status.waiting.length}</span>}
+          </button>
+          {status?.operator && (
+            <button type="button" className={`ctrl-circle ${sheet === "diag" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "diag" ? "" : "diag")}
+              title={t("Diagnostics")} aria-label={t("Diagnostics")}>
+              <Stethoscope size={18} />
+            </button>
+          )}
+          <button type="button" className="leave-pill" onClick={leave} title={t("Leave meeting")}>
+            <PhoneOff size={16} /> {t("Leave call")}
+          </button>
+          {isHost && (
+            <button type="button" className="leave-pill call-end-all" onClick={() => setConfirmEnd(true)}>
+              {t("End for everyone")}
+            </button>
+          )}
+        </footer>
+      </div>
+    </CommsProvider>
+  );
+}

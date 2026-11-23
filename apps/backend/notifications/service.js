@@ -12,6 +12,7 @@ export const NOTIFICATION_TYPES = new Set([
   "invite_declined",
   "member_left",
   "admin_transferred",
+  "meeting_processed",
   "meeting_invite",
   "task_assigned",
   "task_deadline",

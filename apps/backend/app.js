@@ -28,7 +28,7 @@ import {
   users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns,
   notifications, chatMessages, chatReads,
 } from "./config/mongoCollections.js";
-import { createNotifier, notificationsRouter, userRoom } from "./notifications/service.js";
+import { createNotifier, notificationsRouter, safeNotify, userRoom } from "./notifications/service.js";
 import { chatRouter, createChat } from "./chat/service.js";
 import { createLiveAnalyzer } from "./live/analyzer.js";
 import { createRouterWorker } from "./live/routerWorker.js";
@@ -54,6 +54,7 @@ const chat = createChat({
   projectsCollection: projects,
   usersCollection: users,
   io,
+  loadMeeting: getStoredMeetId,
 });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const mediaJobs = new MediaJobs({ root: projectRoot });
@@ -199,6 +200,16 @@ const multiTrack = installMultiTrack(app, io, {
   getMeeting: getStoredMeetId,
   claimProjectParticipant,
   liveAnalyzer,
+  // Post-meeting batch finished: tell the host where to see the results.
+  onJobStatus: (meetId, status, state) => {
+    getStoredMeetId(meetId).catch(() => null).then((meeting) => safeNotify(notifier, [state.owner], {
+      type: "meeting_processed",
+      title: meeting?.name || "Meeting",
+      projectId: meeting?.projectId || null,
+      link: `/meet/${meetId}`,
+      detail: { status },
+    }));
+  },
 });
 app.locals.updateModerator=(id,member,enabled)=>{
   const state=multiTrack.store?.load(id);

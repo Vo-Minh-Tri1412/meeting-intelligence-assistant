@@ -579,11 +579,15 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
   assert.ok(streamBody.segments.every((s) => s.speaker_id === null));
   assert.ok(streamBody.segments.every((s) => s.speaker_attribution === "UNVERIFIED_TRACK_OWNER_ONLY"));
 
-  // Non-operator participant cannot read transcripts
-  const deniedStream = await fetch(`${baseUrl}/pilot/${meetingId}/streaming`, {
+  // Everyone in the meeting may read the live S01 transcript (call UI); post-meeting outputs stay operator-only
+  const participantStream = await fetch(`${baseUrl}/pilot/${meetingId}/streaming`, {
     headers: { "x-user": roster[1] },
   });
-  assert.equal(deniedStream.status, 403);
+  assert.equal(participantStream.status, 200);
+  const deniedTranscripts = await fetch(`${baseUrl}/pilot/${meetingId}/transcripts`, {
+    headers: { "x-user": roster[1] },
+  });
+  assert.equal(deniedTranscripts.status, 403);
 
   // Scenario D (Part 1): Before clock calibration, tracks have UNVALIDATED clocks -> segments are in unmapped_segments.
   // Also test Scenario F (ML failure does NOT lose audio, does NOT record DELIVERED_TO_ML, and does NOT fall back to Legacy).

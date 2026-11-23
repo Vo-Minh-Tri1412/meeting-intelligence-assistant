@@ -1,0 +1,79 @@
+/* Multi-track call screen. Built on the classic meeting room styles (MeetingRoom.css). */
+.call-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.call-spin { animation: call-spin 1s linear infinite; }
+@keyframes call-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .call-spin { animation: none; } }
+
+/* Tiles: speaking ring + mic state */
+.multitrack-call .video-tile { transition: box-shadow 0.15s; }
+.multitrack-call .video-tile.is-speaking { box-shadow: 0 0 0 3px rgb(var(--mia-accent-300)); }
+.call-tile-mic { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; margin-right: 6px;
+  background: rgb(0 0 0 / 0.35); color: #ffb8c3; vertical-align: -3px; }
+.call-tile-mic.is-on { color: #9ef0c4; }
+
+/* Mic button while waiting / starting */
+.meeting-controls .ctrl-circle.is-waiting { background: #5a4a1f; color: #ffe08a; }
+.meeting-controls .ctrl-circle:disabled { opacity: 0.6; cursor: wait; }
+.meeting-controls .ctrl-circle { position: relative; }
+.meeting-controls .call-end-all { background: #8f2635; }
+
+/* Side sheets (chat, participants, diagnostics) */
+.multitrack-call .call-sheet { height: min(520px, calc(100% - 150px)); max-height: none; width: 340px; }
+.call-sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.call-sheet-body > .chat-thread { min-height: 0; }
+.call-empty { color: var(--mt-text-muted, #94a3b8); font-size: 12.5px; padding: 12px; margin: 0; }
+
+.call-people { padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.call-people-summary { margin: 2px 6px 8px; font-size: 12px; color: var(--mt-text-muted, #94a3b8); }
+.call-person { display: flex; align-items: center; gap: 10px; padding: 7px 6px; border-radius: 10px; }
+.call-person:hover { background: rgb(var(--mia-accent) / 0.08); }
+.call-person.is-offline { opacity: 0.5; }
+.call-person-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.call-person-main strong { font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.call-person-main small { font-size: 11.5px; color: var(--mt-text-muted, #94a3b8); }
+.call-mic-state { color: #e5484d; display: inline-grid; }
+.call-mic-state.is-on { color: #22a06b; }
+
+.call-transcript p { flex-direction: column; gap: 1px; }
+.call-transcript p strong { font-size: 0.8em; color: rgb(var(--mia-accent-300)); }
+.meeting-room[data-mia-mode="light"] .call-transcript p strong { color: rgb(var(--mia-accent-600)); }
+.call-transcript p.is-partial span { opacity: 0.65; font-style: italic; }
+.call-transcript.is-subtitles p { flex-direction: row; gap: 8px; }
+
+.call-diag { padding: 10px 12px; font-size: 12px; }
+.call-diag dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 10px; }
+.call-diag dt { color: var(--mt-text-muted, #94a3b8); }
+.call-diag dd { margin: 0; word-break: break-all; }
+.call-diag h4 { margin: 10px 0 6px; font-size: 12px; }
+.call-diag-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.call-diag-table th, .call-diag-table td { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--mt-border); }
+.call-diag-gap { margin: 2px 0; color: #e5a84d; }
+
+/* Lobby consent + end confirmation */
+.call-consent { display: flex; gap: 8px; align-items: flex-start; text-align: left; font-size: 12.5px; margin: 12px 0 4px; line-height: 1.45; }
+.call-consent input { margin-top: 3px; }
+.call-confirm {
+  position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 12; width: min(420px, calc(100% - 32px));
+  background: var(--mt-surface); border: 1px solid var(--mt-border); border-radius: 12px; padding: 14px 16px;
+  box-shadow: 0 16px 40px var(--mt-shadow);
+}
+.call-confirm p { margin: 0 0 12px; font-size: 13px; }
+.call-confirm div { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Results after the meeting */
+.call-results { max-width: 720px; text-align: left; }
+.call-results-state { display: flex; align-items: center; gap: 8px; margin: 10px 0 14px; font-size: 14px; }
+.call-results-state.is-ready { color: #22a06b; }
+.call-results-state.is-failed { color: #e5484d; }
+.call-results-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.call-results-actions a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.call-results-transcripts { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.call-results-transcripts summary { cursor: pointer; font-weight: 600; }
+
+/* Join stays visibly disabled until recording consent is ticked */
+.multitrack-lobby .lobby-join-btn:disabled {
+  opacity: 0.4; cursor: not-allowed; filter: grayscale(0.6); box-shadow: none; transform: none;
+}
+.call-asr-blocked { margin: 10px 12px; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+  background: rgb(229 72 77 / 0.12); color: #f2a2a6; }
+.meeting-room[data-mia-mode="light"] .call-asr-blocked { color: #b42318; }

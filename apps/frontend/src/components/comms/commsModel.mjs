@@ -16,6 +16,9 @@ export function describeNotification(n, t, when = (value) => value) {
     case "invite_accepted": return t("{who} joined “{title}”", { who, title });
     case "invite_declined": return t("{who} declined to join “{title}”", { who, title });
     case "member_left": return t("{who} left “{title}”", { who, title });
+    case "meeting_processed": return d.status === "COMPLETE"
+      ? t("Transcripts of “{title}” are ready", { title })
+      : t("Processing of “{title}” stopped ({status})", { title, status: d.status || "" });
     case "admin_transferred": return t("{who} made you admin of “{title}”", { who, title });
     case "meeting_invite": return t("{who} invited you to meeting “{title}”", { who, title });
     case "task_assigned": return d.deadline
@@ -35,7 +38,7 @@ export function describeNotification(n, t, when = (value) => value) {
 /** Notification filter tabs on the notifications page. */
 export function notificationGroup(type = "") {
   if (type.startsWith("task")) return "tasks";
-  if (type.startsWith("event") || type === "meeting_invite") return "schedule";
+  if (type.startsWith("event") || type.startsWith("meeting")) return "schedule";
   return "projects";
 }
 

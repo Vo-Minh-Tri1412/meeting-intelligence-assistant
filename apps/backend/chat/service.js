@@ -90,8 +90,21 @@ export function createChat({
   io = null,
   now = () => new Date(),
   loadProjects = (email) => listAccessibleProjects(email, { projectsCollection, usersCollection }),
+  loadMeeting = null,
 }) {
   const access = async (email, conversationId) => {
+    // In-call chat: `meeting:<meetId>`, readable by the people on that meeting's roster.
+    if (String(conversationId || "").startsWith("meeting:") && loadMeeting) {
+      const meetId = String(conversationId).slice("meeting:".length);
+      const meeting = await loadMeeting(meetId).catch(() => null);
+      const participants = [...new Set([meeting?.owner?.emailId, ...(meeting?.participants || [])]
+        .map(lower).filter(Boolean))];
+      if (!meeting || meeting.deletedAt || !participants.includes(lower(email))) {
+        throw new ChatError(404, "Conversation not found.");
+      }
+      return { id: conversationId, kind: "meeting", projectId: meeting.projectId || null,
+        title: meeting.name || "Meeting", participants };
+    }
     const projects = await loadProjects(email);
     const conversation = resolveConversation(email, conversationId, projects);
     if (!conversation) throw new ChatError(404, "Conversation not found.");
