@@ -193,24 +193,26 @@ test("Scenario A & G: New meetings default to MULTITRACK with S01 streaming; Leg
     assert.equal((await handler(reqNew, mockRes())).mode, "MULTITRACK");
     assert.equal((await handler(reqOld, mockRes())).mode, "LEGACY");
 
-    // Legacy meeting:join and audio:start reject MULTITRACK meetings
+    // Canonical signaling admits Multi-track before capture attaches. Legacy audio still rejects.
     const handlers = new Map();
     const emitted = [];
     const fakeSocket = {
       id: "sock-1",
       connected: true,
-      data: { pilotMeeting: newMeetId },
-      rooms: new Set([`pilot:${newMeetId}`]),
+      data: {},
+      rooms: new Set(),
       request: { session: { user: { emailId: "host@example.test" } } },
       on: (ev, fn) => handlers.set(ev, fn),
       emit: (ev, payload) => emitted.push({ ev, payload }),
       to: () => ({ emit() {} }),
-      join: async () => {},
+      join: async (room) => fakeSocket.rooms.add(room),
       leave: () => {},
     };
     registerMeetingHandlers({ sockets: { adapter: { rooms: new Map() }, sockets: new Map() } }, fakeSocket, async (id) => records.get(id));
     await handlers.get("meeting:join")({ meetingId: newMeetId });
-    assert.ok(emitted.some((e) => e.ev === "meeting:error"));
+    assert.ok(emitted.some((e) => e.ev === "meeting:joined"));
+    assert.equal(fakeSocket.data.meetingCaptureMode, "MULTITRACK");
+    assert.ok(fakeSocket.rooms.has(`meeting:${newMeetId}`));
 
     const relay = createAudioRelay({ to: () => ({ emit() {} }) }, { enabled: false });
     relay.register(fakeSocket);

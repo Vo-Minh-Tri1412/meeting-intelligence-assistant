@@ -92,6 +92,7 @@ export function registerMeetingHandlers(
     }
     onLeave();
     socket.data.meetingRoom = undefined;
+    socket.data.meetingCaptureMode = undefined;
     socket.data.isMeetingHost = false;
     socket.leave(room);
     socket.leave(`protected:${room}`);
@@ -114,7 +115,6 @@ export function registerMeetingHandlers(
       const email = socket.request.session?.user?.emailId;
       const sessionDisplayName = cleanName(socket.request.session?.user?.displayName);
       const meeting = await getMeeting(meetingId);
-      if (meeting.captureMode === "MULTITRACK") throw Error("Use the multi-track session");
       let roster = getMeetingParticipants(meeting);
       const normalizedEmail = normalizeMeetingEmail(email);
       if (!email) {
@@ -133,6 +133,9 @@ export function registerMeetingHandlers(
       }
       if (!socket.connected) return;
       const room = `meeting:${meetingId}`;
+      if (socket.data.pilotMeeting && socket.data.pilotMeeting !== meetingId) {
+        throw Error("Leave the current capture session first");
+      }
       const members = [...(io.sockets.adapter.rooms.get(room) || [])].filter((id) => id !== socket.id);
       if (members.length >= maxParticipants) {
         socket.emit("meeting:error", {
@@ -190,6 +193,7 @@ export function registerMeetingHandlers(
       leave();
       if (joinedPayload.isHost) cancelHostGrace(room);
       socket.data.meetingRoom = room;
+      socket.data.meetingCaptureMode = meeting.captureMode || "LEGACY";
       socket.data.meetingName = email;
       socket.data.displayName = resolvedSelfName;
       socket.data.isMeetingHost = joinedPayload.isHost;

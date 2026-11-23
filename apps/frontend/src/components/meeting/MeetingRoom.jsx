@@ -118,7 +118,22 @@ function RemoteTile({ peer }) {
   );
 }
 
-function MeetingRoom() {
+function LegacyMeetingRoom({ meetingId }) {
+  const socketRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const [active, setActive] = useState(false);
+  const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, active);
+  return <MeetingRoom socketRef={socketRef} localStreamRef={localStreamRef}
+    liveAudio={liveAudio} setLegacyActive={setActive} />;
+}
+
+function MultiTrackMeetingRoom() {
+  const socketRef = useRef(null);
+  const localStreamRef = useRef(null);
+  return <MeetingRoom multiTrack socketRef={socketRef} localStreamRef={localStreamRef} />;
+}
+
+function MeetingRoom({ multiTrack = false, socketRef, localStreamRef, liveAudio, setLegacyActive }) {
   const t = useT();
   const { meetingId } = useParams();
   const navigate = useNavigate();
@@ -126,8 +141,7 @@ function MeetingRoom() {
 
   const lobbyVideoRef = useRef(null);
   const localVideoRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const socketRef = useRef(null);
+  const multiTrackControls = useRef(null);
   const peersRef = useRef(new Map()); // socketId -> { pc, name, displayName, stream, pendingCandidates }
   const iceConfigRef = useRef(DEFAULT_ICE_CONFIG);
 
@@ -155,6 +169,10 @@ function MeetingRoom() {
 
   const [remotePeers, setRemotePeers] = useState([]);
   const [socketReady, setSocketReady] = useState(false);
+  const [callSocketId, setCallSocketId] = useState(null);
+  const [callEnded, setCallEnded] = useState(false);
+  const [transcriptMount, setTranscriptMount] = useState(null);
+  const [multiTrackInfo, setMultiTrackInfo] = useState(null);
   const [audioAvailable, setAudioAvailable] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState("");
   const [finishing, setFinishing] = useState(false);
@@ -272,7 +290,7 @@ function MeetingRoom() {
       if (kind === "audio") {
         setMicEnabled(existing.enabled);
         setAudioAvailable(existing.readyState === "live");
-        liveAudio.mute(!existing.enabled);
+        liveAudio?.mute(!existing.enabled);
         if (existing.enabled && inRoom) {
           capture.attachLocalStream(
             container,
@@ -297,7 +315,7 @@ function MeetingRoom() {
       if (kind === "audio") {
         setMicEnabled(true);
         setAudioAvailable(newTrack.readyState === "live");
-        liveAudio.mute(false);
+        liveAudio?.mute(false);
         newTrack.addEventListener("ended", () => {
           setAudioAvailable(Boolean(container.getAudioTracks().some((t) => t.readyState === "live")));
         });
@@ -385,7 +403,7 @@ function MeetingRoom() {
     // Start room recording clock immediately at t=0 (even if local mic is currently off!)
     const initialSelfLabel = formatSpeakerLabel(selfEmailRef.current, displayNameRef.current);
     if (initialSelfLabel) seenSpeakersRef.current.add(initialSelfLabel);
-    capture.startSession(initialSelfLabel, localStreamRef.current);
+    if (!multiTrack) capture.startSession(initialSelfLabel, localStreamRef.current);
     setAudioAvailable(Boolean(localStreamRef.current?.getAudioTracks().some((track) => track.readyState === "live")));
     if (localVideoRef.current && localStreamRef.current) {
       localVideoRef.current.srcObject = localStreamRef.current;
@@ -396,6 +414,7 @@ function MeetingRoom() {
     const reconnectPolicy = createSocketReconnectPolicy();
     let reconnectTimer = null;
     setSocketReady(true);
+    setLegacyActive?.(true);
 
     const getOrCreatePeer = (remoteSocketId, remoteEmail, remoteDisplayName = "") => {
       let existing = peersRef.current.get(remoteSocketId);
@@ -557,6 +576,7 @@ function MeetingRoom() {
       directory = {},
     }) => {
       reconnectPolicy.onJoined();
+      setCallSocketId(socket.id);
       setReconnecting(false);
       isHostRef.current = Boolean(isHost);
       setIsHostState(Boolean(isHost));
@@ -686,6 +706,7 @@ function MeetingRoom() {
     });
 
     socket.on("disconnect", (reason) => {
+      setCallSocketId(null);
       for (const entry of peersRef.current.values()) {
         entry.recovery?.dispose();
         entry.pc.close();
@@ -728,6 +749,7 @@ function MeetingRoom() {
       clearTimeout(reconnectTimer);
       setReconnecting(false);
       setSocketReady(false);
+      setLegacyActive?.(false);
       if (!endingRef.current) {
         capture.abort();
       }
@@ -752,10 +774,31 @@ function MeetingRoom() {
     logoutHandle,
     meetingId,
     navigate,
+    multiTrack,
+    setLegacyActive,
+    localStreamRef,
+    socketRef,
   ]);
 
-  const liveAudio = useLiveAudio(socketRef, localStreamRef, meetingId, loggedIn && inRoom && socketReady);
-  const live = useLiveProposals(socketRef, meetingId, loggedIn && inRoom && socketReady);
+  const recordingStatus = multiTrackInfo?.status;
+  const canReadAnalysis = !multiTrack || Boolean(recordingStatus?.operator);
+  const live = useLiveProposals(socketRef, meetingId, loggedIn && inRoom && socketReady && canReadAnalysis && !callEnded);
+
+  useEffect(() => {
+    if (!multiTrack || recordingStatus?.phase !== "FINALIZED" || callEnded) return;
+    endingRef.current = true;
+    for (const entry of peersRef.current.values()) {
+      entry.recovery?.dispose();
+      entry.pc.close();
+    }
+    peersRef.current.clear();
+    setRemotePeers([]);
+    localStreamRef.current?.getTracks().forEach(track => track.stop());
+    setMicEnabled(false);
+    setCameraEnabled(false);
+    socketRef.current?.emit("meeting:leave", meetingId);
+    setCallEnded(true);
+  }, [multiTrack, recordingStatus?.phase, callEnded, meetingId, localStreamRef, socketRef]);
   const { notifications, unseen } = live.state;
   const { markSeen } = live;
 
@@ -816,6 +859,7 @@ function MeetingRoom() {
 
   const roomProps = {
     "data-mia-mode": meetingMode,
+    "data-recording-phase": multiTrack ? multiTrackInfo?.recording?.phase : undefined,
     style: {
       ...accentVars(prefs.meeting.accent),
       "--mt-transcript-size": `${TRANSCRIPT_PX[prefs.meeting.transcriptSize]}px`,
@@ -825,11 +869,30 @@ function MeetingRoom() {
   const canSynthesizeOnExit = isHostState;
 
   const endMeeting = async () => {
+    if (callEnded) {
+      navigate("/workspace?view=meetings");
+      return;
+    }
     if (endingRef.current) return;
     endingRef.current = true;
     setError("");
 
-    if (["RUNNING", "RECONNECTING"].includes(liveAudio.phase)) await liveAudio.stop();
+    if (multiTrack) {
+      try {
+        if (isHostRef.current) {
+          if (!multiTrackControls.current) throw Error("Recording controls are not connected");
+          await multiTrackControls.current.end();
+          showPanel("script");
+          return;
+        }
+        await multiTrackControls.current?.stop();
+      } catch (failure) {
+        setError(failure.message);
+        endingRef.current = false;
+        return;
+      }
+    }
+    if (["RUNNING", "RECONNECTING"].includes(liveAudio?.phase)) await liveAudio.stop();
     if (!isHostRef.current) {
       socketRef.current?.emit("meeting:leave", meetingId);
       socketRef.current?.disconnect();
@@ -963,7 +1026,9 @@ function MeetingRoom() {
             )}
           </div>
           <p className="meeting-lobby-sub">
-            {t("Camera and microphone are")} <strong>{t("off by default")}</strong>{t(". Set your display name so teammates and Gemini AI map your voice to")} {selfEmail || i18nT("your Gmail")}.
+            {t("Camera and microphone are")} <strong>{t("off by default")}</strong>
+            {multiTrack ? t(". Your display name identifies your account in the meeting.") :
+              <>{t(". Set your display name so teammates and Gemini AI map your voice to")} {selfEmail || i18nT("your Gmail")}.</>}
           </p>
 
           {error && (
@@ -1042,22 +1107,22 @@ function MeetingRoom() {
       icon: <Sparkles size={15} />,
       badge: pendingBadge,
       actions: <SoundToggle soundOn={soundOn} onToggle={toggleSound} />,
-      content: (
+      content: canReadAnalysis ? (
         <LivePanel
           live={live}
           meetingId={meetingId}
           onSeekSegment={seekSegment}
           focusCardId={focusCardId}
-          asrRunning={liveAudio.phase === "RUNNING"}
+          asrRunning={multiTrack ? ["CAPTURING", "PCM_SAVED"].includes(multiTrackInfo?.recording?.phase) : liveAudio?.phase === "RUNNING"}
         />
-      ),
+      ) : <p>{t("Only the host and moderators can read live analysis.")}</p>,
     },
     script: {
       title: "Transcript",
       icon: <Captions size={15} />,
       badge: null,
       actions: null,
-      content: (
+      content: multiTrack ? <div ref={setTranscriptMount} className="mt-multitrack-panel" /> : (
         <TranscriptPanel
           liveAudio={liveAudio}
           audioAvailable={audioAvailable}
@@ -1074,11 +1139,14 @@ function MeetingRoom() {
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <strong>{meetingTitle || i18nT("Live Meeting")}</strong>
-            {capture.isRecording && (
+            {!multiTrack && capture.isRecording && (
               <span className="rec-badge" title={t("Multi-track audio recording active")}>
                 <i className="rec-dot" /> {t("REC")} {formatClock(capture.elapsedSec)}
               </span>
             )}
+            {multiTrack && multiTrackInfo?.recording?.phase === "PCM_SAVED" && <span className="rec-badge">
+              <i className="rec-dot" /> {t("Recording")}
+            </span>}
             {projectName && (
               <span className="rec-badge" style={{ background: "#233253", borderColor: "#596be4", color: "#dbe4ff" }}>
                 <FiFolder /> {projectName}
@@ -1086,7 +1154,9 @@ function MeetingRoom() {
             )}
           </div>
           <span>
-            {1 + remotePeers.length} {t("/ 6 connected ·")} {isHostState ? i18nT("Host (saves & analyzes recording)") : i18nT("Participant")}
+            {callEnded ? t("Meeting ended") : (
+              <>{1 + remotePeers.length} {t("/ 6 connected ·")} {isHostState ? (multiTrack ? t("Host") : i18nT("Host (saves & analyzes recording)")) : i18nT("Participant")}</>
+            )}
           </span>
         </div>
         <div className="meeting-header-actions">
@@ -1132,6 +1202,10 @@ function MeetingRoom() {
         </div>
       )}
 
+      {multiTrack && socketReady && socketRef.current && (
+        <MultiTrackRoom sharedSocket={socketRef.current} callSocketId={callSocketId}
+          panel={transcriptMount} controlsRef={multiTrackControls} onStatus={setMultiTrackInfo} />
+      )}
       <MeetingLayout
         layout={layout}
         drawer={drawer}
@@ -1165,7 +1239,7 @@ function MeetingRoom() {
           </main>
         )}
       />
-      <LiveToasts live={live} onView={viewCard} hidden={llmVisible || !prefs.notifications.toasts} />
+      {canReadAnalysis && <LiveToasts live={live} onView={viewCard} hidden={llmVisible || !prefs.notifications.toasts} />}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab="meeting" />
       {chatOpen && (
         <aside className="meeting-chat" aria-label={t("Meeting chat")}>
@@ -1199,6 +1273,7 @@ function MeetingRoom() {
           type="button"
           className={`ctrl-circle ${micEnabled ? "" : "off"}`}
           onClick={() => toggleTrack("audio")}
+          disabled={callEnded}
           aria-label={t("Toggle microphone")}
           title={micEnabled ? i18nT("Mute microphone") : i18nT("Turn on microphone")}
         >
@@ -1208,6 +1283,7 @@ function MeetingRoom() {
           type="button"
           className={`ctrl-circle ${cameraEnabled ? "" : "off"}`}
           onClick={() => toggleTrack("video")}
+          disabled={callEnded}
           aria-label={t("Toggle camera")}
           title={cameraEnabled ? i18nT("Turn off camera") : i18nT("Turn on camera")}
         >
@@ -1247,15 +1323,15 @@ function MeetingRoom() {
           type="button"
           className="leave-pill"
           onClick={endMeeting}
-          aria-label={canSynthesizeOnExit ? i18nT("End and analyze meeting") : i18nT("Leave meeting")}
+          aria-label={multiTrack && canSynthesizeOnExit && !callEnded ? t("End Meeting") : canSynthesizeOnExit && !callEnded ? t("End and analyze meeting") : t("Leave meeting")}
           title={
-            canSynthesizeOnExit
+            multiTrack ? t(callEnded ? "Back to workspace" : canSynthesizeOnExit ? "End Meeting" : "Leave call") : canSynthesizeOnExit
               ? i18nT("Save multi-track recording and run Gemini 3.5 Flash HIGH analysis")
               : i18nT("Leave meeting (Host saves the room recording)")
           }
         >
           <FiPhoneOff />
-          {canSynthesizeOnExit ? i18nT("End & Analyze") : i18nT("Leave call")}
+          {multiTrack ? t(callEnded ? "Back to workspace" : canSynthesizeOnExit ? "End Meeting" : "Leave call") : canSynthesizeOnExit ? i18nT("End & Analyze") : i18nT("Leave call")}
         </button>
       </footer>
     </div>
@@ -1282,5 +1358,5 @@ export default function MeetingRoomEntry() {
   }, [meetingId,loggedIn,navigate]);
   if (resolved?.meetingId !== meetingId) return <p>Loading meeting…</p>;
   if (resolved.error) return <p role="alert">{resolved.error}</p>;
-  return resolved.mode === "MULTITRACK" ? <MultiTrackRoom key={meetingId}/> : <MeetingRoom key={meetingId}/>;
+  return resolved.mode === "MULTITRACK" ? <MultiTrackMeetingRoom key={meetingId}/> : <LegacyMeetingRoom key={meetingId} meetingId={meetingId}/>;
 }

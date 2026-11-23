@@ -216,9 +216,11 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
   function register(socket){
     socket.emit('pilot:config',{enabled:true,rtc:rtcConfig(socket.request.session?.user?.emailId||'')});
     const account=()=>{const e=socket.request.session?.user?.emailId;if(!e||!socket.connected)throw new CaptureError('Authenticated session required',403);return e;};
-    const member=id=>{const s=store.authorize(id,account());if(socket.data.pilotMeeting!==id||!socket.rooms.has(`pilot:${id}`))throw new CaptureError('Join pilot first',403);return s;};
+    const member=id=>{const s=store.authorize(id,account());if(socket.data.pilotMeeting!==id||!socket.rooms.has(`pilot:${id}`)||
+      socket.data.canonicalCapture&&!socket.rooms.has(`meeting:${id}`))throw new CaptureError('Join the meeting first',403);return s;};
     const handle=(event,fn)=>socket.on(event,async(req,reply)=>{try{if(!req||JSON.stringify({...req,pcm:undefined}).length>8192)throw new CaptureError('Control too large',400);const result=await fn(req);reply?.({type:'OK',...result});}catch(e){reply?.({type:'FAILED',message:e.message});}});
     handle('pilot:join',async r=>{const e=account();
+      if(socket.data.meetingRoom&&socket.data.meetingRoom!==`meeting:${r.meeting_id}`)throw new CaptureError('Capture must belong to the joined meeting',403);
       let record=await getMeeting(r.meeting_id);
       if(record.captureMode!=='MULTITRACK')throw Error('Meeting does not accept multi-track capture');
       if(record.captureMode==='MULTITRACK'){
@@ -230,8 +232,23 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
         store.save(state);
       }
-      const authedState=store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;await socket.join(room);if(privileged(authedState,e))await socket.join(`protected:meeting:${r.meeting_id}`);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
-    handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
+      const authedState=store.authorize(r.meeting_id,e);
+      if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');
+      const room=`pilot:${r.meeting_id}`;
+      const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);
+      if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');
+      socket.data.pilotMeeting=r.meeting_id;
+      socket.data.meetingName=e;
+      socket.data.canonicalCapture=Boolean(socket.data.meetingRoom);
+      await socket.join(room);
+      if(privileged(authedState,e))await socket.join(`protected:meeting:${r.meeting_id}`);
+      const peers=socket.data.canonicalCapture?[]:ids
+        .map(id=>io.sockets.sockets.get(id)).filter(peer=>peer&&!peer.data.canonicalCapture)
+        .map(peer=>({id:peer.id,name:peer.request.session.user.emailId}));
+      for(const peer of peers)io.to(peer.id).emit('pilot:peer-joined',{id:socket.id,name:e});
+      return {peers,status:statusFor(r.meeting_id,e,socket.id)};
+    });
+    handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(socket.data.canonicalCapture||!other||other.data.canonicalCapture||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
     function changeTurn(r,action){
       const state=member(r.meeting_id);
       const turn=action(state,account());
