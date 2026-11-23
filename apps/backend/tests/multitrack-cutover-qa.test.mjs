@@ -228,6 +228,81 @@ test("Scenario A & G: New meetings default to MULTITRACK with S01 streaming; Leg
   }
 });
 
+test("Canonical room rejoin retains ACKed PCM and requires a new authorized epoch", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mia-canonical-rejoin-"));
+  const meetingId = randomUUID(), owner = "host@example.test";
+  const meeting = {
+    meetId: meetingId, captureMode: "MULTITRACK", micCapacity: 1,
+    owner: { emailId: owner }, participants: [owner], primaryStreaming: false,
+  };
+  const getMeeting = async id => id === meetingId ? meeting : null;
+  const app = express(), server = http.createServer(app), io = new Server(server);
+  const store = new CaptureStore(root);
+  const pilot = installMultiTrack(app, io, { enabled: true, root: projectRoot, store, getMeeting });
+  const clients = [];
+  io.use((socket, next) => {
+    socket.request.session = { user: { emailId: owner } };
+    next();
+  });
+  io.on("connection", socket => {
+    pilot.register(socket);
+    registerMeetingHandlers(io, socket, getMeeting, { log: {} });
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  async function join() {
+    const connection = client(`http://127.0.0.1:${server.address().port}`, {
+      transports: ["websocket"], forceNew: true, reconnection: false,
+    });
+    clients.push(connection);
+    await new Promise((resolve, reject) => {
+      connection.once("connect", resolve);
+      connection.once("connect_error", reject);
+    });
+    const joined = new Promise(resolve => connection.once("meeting:joined", resolve));
+    connection.emit("meeting:join", { meetingId });
+    await joined;
+    await socketReq(connection, "pilot:join", { meeting_id: meetingId });
+    return connection;
+  }
+  async function begin(socket) {
+    const req = { meeting_id: meetingId };
+    const { turn_id } = await socketReq(socket, "pilot:request-turn", req);
+    await socketReq(socket, "pilot:approve-turn", { ...req, turn_id });
+    return socketReq(socket, "pilot:start", {
+      ...req, turn_id, consent: true, sample_rate: 48000, channels: 1, format: "f32le-interleaved",
+      source_settings: { capture_source: "LOCAL_MIC_ONLY" },
+    });
+  }
+  try {
+    const first = await join();
+    const old = await begin(first);
+    const payload = { meeting_id: meetingId, track_id: old.track_id, sequence: 0,
+      first_sample: 0, graph_frame: 0, pcm: Buffer.alloc(480 * 4) };
+    const ack = await socketReq(first, "pilot:chunk", payload);
+    assert.equal(ack.sample_count, 480);
+    const dropped = new Promise(resolve => first.once("disconnect", resolve));
+    io.sockets.sockets.get(first.id).disconnect(true);
+    await dropped;
+    const returning = await join();
+    assert.equal(io.sockets.adapter.rooms.get(`meeting:${meetingId}`).size, 1);
+    await assert.rejects(socketReq(returning, "pilot:join", { meeting_id: randomUUID() }), /joined meeting/);
+    await assert.rejects(socketReq(returning, "pilot:chunk", payload), /grant|turn|reassignment/i);
+    const fresh = await begin(returning);
+    assert.notEqual(fresh.track_id, old.track_id);
+    assert.equal(fresh.recording_epoch, old.recording_epoch + 1);
+    const [, original] = store.track(meetingId, old.track_id);
+    assert.equal(original.failure, "DISCONNECTED_BEFORE_FLUSH");
+    assert.equal(original.bytes, 480 * 4);
+    assert.equal(store.chunkIndex(original).get(0).sha256, ack.sha256);
+  } finally {
+    for (const connection of clients) connection.close();
+    await new Promise(resolve => io.close(resolve));
+    pilot.close();
+    await store.closeWriters();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML Snapshot Consumer -> real Python transcript_job + GeminiProposalAnalyzer + Validator -> fixture receipt -> Host approval -> End Meeting S02 & failure resilience", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mia-cutover-qa-"));
   const meetingId = randomUUID();

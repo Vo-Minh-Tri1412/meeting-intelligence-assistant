@@ -123,6 +123,12 @@ try{
     for(const r of await matchesDom(current()))observed.set(r.track_id,r);
     return observed.size===2;
   },120000);
+  const hostTrack=store.required(id).tracks.find(t=>t.participant_id===members[0]);
+  const committedBeforeMute=store.chunkIndex(hostTrack).length;
+  assert.equal(await host.read("(()=>{const b=document.querySelector('[aria-label=\"Toggle microphone\"]');if(b?.title!=='Mute microphone')return false;b.click();return true;})()"),true);
+  await until(async()=>store.chunkIndex(hostTrack).length>=committedBeforeMute+4&&host.read("document.querySelector('[aria-label=\"Toggle microphone\"]')?.title==='Turn on microphone'&&document.querySelector('[data-recording-phase=PCM_SAVED]')!==null"));
+  assert.equal(await host.read("Array.from(document.querySelectorAll('details')).some(d=>d.querySelector(':scope > summary')?.textContent==='Advanced QA'&&!d.open)"),true);
+  assert.equal(await pages[1].read("Array.from(document.querySelectorAll('summary')).some(s=>s.textContent==='Advanced QA')"),false);
   await host.click('End Meeting');
   await until(()=>{
     const job=store.required(id).job;
@@ -166,7 +172,7 @@ try{
   assert.equal(await pages[1].read("!!document.querySelector('[aria-label=\"Live S01 transcript\"]')"),false);
   const screen=await host.call('Page.captureScreenshot',{format:'png'});
   fs.writeFileSync(path.join(evidence,'room.png'),Buffer.from(screen.data,'base64'));
-  const report={kind:'NATIVE_WAV_TEST',original_ui:true,fixture_shared_room:true,legacy_events:legacyEvents,meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
+  const report={kind:'NATIVE_WAV_TEST',original_ui:true,fixture_shared_room:true,capture_continued_during_call_mute:true,advanced_qa_access_verified:true,legacy_events:legacyEvents,meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
     playback,external_inference:'GEMINI_NOT_CONFIGURED',batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
     merge:JSON.parse(fs.readFileSync(path.join(store.dir(id),'merged_transcript.json'))).status,physical_microphones:'NOT_EXECUTED'};
   fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(report,null,2));
