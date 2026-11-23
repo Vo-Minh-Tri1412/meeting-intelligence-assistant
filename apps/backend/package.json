@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "nodemon app.js",
+    "start:fixture": "node scripts/start-fixture.js",
     "list-users": "node scripts/list-users.js",
     "reset-password": "node scripts/reset-password.js",
     "test": "node --test --test-concurrency=1 tests/*.test.mjs"

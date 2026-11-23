@@ -1,6 +1,7 @@
 import { meets } from "../config/mongoCollections.js";
 import { validEmail, validString, validUUID } from "../utils/validatiton.js";
 import hash from "../utils/encryption.js";
+import { fixtureModeEnabled } from "../config/fixtureMode.js";
 
 export const MAX_MEETING_PARTICIPANTS = 6;
 
@@ -42,7 +43,7 @@ export const storeMeetId = async (
   emailId = validEmail(emailId);
   meetId = validUUID(meetId);
   password = validString(password, "password", 6);
-  password = await hash.generateHash(password);
+  password = fixtureModeEnabled() ? password : await hash.generateHash(password);
 
   const capture = captureSettings(micCapacity);
   const extraEmails = [];

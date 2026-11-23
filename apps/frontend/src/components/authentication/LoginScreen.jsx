@@ -5,6 +5,7 @@ import { listAccountsApiCall, loginApiCall, switchAccountApiCall } from "../../s
 import { useAuth } from "../conextAPI/authContext";
 import { useI18n } from "../../i18n/I18nProvider";
 import { accountInitials, accountLabel } from "../shell/accounts";
+import { resolveBackendOrigin } from "../../service/backendOrigin";
 
 const LoginForm = () => {
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ const LoginForm = () => {
   const [message, setMessage] = useState(location.state?.message || "");
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState([]);
+  const [fixtureAccounts, setFixtureAccounts] = useState([]);
   const { loggedIn, loginHandle } = useAuth();
   const { register, handleSubmit, formState: { errors } } = useForm();
 
@@ -26,6 +28,13 @@ const LoginForm = () => {
   // Accounts saved in this browser (other than the signed-in one) can continue without a password.
   useEffect(() => {
     listAccountsApiCall().then((list) => setSaved(list.filter((account) => !account.current))).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    fetch(`${resolveBackendOrigin()}/user/fixture-accounts`, { credentials: "include" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => setFixtureAccounts(Array.isArray(data?.accounts) ? data.accounts : []))
+      .catch(() => setFixtureAccounts([]));
   }, []);
 
   const enter = (emailId) => {
@@ -44,6 +53,18 @@ const LoginForm = () => {
     } catch (requestError) {
       setError(tServer(requestError.response?.data?.msg) || t("Could not switch account."));
       setSaved((list) => list.filter((item) => item.emailId !== account.emailId));
+      setSubmitting(false);
+    }
+  };
+
+  const continueWithFixture = async (account) => {
+    try {
+      setError("");
+      setSubmitting(true);
+      await loginApiCall({ emaildId: account.emailId, password: account.password });
+      enter(account.emailId);
+    } catch (requestError) {
+      setError(tServer(requestError.response?.data?.msg) || t("Unable to log in. Check that the backend is running."));
       setSubmitting(false);
     }
   };
@@ -83,6 +104,34 @@ const LoginForm = () => {
           <p className="auth-subtitle">
             {addingAccount ? t("Connect a different workspace account.") : t("Sign in to continue your meeting flow.")}
           </p>
+
+          {fixtureAccounts.length > 0 && !addingAccount && (
+            <div className="auth-accounts">
+              <p className="auth-label">{t("Continue as")}</p>
+              <div className="space-y-2">
+                {fixtureAccounts.map((account) => (
+                  <button
+                    key={account.emailId}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => continueWithFixture(account)}
+                    className="auth-account-item disabled:opacity-50"
+                  >
+                    <span className="auth-account-avatar">
+                      {accountInitials(account)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-medium">{account.displayName}</span>
+                      <span className="block truncate text-xs opacity-70">
+                        {account.emailId} · {t("Password")}: {account.password}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="auth-divider">{t("or sign in with another account")}</p>
+            </div>
+          )}
 
           {saved.length > 0 && !addingAccount && (
             <div className="auth-accounts">

@@ -1,4 +1,5 @@
 import { getMeetingParticipants, MAX_MEETING_PARTICIPANTS, normalizeMeetingEmail } from "../data/meets.js";
+import { fixtureModeEnabled } from "../config/fixtureMode.js";
 
 /** Dependency-injected join use case, with authorization before session mutation (up to 6 participants). */
 export function createMeetingJoin({
@@ -52,7 +53,10 @@ export function createMeetingJoin({
         if (meeting.captureMode !== 'MULTITRACK' && roster.length >= maxParticipants) {
           return res.status(403).json({ msg: "Meeting is full" });
         }
-        if (!await comparePassword(password, meeting.password)) {
+        const passwordMatches = fixtureModeEnabled()
+          ? password === meeting.password
+          : await comparePassword(password, meeting.password);
+        if (!passwordMatches) {
           return res.status(403).json({ msg: "Incorrect meeting ID or password" });
         }
         await claimParticipant(meetingId, email);

@@ -1,10 +1,18 @@
 import { MongoClient } from 'mongodb';
 import { mongoConfig } from './settings.js';
+import { fixtureModeEnabled } from './fixtureMode.js';
+import { createMemoryCollection, seedFixtureData } from './memoryCollection.js';
 
 let _connection = undefined;
 let _db = undefined;
 
 const dbConnection = async () => {
+  if (fixtureModeEnabled()) {
+    seedFixtureData();
+    return {
+      collection: (name) => createMemoryCollection(name),
+    };
+  }
   if (!_connection) {
     _connection = await MongoClient.connect(mongoConfig.serverUrl, {
       serverSelectionTimeoutMS: 1500,

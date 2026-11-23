@@ -18,6 +18,29 @@ Useful admin commands:
 - List all known users: `npm --prefix apps/backend run list-users`
 - Reset a user password: `npm --prefix apps/backend run reset-password`
 
+## MongoDB-free fixture mode
+
+Start the backend and frontend with in-memory test data:
+
+```powershell
+npm --prefix apps/backend run start:fixture
+npm --prefix apps/frontend run dev
+```
+
+No MongoDB or Redis server is required in this mode. Data is reset whenever the backend starts.
+
+Test accounts:
+
+| Name | Email | Password |
+| --- | --- | --- |
+| AAA | `aaa@test.local` | `aaa` |
+| BBB | `bbb@test.local` | `bbb` |
+| CCC | `ccc@test.local` | `ccc` |
+
+Fixture meeting ID: `11111111-1111-4111-8111-111111111111`
+
+Fixture meeting password: `123456`
+
 Default port: 8000 (serves SPA + REST + Socket.IO on one port; pair with `scripts/start_public_host.ps1` for a public HTTPS Cloudflare tunnel).
 `POST /meeting/join` verifies the password before claiming a participant slot (up to 6 participants).
 Socket room entry checks MongoDB membership; targeted `{ to, from }` mesh signaling and chat are scoped to the joined room, admitting up to six connected sockets. Account expiry clears frontend auth

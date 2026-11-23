@@ -3,12 +3,50 @@ import hash from "../utils/encryption.js";
 import { validEmail, validPassword } from "../utils/validatiton.js";
 import { forgetAccount, rememberAccount } from "../accounts/savedAccounts.js";
 import { accountTokens } from "../accounts/defaultTokens.js";
+import { FIXTURE_ACCOUNTS, fixtureModeEnabled } from "../config/fixtureMode.js";
+import { users } from "../config/mongoCollections.js";
+
+export const getFixtureAccounts = async (_req, res) => {
+  if (!fixtureModeEnabled()) {
+    return res.status(404).json({ msg: "Fixture accounts are disabled." });
+  }
+  return res.json({
+    accounts: FIXTURE_ACCOUNTS.map(({ emailId, displayName, password }) => ({
+      emailId,
+      displayName,
+      password,
+    })),
+  });
+};
 
 export const postLogin = async(req, res)=>{  
     console.log("login route")
              
     //validate the input
     let {emaildId: email, password} = req.body;
+
+    if (fixtureModeEnabled()) {
+        email = String(email || "").trim().toLowerCase();
+        password = String(password || "").trim();
+        const fixture = FIXTURE_ACCOUNTS.find(
+            (account) => account.emailId === email && account.password === password,
+        );
+        if (!fixture) {
+            return res.status(400).json({ msg: "Email id or password is incorrect" });
+        }
+        req.session.user = {
+            emailId: fixture.emailId,
+            id: fixture.emailId,
+            displayName: fixture.displayName,
+        };
+        await rememberAccount(accountTokens, req, res, fixture.emailId).catch((error) => {
+            console.warn("Could not remember fixture account:", error.message);
+        });
+        return res.status(200).json({
+            status: "login successful",
+            user: { emailId: fixture.emailId, displayName: fixture.displayName },
+        });
+    }
 
     try { 
         email = validEmail(email);
@@ -55,6 +93,27 @@ export const postLogin = async(req, res)=>{
 export const postSignup = async(req, res)=>{
     //validate the input
     let {emaildId: email, password, displayName} = req.body;
+    if (fixtureModeEnabled()) {
+        email = String(email || "").trim().toLowerCase();
+        password = String(password || "").trim();
+        displayName = cleanDisplayName(displayName);
+        if (!email || !password) {
+            return res.status(400).json({ msg: "Provide an email and password." });
+        }
+        try {
+            await getUser(email);
+            return res.status(409).json({ msg: "This email is already registered. Please log in instead." });
+        } catch (error) {
+            if (error?.code !== "USER_NOT_FOUND") throw error;
+        }
+        await (await users()).insertOne({
+            emailId: email,
+            displayName,
+            password,
+            meetId: "",
+        });
+        return res.status(201).json({ msg: "sign up successful" });
+    }
     try {
         email = validEmail(email);
         password = validPassword(password);  

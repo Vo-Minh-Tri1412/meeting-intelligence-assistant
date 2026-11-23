@@ -1,5 +1,6 @@
 import { createClient } from 'redis';
 import './settings.js';
+import { fixtureModeEnabled } from './fixtureMode.js';
 
 /**
  * Reconnect policy for the session store connection.
@@ -41,6 +42,9 @@ client.on('error', (error) => {
 
 
 export const getRedisClient = async()=>{
+        if (fixtureModeEnabled()) {
+                return null;
+        }
         if (client.isReady) {
                 return client;
         }
