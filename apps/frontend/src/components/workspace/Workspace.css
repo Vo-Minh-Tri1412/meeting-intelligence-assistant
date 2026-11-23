@@ -27,3 +27,6 @@
 .workspace-main{height:100%;overflow-y:auto;overscroll-behavior:contain}
 .nav-members{margin:2px 0 8px 14px;padding:4px 0 6px 14px;border-left:1px solid #2b3b59}
 .nav-members .team-label{margin:6px 0 8px}.nav-members .mini-person{margin:8px 0}.nav-members .sidebar-empty{margin:4px 0}
+/* Avatar menu: keep the header (and its dropdown) above the animated content below it.
+   .workspace-view-content is its own stacking context (will-change), painted after the header. */
+.workspace-header{position:relative;z-index:2}
