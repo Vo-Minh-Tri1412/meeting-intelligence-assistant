@@ -44,3 +44,7 @@ The host opens **S02 Live Shadow · Host QA** in the existing Meeting UI. The ho
 | Crop onset to completed analysis p95 ≤ 30 s | Requires real ML inference |
 
 For quality, use the identical verified PCM for production S01, S02 on the exact S01 crops, S02 with cap 8 and S02 with cap 10. Score pooled Word-WER and its substitution/deletion/insertion counts on the full assigned reference. Record empty outputs, genuine versus generated repetitions, and errors near natural and forced boundaries. Preserve capture excerpts and references outside Git. The config accepts 8 and 10 seconds for live QA. Use 12 seconds as a direct inference edge probe.
+
+The local native committed-PCM smoke run fed the same 1,344,000 samples at 48 kHz to each of two tracks under each cap. Each policy finalized all source samples and returned 24 nonempty rows. Its source and context boundaries can be inspected in the shadow journal. Neither cap was exercised by a forced boundary on those WAV excerpts. The run establishes native PCM processing and sample accounting for those inputs. It provides no labeled WER or paced browser latency evidence.
+
+In a loopback Chrome run, the shadow worker continued writing FINALs while the S01 subprocess reported a processing deadline. For shadow-enabled QA the harness records S01 progress separately, exports the shadow observation before End Meeting, and still checks Batch and playback when those steps complete. Production latency and coexistence under sustained real capture remain pilot gates.

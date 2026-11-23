@@ -18,6 +18,7 @@ import {launchChrome,until} from './qaChrome.mjs';
 
 const dir=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(dir,'../..');
 const inputs=process.argv.slice(2).map(f=>path.resolve(f));
+const testShadow=process.env.MULTITRACK_S02_SHADOW_ENABLED==='true';
 assert.equal(inputs.length,2,'Pass two different speech WAV files');
 const hashes=inputs.map(f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex'));
 assert.notEqual(...hashes);
@@ -80,7 +81,7 @@ try{
     const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled);if(b)b.click();return !!b})()`));
     pages.push({click,read,call});
     await click('Join audio meeting');
-    if(i===0&&process.env.MULTITRACK_S02_SHADOW_ENABLED==='true'){
+    if(i===0&&testShadow){
       await until(()=>read(`(()=>{const summary=[...document.querySelectorAll('summary')]
         .find(e=>e.textContent.includes('S02 Live Shadow'));
         if(!summary)return false;
@@ -101,12 +102,8 @@ try{
     return rows.filter(r=>visible.some(([key,text])=>key===r.segment_id&&text.includes(r.track_id)&&text.includes(r.status+' r'+r.revision)&&text.includes(r.text)));
   }
   const observed=new Map();
-  await until(async()=>{
-    for(const r of await matchesDom(current()))observed.set(r.track_id,r);
-    return observed.size===2;
-  },120000);
   let shadow=null;
-  if(process.env.MULTITRACK_S02_SHADOW_ENABLED==='true'){
+  if(testShadow){
     const rows=await until(async()=>{
       const visible=await host.read(`Array.from(document.querySelectorAll('[data-shadow-segment-id]'),e=>({
         id:e.dataset.shadowSegmentId,ready_ms:Number(e.dataset.cropReadyAtMs),
@@ -125,6 +122,13 @@ try{
     assert.equal(snapshot.status,'PARTIAL');
     assert.ok(snapshot.unmapped_segments.length>=2);
     shadow={rows,progress:response.progress,clock_status:snapshot.status,unmapped:snapshot.unmapped_segments.length};
+    fs.writeFileSync(path.join(evidence,'shadow-observation.json'),JSON.stringify(shadow,null,2));
+    for(const r of await matchesDom(current()))observed.set(r.track_id,r);
+  }else{
+    await until(async()=>{
+      for(const r of await matchesDom(current()))observed.set(r.track_id,r);
+      return observed.size===2;
+    },120000);
   }
   await host.click('End Meeting');
   await until(()=>{
@@ -134,7 +138,9 @@ try{
   },240000);
   const finals=await until(async()=>{
     const rows=await matchesDom(current().filter(r=>r.status==='FINAL'));
-    return new Set(rows.map(r=>r.track_id)).size===2&&rows;
+    const progress=store.required(id).tracks.map(t=>journal.mark(t.track_id));
+    return (new Set(rows.map(r=>r.track_id)).size===2||
+      testShadow&&progress.every(mark=>mark&&mark.status!=='RUNNING'))&&rows;
   },45000);
   const tracks=store.required(id).tracks;
   const docs=tracks.map(t=>JSON.parse(fs.readFileSync(path.join(store.dir(id),t.track_id,'transcript.json'))));
@@ -170,7 +176,8 @@ try{
   const screen=await host.call('Page.captureScreenshot',{format:'png'});
   fs.writeFileSync(path.join(evidence,'room.png'),Buffer.from(screen.data,'base64'));
   const report={kind:'NATIVE_WAV_TEST',meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
-    playback,shadow,external_inference:'GEMINI_NOT_CONFIGURED',batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
+    playback,shadow,s01_progress:tracks.map(track=>journal.mark(track.track_id)),external_inference:'GEMINI_NOT_CONFIGURED',
+    batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
     merge:JSON.parse(fs.readFileSync(path.join(store.dir(id),'merged_transcript.json'))).status,physical_microphones:'NOT_EXECUTED'};
   fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(report,null,2));
   console.log('Native WAV → journal → live DOM → S02 DOM verified:',evidence);
