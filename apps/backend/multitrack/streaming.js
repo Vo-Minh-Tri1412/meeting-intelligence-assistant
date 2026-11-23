@@ -166,7 +166,9 @@ export class StreamingWorker {
             const raw=await readChunkAsync(this.store.dir(id),track,chunk,lease.generation);
             source={inline:raw.toString('base64'),length:raw.length,sha256:chunk.sha256};
           }
-          const result=await this.call({profile:Boolean(this.store.observe),track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
+          const diagnostics=process.env.MULTITRACK_S01_DIAGNOSTICS==='true'&&(eof||gap||item.seq%10===0);
+          const result=await this.call({profile:Boolean(this.store.observe),diagnostics,track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
+            ambient_warmup:track.s01_ambient_warmup===true,
             ...source});
           if(result.error)throw Error(result.error);
           if(item.contiguousEnd!=null)result.finalized=Math.min(result.finalized,item.contiguousEnd);
@@ -186,6 +188,10 @@ export class StreamingWorker {
               item.replayMark=null;
             }
           }else journal.commit(track,result,item.seq,item.cursor,status);
+          if(diagnostics&&result.vad_diagnostics){
+            console.info('S01 diagnostics',JSON.stringify({track_id:key,seq:item.seq,eof,
+              processed:item.processed,finalized:item.finalized,...result.vad_diagnostics}));
+          }
           const backlog_s=Math.max(0,(this.store.chunkIndex(track).highEnd??track.bytes/(4*track.channels))-item.processed)/track.sample_rate;
           this.store.observe?.({stage:'asr',track:key,seq:item.seq,eof,worker:result.timings_ms,cpu:result.worker_cpu_ms,rss:result.worker_rss,
             dispatch_ms:returned-dispatch,journal_ms:performance.now()-returned,processed:item.processed,finalized:item.finalized,

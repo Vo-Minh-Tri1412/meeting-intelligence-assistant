@@ -363,6 +363,21 @@ def test_digital_silence_then_voiced_speech_onset_protected():
     assert out_sp.snr_db[0, 0] > 30.0  # High SNR speech preserved!
 
 
+def test_mic_warmup_measures_low_flatness_ambient_after_digital_silence():
+    config = NoiseConfig(bootstrap_speech_after_silence=False)
+    est = NoiseEstimator(config=config)
+    zeros = est.update(feats(np.zeros((4, 5), dtype=np.float32), np.zeros(5, dtype=np.float32)))
+    assert zeros.warmup.all()
+    # Low-frequency room noise matches the fast bootstrap's voiced-speech signature.
+    ambient = np.array([[0.04], [0.006], [0.0005], [0.0001]], dtype=np.float32)
+    power = np.repeat(ambient, config.init_frames + 2, axis=1)
+    out = est.update(feats(power, np.full(power.shape[1], 0.02, dtype=np.float32)))
+    assert out.warmup[:config.init_frames].all()
+    assert not out.warmup[config.init_frames:].any()
+    np.testing.assert_allclose(est.noise_floor, ambient[:, 0])
+    np.testing.assert_allclose(out.snr_db[:, config.init_frames:], 0.0)
+
+
 def test_digital_silence_then_fricative_onset_protected():
     """DEFECT-A constraint: Digital silence followed by unvoiced fricative (/s/, /x/).
     High-frequency energy in Band 3 must NOT be learned as noise floor."""

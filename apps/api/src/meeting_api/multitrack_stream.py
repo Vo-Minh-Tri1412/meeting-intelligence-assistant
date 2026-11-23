@@ -12,6 +12,7 @@ from scipy.signal import firwin, resample_poly
 
 from meeting_audio.asr.backends.sherpa_streaming import SherpaZipformerStreamingBackend
 from meeting_audio.asr.config import CanonicalASRConfig
+from meeting_audio.vad.noise_estimator import NoiseConfig
 from meeting_audio.vad.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
 
 
@@ -49,7 +50,10 @@ class Track:
         self.backend = backend
         self.rate = msg['rate']
         self.resampler = SourceResampler(self.rate)
-        self.vad = StreamingAudioHandoffBuffer(sample_rate=16000)
+        self.vad = StreamingAudioHandoffBuffer(
+            sample_rate=16000,
+            noise_config=NoiseConfig(bootstrap_speech_after_silence=not msg.get('ambient_warmup', False)),
+        )
         self.decoder = self.active = None
         self.revisions = {}
         self.provisional = {}
@@ -67,6 +71,38 @@ class Track:
         self.revisions[key] = self.revisions.get(key,0)+1
         return dict(key=key,revision=self.revisions[key],source_sample_start=round(left*self.rate/16000),
                     source_sample_end=min(self.source_cursor,round(right*self.rate/16000)),text=text,status=status)
+
+    def diagnostics(self, rows):
+        session = self.vad._adapter._session
+        sm = session._sm
+
+        def source_frame(frame):
+            return self.origin + round(frame * sm.hop_seconds * self.rate) if frame is not None else None
+
+        return {
+            'vad_state': sm.state.name,
+            'vad_frames': sm.frame_index,
+            'noise_ready': session._est._ready,
+            'noise_floor': session._est._floor.tolist(),
+            'noise_frozen_frames': session._est._frozen.tolist(),
+            'candidate_start_source_sample': source_frame(sm._cand_start),
+            'active_start_source_sample': source_frame(sm._active_start),
+            'pending_start_source_sample': source_frame(sm._pending_seg[0]) if sm._pending_seg else None,
+            'pending_end_source_sample': source_frame(sm._pending_seg[1]) if sm._pending_seg else None,
+            'pending_post_roll_spans': self.vad.pending_span_count,
+            'finalized_vad_crops': self.vad.emitted_segment_count,
+            'source_cursor': self.origin + self.source_cursor,
+            'run_origin_source_sample': self.origin,
+            'resampled_cursor_16k': self.vad.next_sample_index,
+            'decoder_cursor_16k': self.decoder.next_sample_index if self.decoder else None,
+            'current_hypothesis_chars': len(self.last_text or ''),
+            'nonempty_partial_rows': sum(
+                row['status'] == 'PARTIAL' and row.get('disposition') != 'RETRACTED' and bool(row['text'].strip())
+                for row in rows
+            ),
+            'nonempty_final_rows': sum(row['status'] == 'FINAL' and bool(row['text'].strip()) for row in rows),
+            'empty_final_rows': sum(row['status'] == 'FINAL' and not row['text'].strip() for row in rows),
+        }
 
     def process(self, msg):
         started = time.perf_counter()
@@ -210,6 +246,8 @@ def main():
                     tracks[tid]=Track(backend,msg)
                 response=tracks[tid].process(msg)
                 response['rows']=previous_rows+response['rows']
+                if msg.get('diagnostics'):
+                    response['vad_diagnostics'] = tracks[tid].diagnostics(response['rows'])
                 if msg['eof']:
                     tracks.pop(tid).close_source()
             except Exception as exc:

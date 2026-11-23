@@ -7,7 +7,7 @@ import pytest
 from scipy.signal import resample_poly
 
 from experiments.participant_tracks_phase3_1 import resumable_batch
-from meeting_api.multitrack_stream import SourceResampler
+from meeting_api.multitrack_stream import SourceResampler, Track
 
 
 @pytest.mark.parametrize('rate', [8000, 16000, 22050, 32000, 44100, 48000, 96000])
@@ -22,6 +22,27 @@ def test_streaming_resampler_chunk_invariance(rate):
     )
     expected = audio if rate == 16000 else resample_poly(audio, r.up, r.down, window=r.kernel)
     np.testing.assert_allclose(actual, expected, atol=2e-6)
+
+
+def test_track_diagnostics_keep_source_origin_and_count_only_nonempty_text():
+    track = Track(None, {'rate': 48000, 'first': 9600, 'ambient_warmup': True})
+    legacy = Track(None, {'rate': 48000, 'first': 0})
+    assert not track.vad._adapter._session._est.config.bootstrap_speech_after_silence
+    assert legacy.vad._adapter._session._est.config.bootstrap_speech_after_silence
+
+    result = track.process({'first': 9600, 'eof': True})
+    assert result == {'rows': [], 'processed': 9600, 'finalized': 9600}
+    diagnostics = track.diagnostics([
+        {'status': 'FINAL', 'text': ''},
+        {'status': 'FINAL', 'text': 'private words'},
+        {'status': 'PARTIAL', 'text': 'withdrawn', 'disposition': 'RETRACTED'},
+    ])
+    assert diagnostics['vad_state'] == 'SILENCE'
+    assert diagnostics['source_cursor'] == diagnostics['run_origin_source_sample'] == 9600
+    assert diagnostics['active_start_source_sample'] is None
+    assert diagnostics['nonempty_final_rows'] == diagnostics['empty_final_rows'] == 1
+    assert diagnostics['nonempty_partial_rows'] == 0
+    assert 'private words' not in json.dumps(diagnostics)
 
 
 def test_cleanup_retains_held_and_unknown_scratch(tmp_path):
