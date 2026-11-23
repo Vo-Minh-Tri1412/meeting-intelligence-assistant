@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -125,8 +126,8 @@ def source_pcm16(directory, track):
 @contextmanager
 def open_working(file, track, virtual):
     if not virtual or file.stat().st_size <= AudioSettings().max_upload_bytes:
-        with open_wav(file, AudioSettings()) as pair:
-            yield pair
+        with open_wav(file, AudioSettings()) as (reader, info):
+            yield reader, replace(info, sample_rate=16000)
         return
     with sf.SoundFile(file) as stream:
         if stream.subtype != 'PCM_16' or (stream.frames, stream.channels, stream.samplerate) != (
@@ -146,5 +147,5 @@ def open_working(file, track, virtual):
         rate = stream.samplerate
         yield (
             PCM16Reader(),
-            WavInfo(rate, rate if rate in (8000, 16000) else 16000, stream.channels, stream.frames),
+            WavInfo(rate, 16000, stream.channels, stream.frames),
         )

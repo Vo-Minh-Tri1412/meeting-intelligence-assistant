@@ -4,11 +4,15 @@ import hash from "../utils/encryption.js";
 
 export const MAX_MEETING_PARTICIPANTS = 6;
 
+export function multiTrackCaptureEnabled() {
+  const setting = String(process.env.MULTITRACK_CAPTURE_ENABLED ?? "true").trim().toLowerCase();
+  if (!["true", "false", "1", "0"].includes(setting)) throw Error("Invalid MULTITRACK_CAPTURE_ENABLED");
+  return setting === "true" || setting === "1";
+}
+
 export function captureSettings(requestedCapacity) {
-  const enabled = process.env.MULTITRACK_PRIMARY_ENABLED === "true";
-  if (!enabled) return {captureMode: "LEGACY"};
-  if (process.env.MULTITRACK_CAPTURE_ENABLED !== "true") throw Error("Multi-track capture unavailable");
-  const limit = Number(process.env.MULTITRACK_MIC_CAPACITY || 2);
+  if (!multiTrackCaptureEnabled()) throw Error("Multi-track capture unavailable: check MULTITRACK_CAPTURE_ENABLED");
+  const limit = Number(process.env.MULTITRACK_MIC_CAPACITY || 5);
   const capacity = requestedCapacity ?? limit;
   if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(capacity) || capacity < 1 || capacity > limit) {
     throw Error("Invalid microphone capacity");
@@ -51,7 +55,6 @@ export const storeMeetId = async (
     } catch {
       /* ignore invalid optional member email */
     }
-    if (capture.captureMode === 'LEGACY' && 1 + extraEmails.length >= MAX_MEETING_PARTICIPANTS) break;
   }
 
   const participants = [emailId, ...extraEmails];
