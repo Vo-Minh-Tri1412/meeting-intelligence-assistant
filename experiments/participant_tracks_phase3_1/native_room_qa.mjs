@@ -11,6 +11,8 @@ import {createServer as viteServer} from '../../apps/frontend/node_modules/vite/
 import {captureModeHandler} from '../../apps/backend/controllers/captureMode.js';
 import {createLiveAnalyzer} from '../../apps/backend/live/analyzer.js';
 import {registerLiveHandlers} from '../../apps/backend/live/socketHandlers.js';
+import {registerMeetingHandlers} from '../../apps/backend/websocket/meetingHandlers.js';
+import {createAudioRelay} from '../../apps/backend/websocket/audioHandlers.js';
 import {captureSettings} from '../../apps/backend/data/meets.js';
 import {installMultiTrack} from '../../apps/backend/multitrack/service.js';
 import {CaptureStore} from '../../apps/backend/multitrack/store.js';
@@ -24,7 +26,7 @@ assert.notEqual(...hashes);
 const evidence=path.join(dir,'private_evidence','room-'+Date.now());
 fs.mkdirSync(evidence,{recursive:true});
 const id=randomUUID(), members=['host@example.test','speaker@example.test'];
-const record={meetId:id,owner:{emailId:members[0]},participants:members,...captureSettings(2)};
+const record={meetId:id,name:'Original meeting QA',owner:{emailId:members[0]},participants:members,...captureSettings(2)};
 const getMeeting=async key=>key===id?record:null;
 const store=new CaptureStore(path.join(evidence,'capture'));
 const app=express(),server=http.createServer(app);
@@ -37,14 +39,25 @@ app.use((req,res,next)=>{
 });
 io.use((s,next)=>{s.request.session={user:{emailId:identity(s.request)}};next();});
 app.get('/meeting/:id/capture-mode',captureModeHandler(getMeeting));
+app.get('/meeting/workspace',(req,res)=>res.json({
+  user:{emailId:identity(req),displayName:identity(req)===members[0]?'QA Host':'QA Speaker'},
+  meetings:[record],projects:[],memberDirectory:{},
+}));
+app.get('/meeting/ice-config',(_,res)=>res.json({iceServers:[]}));
+app.get('/user/preferences',(_,res)=>res.json({}));
 const liveAnalyzer=createLiveAnalyzer({
   io, loadMeeting:getMeeting, geminiConfigured:false, autoByDefault:false,
   store:{loadCards:async()=>[],listRuns:async()=>[]},
   runJob:async()=>{throw Error('Unexpected external analysis in credential-free QA');},
 });
 const pilot=installMultiTrack(app,io,{root,store,enabled:true,liveDemoEnabled:true,getMeeting,liveAnalyzer,mlConsumerOptions:{fixture:true}});
+const relay=createAudioRelay(io,{enabled:true,url:'ws://127.0.0.1:1/unused',secret:'fixture-only'.repeat(3),timeoutMs:1000});
+const legacyEvents=[];
 io.on('connection',socket=>{
   pilot.register(socket);
+  const onLeave=relay.register(socket);
+  socket.onAny(event=>{if(event==='audio:start'||event==='audio:frame')legacyEvents.push(event);});
+  registerMeetingHandlers(io,socket,getMeeting,{onLeave});
   registerLiveHandlers(socket,liveAnalyzer,{loadMeeting:getMeeting,verifyApplied:async()=>null});
 });
 const browsers=[],pages=[];
@@ -62,6 +75,7 @@ try{
     browsers.push(browser);
     const {cdp}=browser;
     await cdp.call('Browser.setPermission',{permission:{name:'microphone'},setting:'granted'});
+    await cdp.call('Browser.setPermission',{permission:{name:'camera'},setting:'granted'});
     const {targetId}=await cdp.call('Target.createTarget',{url:'about:blank'});
     const {sessionId}=await cdp.call('Target.attachToTarget',{targetId,flatten:true});
     const call=(method,params={})=>cdp.call(method,params,sessionId);
@@ -76,14 +90,29 @@ try{
     };
     const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled);if(b)b.click();return !!b})()`));
     pages.push({click,read,call});
-    await click('Join audio meeting');
+    await click('Mic: OFF');
+    await until(()=>read("document.body.innerText.includes('Mic: ON')"));
+    await click('Camera: OFF');
+    await until(()=>read("document.body.innerText.includes('Camera: ON')"));
+    await click('Join meeting room');
+    await until(()=>read("!!document.querySelector('.meeting-controls')"));
+    await read("(()=>{if(!document.querySelector('.mt-multitrack-panel'))document.querySelector('[aria-label=\"Show/hide transcript\"]').click()})()");
     await click('Raise hand');
     await pages[0].click('Approve');
     await read("document.querySelector('input[type=checkbox]').click()");
     await click('Authorize and start recording');
-    await until(()=>read("document.body.innerText.includes('Local microphone recording: PCM_SAVED')"));
+    await until(()=>read("document.querySelector('[data-recording-phase=PCM_SAVED]')!==null"));
   }
+  const shared=io.sockets.adapter.rooms.get('meeting:'+id);
+  assert.equal(shared?.size,2);
+  for(const page of pages){
+    await until(()=>page.read("Array.from(document.querySelectorAll('.video-tile:has(audio) video')).some(e=>e.srcObject?.getAudioTracks().some(t=>t.readyState==='live'&&!t.muted)&&e.srcObject?.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted))&&document.querySelectorAll('.video-tile').length===2"));
+  }
+  assert.deepEqual(legacyEvents,[]);
   const host=pages[0], journal=store.streaming.journal(id);
+  await host.click('LLM assistant');
+  await until(()=>host.read("document.body.innerText.includes('GEMINI_NOT_CONFIGURED')"));
+  await host.click('Transcript');
   function current(){return journal.db.prepare('SELECT row FROM latest_events').all().map(x=>JSON.parse(x.row)).filter(r=>r.disposition!=='RETRACTED'&&r.text.trim());}
   async function matchesDom(rows){
     const visible=await host.read("Array.from(document.querySelectorAll('[aria-label=\"Live S01 transcript\"] [data-segment-id]'),e=>[e.dataset.segmentId,e.textContent])");
@@ -94,6 +123,12 @@ try{
     for(const r of await matchesDom(current()))observed.set(r.track_id,r);
     return observed.size===2;
   },120000);
+  const hostTrack=store.required(id).tracks.find(t=>t.participant_id===members[0]);
+  const committedBeforeMute=store.chunkIndex(hostTrack).length;
+  assert.equal(await host.read("(()=>{const b=document.querySelector('[aria-label=\"Toggle microphone\"]');if(b?.title!=='Mute microphone')return false;b.click();return true;})()"),true);
+  await until(async()=>store.chunkIndex(hostTrack).length>=committedBeforeMute+4&&host.read("document.querySelector('[aria-label=\"Toggle microphone\"]')?.title==='Turn on microphone'&&document.querySelector('[data-recording-phase=PCM_SAVED]')!==null"));
+  assert.equal(await host.read("Array.from(document.querySelectorAll('details')).some(d=>d.querySelector(':scope > summary')?.textContent==='Advanced QA'&&!d.open)"),true);
+  assert.equal(await pages[1].read("Array.from(document.querySelectorAll('summary')).some(s=>s.textContent==='Advanced QA')"),false);
   await host.click('End Meeting');
   await until(()=>{
     const job=store.required(id).job;
@@ -133,11 +168,11 @@ try{
   }))`);
   assert.deepEqual(playback.map(p=>p.track).sort(),tracks.map(t=>t.track_id).sort());
   assert.ok(playback.every(p=>p.status===206 && p.format==='WAVE' && p.advanced));
-  await until(()=>host.read("document.body.innerText.includes('GEMINI_NOT_CONFIGURED')"));
+  assert.deepEqual(legacyEvents,[]);
   assert.equal(await pages[1].read("!!document.querySelector('[aria-label=\"Live S01 transcript\"]')"),false);
   const screen=await host.call('Page.captureScreenshot',{format:'png'});
   fs.writeFileSync(path.join(evidence,'room.png'),Buffer.from(screen.data,'base64'));
-  const report={kind:'NATIVE_WAV_TEST',meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
+  const report={kind:'NATIVE_WAV_TEST',original_ui:true,fixture_shared_room:true,capture_continued_during_call_mute:true,advanced_qa_access_verified:true,legacy_events:legacyEvents,meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
     playback,external_inference:'GEMINI_NOT_CONFIGURED',batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
     merge:JSON.parse(fs.readFileSync(path.join(store.dir(id),'merged_transcript.json'))).status,physical_microphones:'NOT_EXECUTED'};
   fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(report,null,2));

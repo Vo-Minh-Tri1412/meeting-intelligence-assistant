@@ -75,11 +75,13 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
       </div>
       <div className="live-status-meta">
         <span>{t("Last run:")} {clock(status.lastRunAt)}</span>
+        {status.captureMode === "MULTITRACK" && status.externalInference &&
+          <span>Gemini · {status.externalInference}</span>}
         {wait !== null && status.state !== "analyzing" && <span>{t("Next run: ~")}{wait}s</span>}
         {status.pendingSegments > 0 && <span>{status.pendingSegments} {t("new lines waiting for analysis")}</span>}
       </div>
       {status.state === "error" && status.lastError && <p className="live-error" role="alert">{t(status.lastError)}</p>}
-      {!asrRunning && status.segmentCount === 0 && (
+      {!asrRunning && status.segmentCount === 0 && status.captureMode !== "MULTITRACK" && (
         <p className="live-note">{t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
       )}
       {isHost && (
@@ -94,7 +96,7 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
             {INTERVALS.map((i) => <option key={i.ms} value={i.ms}>{t("Every {interval}", { interval: t(i.label) })}</option>)}
           </select>
           <button type="button" className="live-btn live-btn--primary"
-            disabled={busy || status.state === "analyzing"} onClick={() => act(actions.analyzeNow)}>
+            disabled={busy || status.state === "analyzing" || status.externalInference === "GEMINI_NOT_CONFIGURED"} onClick={() => act(actions.analyzeNow)}>
             <Zap size={13} /> {t("Analyze now")}
           </button>
         </div>

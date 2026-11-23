@@ -15,3 +15,9 @@
 .multitrack-room figure video { height:5rem; background:#e4eaf1; border-radius:.4rem; }
 .multitrack-room details { margin:1rem 0; }
 .multitrack-room summary { cursor:pointer; font-weight:600; }
+.mt-multitrack-panel { overflow:auto; min-height:0; flex:1; }
+.mt-multitrack-panel .multitrack-room { padding:0 12px; color:var(--mt-text); }
+.mt-multitrack-panel .multitrack-room section { background:var(--mt-surface); border-color:var(--mt-border); }
+.mt-multitrack-panel .multitrack-room button { background:var(--mt-control); color:var(--mt-text); border-color:var(--mt-border-strong); }
+.mt-multitrack-panel .multitrack-room button:not(:disabled):hover { background:var(--mt-control-hover); }
+.mt-multitrack-panel audio { display:block; max-width:100%; }
