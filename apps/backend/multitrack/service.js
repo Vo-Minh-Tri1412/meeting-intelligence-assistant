@@ -10,7 +10,7 @@ import {createMlSnapshotConsumer} from './mlConsumer.js';
 import {StreamingWorker} from './streaming.js';
 import {clockWindow} from './clockWindow.js';
 import {clockFit,project} from './timeline.js';
-import {privileged,requestTurn,approveTurn,requireGrant,endTurn} from './turns.js';
+import {privileged,requestTurn,approveTurn,requireGrant,endTurn,openMic,promoteWaiting} from './turns.js';
 import path from 'node:path';
 import fs from 'node:fs';
 import {CaptureStore,CaptureError} from './store.js';
@@ -19,7 +19,7 @@ import {ingestEvidence} from './synchronization.js';
 import {spawn} from 'node:child_process';
 import {rtcConfig} from './rtcConfig.js';
 import {displayGroups} from './displayGroups.js';
-export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,mlConsumerOptions={}}={}){
+export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,mlConsumerOptions={},onJobStatus=null}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
   if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
   rtcConfig('configuration-validation');
@@ -47,8 +47,10 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       const gaps=rawTrack?captureGaps(store,rawTrack).map(g=>({status:g.status,start:g.start,end:g.end})):[];
       return {...t,gaps};
     }):status.tracks.filter(t=>t.participant_id===email);
-    return {...status,demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
-      roster:operator?status.roster:[email],tracks};
+    const micOn=[...new Set((state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).map(t=>t.participant_id))];
+    const waiting=[...new Set((state.turns||[]).filter(t=>t.auto&&!t.approvedAt&&!t.endedAt).map(t=>t.participant_id))];
+    return {...status,mic_on:micOn,waiting,moderators:state.moderators||[],demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
+      roster:status.roster,tracks};
   }
   const publish=id=>{
     for(const client of io.sockets.sockets.values()) {
@@ -58,6 +60,8 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       client.emit('pilot:status',statusFor(id,email,client.id));
     }
   };
+  // Everyone in the meeting may read the live transcript; post-meeting outputs stay operator-only.
+  const viewer=(id,email)=>store.authorize(id,email);
   const operator=(id,email)=>{
     const state=store.authorize(id,email);
     if(!privileged(state,email)) throw new CaptureError('Transcript access denied',403);
@@ -70,7 +74,19 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     if(record?.captureMode!=='MULTITRACK'||record.owner?.emailId!==state.owner||!Array.isArray(record.participants))throw new CaptureError('Meeting access denied',403);
     state.roster=record.participants;state.moderators=(record.moderators||[]).filter(email=>state.roster.includes(email));
   }
-  const jobs=givenJobs||new BatchJobs(store,{root,onChange:publish});const timers=new Map(),syncBusy=new Set();
+  // Tell the host once the post-meeting batch reaches a final state.
+  const reportedJob=new Map();
+  const reportJob=id=>{
+    if(!onJobStatus)return;
+    try{
+      const state=store.required(id),status=state.job?.status;
+      if(!['COMPLETE','FAILED','ASR_BATCH_BLOCKED','BLOCKED_RESTART','BLOCKED_CAPACITY'].includes(status))return;
+      if(reportedJob.get(id)===status)return;
+      reportedJob.set(id,status);onJobStatus(id,status,state);
+    }catch{/* notification is best effort */}
+  };
+  const onJobChange=id=>{publish(id);reportJob(id);};
+  const jobs=givenJobs||new BatchJobs(store,{root,onChange:onJobChange});const timers=new Map(),syncBusy=new Set();
   const sealing=new Set();
   const finish=async id=>{const s=store.required(id);if(s.phase==='FINALIZED')return;if(s.phase!=='FINALIZING')return;
     if(Date.now()<s.flush_deadline&&s.tracks.some(t=>!t.closed&&!t.failure))return;
@@ -114,7 +130,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
   });
   liveDemo.registerDemoRoutes();
   app.get('/pilot/:id/streaming',safe((req,res)=>{
-    const id=req.params.id;operator(id,email(req));
+    const id=req.params.id;viewer(id,email(req));
     if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
     const journal=streaming.journal(id),state=store.required(id);
     const limit=Math.min(200,Math.max(1,Number(req.query.limit)||100));
@@ -213,6 +229,9 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       await pipeline(Readable.from(wavStream(store.dir(req.params.id),t,start,end,lease.generation)),res);
     }finally{lease.release();}}));
   app.delete('/pilot/:id/recordings',safe((req,res)=>{store.delete(req.params.id,email(req));res.json({status:'DELETED'});}));
+  const serverUsed=()=>[...store.cache.values()].reduce((sum,s)=>sum+(s.phase==='OPEN'||s.phase==='FINALIZING'?(s.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length:0),0);
+  const meetingCapacity=state=>Math.min(state.micCapacity||1,serverMicCapacity);
+  const promote=state=>promoteWaiting(state,meetingCapacity(state),()=>serverUsed()<serverMicCapacity);
   function register(socket){
     socket.emit('pilot:config',{enabled:true,rtc:rtcConfig(socket.request.session?.user?.emailId||'')});
     const account=()=>{const e=socket.request.session?.user?.emailId;if(!e||!socket.connected)throw new CaptureError('Authenticated session required',403);return e;};
@@ -230,15 +249,21 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
         store.save(state);
       }
-      const authedState=store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;await socket.join(room);if(privileged(authedState,e))await socket.join(`protected:meeting:${r.meeting_id}`);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
+      const authedState=store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;await socket.join(room);await socket.join(`protected:meeting:${r.meeting_id}`);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
     handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
     function changeTurn(r,action){
       const state=member(r.meeting_id);
       const turn=action(state,account());
-      store.save(state);publish(r.meeting_id);
+      promote(state);store.save(state);publish(r.meeting_id);
       return {turn_id:turn.turn_id};
     }
     handle('pilot:request-turn',r=>changeTurn(r,(state,who)=>requestTurn(state,who,socket.id)));
+    // Call UI: mic on = speaking grant given automatically while a microphone slot is free.
+    handle('pilot:open-mic',r=>{
+      const state=member(r.meeting_id),turn=openMic(state,account(),socket.id,meetingCapacity(state),serverUsed()<serverMicCapacity);
+      store.save(state);publish(r.meeting_id);
+      return {turn_id:turn.turn_id,approved:Boolean(turn.approvedAt)};
+    });
     handle('pilot:approve-turn',r=>changeTurn(r,(state,who)=>{
       const used=[...store.cache.values()].reduce((sum,s)=>sum+(s.phase==='OPEN'||s.phase==='FINALIZING'?(s.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length:0),0);
       if(used>=serverMicCapacity&&!state.turns?.find(t=>t.turn_id===r.turn_id)?.approvedAt)throw Error('Server microphone capacity reached');
@@ -282,9 +307,9 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       track.online_clock=fit;track.clock_samples=fitPoints;store.save(state);return {};
     });
     handle('pilot:anchor',r=>{member(r.meeting_id);store.anchor(r.meeting_id,r.track_id,account(),socket.id,r.anchor);return {};});
-    handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');store.save(state);}streaming?.wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
+    handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');promote(state);store.save(state);}streaming?.wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
     handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());state.end_requested_by??=account();const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
-    socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});streaming?.wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
+    socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');promote(state);store.save(state);}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});streaming?.wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
   }
   return {enabled:true,store,jobs,liveDemo,mlConsumer,register,close(){streaming.onClosed=()=>{store.closeIndexes();void store.closeWriters().finally(releaseRoot);};streaming.close();clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);}};
 }

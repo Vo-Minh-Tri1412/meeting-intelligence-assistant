@@ -218,7 +218,8 @@ export class StreamingWorker {
       const env={...process.env,PYTHONPATH:['apps/api/src','packages/audio/src','packages/contracts/src'].map(p=>path.join(this.root,p)).join(path.delimiter),
         VIRTUAL_ENV:venvDir};
       const py=process.env.MULTITRACK_PY_LAUNCHER||((process.env.MULTITRACK_RUNTIME_VENV||fs.existsSync(venvPy))?venvPy:(process.platform==='win32'?'py':'python3'));
-      const child=spawn(py,['-u','-m','meeting_api.multitrack_stream'],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
+      // UTF-8 mode: the repo path may contain non-ASCII characters (e.g. Vietnamese folder names).
+      const child=spawn(py,['-X','utf8','-u','-m','meeting_api.multitrack_stream'],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
       this.child=child;
       const lost=()=>{if(this.child===child){this.child=null;this.failed=true;this.pending?.reject(Error('S01 worker lost'));}};
       child.once('error',lost);child.once('exit',lost);child.stdin.on('error',lost);

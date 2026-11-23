@@ -38,7 +38,7 @@ export const storeMeetId = async (
   emailId,
   password,
   name = "",
-  { projectId = null, initialParticipants = [], micCapacity } = {},
+  { projectId = null, initialParticipants = [], micCapacity, purpose = "" } = {},
 ) => {
   emailId = validEmail(emailId);
   meetId = validUUID(meetId);
@@ -65,6 +65,7 @@ export const storeMeetId = async (
     meetId,
     name,
     projectId: projectId ? String(projectId).trim() : null,
+    purpose: typeof purpose === "string" ? purpose.trim().slice(0, 1000) : "",
     ...capture,
     createdAt: new Date().toISOString(),
     password,

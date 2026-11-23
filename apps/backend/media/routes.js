@@ -110,6 +110,19 @@ export function mediaRouter({
     }
   };
 
+  // Meeting name + purpose (or the upload's agenda note) for the AI context.
+  const meetingForDocument = async (document, agendaNote) => {
+    let meetDoc = null;
+    if (document.meetId && meetsCollection) {
+      meetDoc = await (await meetsCollection()).findOne({ meetId: document.meetId }).catch(() => null);
+    }
+    return {
+      meetId: document.meetId || null,
+      name: meetDoc?.name || document.title || "",
+      purpose: meetDoc?.purpose || agendaNote || "",
+    };
+  };
+
   const getProjectScopes = async (email) => {
     if (!projectsCollection) return { accessibleIds: new Set(), ownedIds: new Set() };
     const emailLower = String(email || "").trim().toLowerCase();
@@ -201,12 +214,13 @@ export function mediaRouter({
 
     const rawMeetId = req.query.meet_id ? String(req.query.meet_id).trim() : "";
     let meetId = null;
+    let meetDoc = null;
     let meetingRoomEmails = [];
     if (rawMeetId) {
       if (!/^[a-f0-9-]{36}$/i.test(rawMeetId) || !meetsCollection) throw new MediaError(400,'Unknown meeting');
       try {
         const meetsDb = await meetsCollection();
-        const meetDoc = await meetsDb.findOne({ meetId: rawMeetId });
+        meetDoc = await meetsDb.findOne({ meetId: rawMeetId });
         if (!meetDoc || meetDoc.deletedAt) throw new MediaError(404,'Meeting unavailable');
         if (meetDoc.captureMode === 'MULTITRACK') throw new MediaError(409,'Meeting requires multi-track capture');
         if (meetDoc.owner?.emailId !== ownerEmail) throw new MediaError(403,'Meeting host required');
@@ -241,7 +255,11 @@ export function mediaRouter({
       if (!sizeBytes) throw new MediaError(400, "Uploaded file is empty.");
       const invokeLlm = req.query.invoke_llm === "true";
       const workspaceContext = invokeLlm
-        ? await loadWorkspaceContext(ownerEmail, { projectId, participants })
+        ? await loadWorkspaceContext(ownerEmail, {
+          projectId,
+          participants,
+          meeting: { meetId, name: meetDoc?.name || String(req.query.title || name), purpose: meetDoc?.purpose || agendaNote || "" },
+        })
         : undefined;
       const title = String(req.query.title || name).slice(0, 200);
       const document = {
@@ -489,7 +507,11 @@ export function mediaRouter({
 
       const invokeLlm = analysisOnly || document.invokeLlm;
       const workspaceContext = invokeLlm
-        ? await loadWorkspaceContext(req.session.user.emailId, { projectId, participants })
+        ? await loadWorkspaceContext(req.session.user.emailId, {
+          projectId,
+          participants,
+          meeting: await meetingForDocument(document, agendaNote),
+        })
         : undefined;
       const existingRequest = jobs.read(document.id, "request.json") || {};
 

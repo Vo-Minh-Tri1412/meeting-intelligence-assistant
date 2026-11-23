@@ -38,3 +38,32 @@ export function endTurn(state, turnId, actor, socketId, reason) {
   if (!turn.endedAt) Object.assign(turn,{endedAt:Date.now(),endedBy:actor,reason});
   return turn;
 }
+
+/**
+ * Open-mic flow (call UI): turning the mic on asks for a grant that is given automatically while a
+ * microphone slot is free; otherwise the request waits and is promoted when a slot frees up.
+ * Turning the mic off ends the turn (FINISHED / FLUSHED), which frees the slot again.
+ */
+export const activeGrants = state => (state.turns || []).filter(t => t.approvedAt && !t.endedAt).length;
+
+export function openMic(state, participant, socketId, capacity, serverFree = true) {
+  const turn = requestTurn(state, participant, socketId);
+  turn.auto = true;
+  if (!turn.approvedAt && serverFree && activeGrants(state) < capacity) {
+    Object.assign(turn, {approvedAt: Date.now(), approvedBy: 'AUTO'});
+  }
+  return turn;
+}
+
+/** Grant waiting open-mic requests (oldest first) while slots are free. Returns the promoted turns. */
+export function promoteWaiting(state, capacity, serverFree = () => true) {
+  if (state.phase !== 'OPEN') return [];
+  const promoted = [];
+  for (const turn of (state.turns || []).filter(t => t.auto && !t.approvedAt && !t.endedAt)
+    .sort((a, b) => a.requestedAt - b.requestedAt)) {
+    if (activeGrants(state) >= capacity || !serverFree()) break;
+    Object.assign(turn, {approvedAt: Date.now(), approvedBy: 'AUTO'});
+    promoted.push(turn);
+  }
+  return promoted;
+}

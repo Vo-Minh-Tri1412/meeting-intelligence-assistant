@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState } 
 import { gsap } from "gsap";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
-  FiEdit2, FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiPlus,
+  FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiPlus,
   FiRefreshCw, FiSearch, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -38,6 +38,12 @@ import ScheduleCalendar from "./ScheduleCalendar";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
 import { tn } from "../../i18n/I18nProvider";
+import { CommsProvider } from "../comms/CommsProvider";
+import HeaderComms from "../comms/HeaderComms";
+import ChatDrawer from "../comms/ChatDrawer";
+import MessagesPage from "../comms/MessagesPage";
+import NotificationsPage from "../comms/NotificationsPage";
+import "../comms/comms.css";
 
 const formatDate = (value) => {
   if (!value) return i18nT("No date set");
@@ -54,9 +60,13 @@ const VIEW_MAP = {
   lab: "Transcript lab",
   uploads: "Uploaded media",
   meetings: "Meetings",
+  messages: "Messages",
+  notifications: "Notifications",
 };
 
 const VIEW_TO_PARAM = {
+  Messages: "messages",
+  Notifications: "notifications",
   Projects: "projects",
   "Tasks & deadlines": "tasks",
   Schedule: "schedule",
@@ -97,9 +107,8 @@ function Workspace() {
   const [showJoinMeeting, setShowJoinMeeting] = useState(false);
   const [showNewTask, setShowNewTask] = useState(false);
   const [showNewEvent, setShowNewEvent] = useState(false);
-  const [showEditProfile, setShowEditProfile] = useState(false);
-
-  // Profile Display Name state
+  // Display name: double-click the name in the sidebar to rename inline.
+  const [editingName, setEditingName] = useState(false);
   const [displayNameDraft, setDisplayNameDraft] = useState("");
 
   // Modal shared project scope
@@ -107,6 +116,7 @@ function Workspace() {
 
   // Meeting modal state
   const [meetingName, setMeetingName] = useState("");
+  const [meetingPurpose, setMeetingPurpose] = useState("");
   const [micCapacity,setMicCapacity]=useState("");
   const [password, setPassword] = useState("");
   const [meetingId, setMeetingId] = useState("");
@@ -216,7 +226,7 @@ function Workspace() {
       });
     }, backdrop);
     return () => context.revert();
-  }, [showEditProfile, showNewTask, showNewEvent, showNewMeeting, showJoinMeeting]);
+  }, [showNewTask, showNewEvent, showNewMeeting, showJoinMeeting]);
 
   useLayoutEffect(() => {
     const content = document.querySelector(".workspace-view-content");
@@ -526,23 +536,22 @@ function Workspace() {
   };
   const selectableTaskCount = selectableIds(taskRows).length;
 
-  const modalProjectMembers = useMemo(() => {
+  // A task can only be assigned to members of its project (yourself when there is no project).
+  const assigneeOptions = useMemo(() => {
+    const me = workspace?.user?.emailId || "";
     const proj = modalProjectId ? projectsById[modalProjectId] : null;
-    const pool = proj ? proj.members || [] : projects.flatMap((p) => p.members || []);
-    const seen = new Set();
-    const out = [];
-    for (const m of pool) {
-      const formatted = m.email ? `${m.name} <${m.email}>` : m.name;
-      if (formatted && !seen.has(formatted)) {
-        seen.add(formatted);
-        out.push(formatted);
-      }
-    }
-    return out;
-  }, [modalProjectId, projectsById, projects]);
+    const people = proj
+      ? (proj.members || []).filter((m) => m.email)
+      : (me ? [{ name: workspace?.user?.displayName || me.split("@")[0], email: me }] : []);
+    return people.map((m) => ({
+      value: `${m.name} <${m.email}>`,
+      label: m.email.toLowerCase() === me.toLowerCase() ? `${m.name} ${i18nT("(You)")}` : m.name,
+    }));
+  }, [modalProjectId, projectsById, workspace?.user?.emailId, workspace?.user?.displayName]);
 
   const openNewTaskModal = (prefillDateKey = "") => {
     setModalProjectId(selectedProjectId || "");
+    setTaskOwner("");
     if (prefillDateKey && typeof prefillDateKey === "string") {
       setTaskDeadlineLocal(`${prefillDateKey}T17:00`);
     } else {
@@ -579,8 +588,12 @@ function Workspace() {
   };
 
   const handleSaveDisplayName = async (event) => {
-    event.preventDefault();
+    event?.preventDefault();
     const trimmed = displayNameDraft.trim();
+    if (trimmed === (workspace?.user?.displayName || "")) {
+      setEditingName(false);
+      return;
+    }
     if (trimmed.length < 2) {
       setError(t("Display name must be at least 2 characters."));
       return;
@@ -603,7 +616,7 @@ function Workspace() {
             }
           : prev,
       );
-      setShowEditProfile(false);
+      setEditingName(false);
       notify(i18nT("Display name updated to \"{updatedName}\".", { updatedName }));
     } catch (err) {
       setError((err.response?.data?.msg ? tServer(err.response.data.msg) : t("Unable to update display name.")));
@@ -732,8 +745,9 @@ function Workspace() {
         micCapacity:micCapacity?Number(micCapacity):undefined,
         password,
         projectId: modalProjectId || undefined,
+        purpose: meetingPurpose.trim() || undefined,
       });
-      setMeetingName("");setMicCapacity("");
+      setMeetingName("");setMicCapacity("");setMeetingPurpose("");
       setPassword("");
       setShowNewMeeting(false);
       notify(t("Meeting created successfully."));
@@ -777,6 +791,7 @@ function Workspace() {
     (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
 
   return (
+    <CommsProvider me={workspace?.user?.emailId || ""} onProjectsChanged={loadWorkspace}>
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
         <div className="workspace-brand">
@@ -785,25 +800,31 @@ function Workspace() {
         </div>
 
         <div className="workspace-project">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-            <span className="eyebrow">{t("SIGNED IN AS")}</span>
-            <button
-              type="button"
-              className="edit-name-btn"
-              onClick={() => {
+          {editingName ? (
+            <form onSubmit={handleSaveDisplayName}>
+              <input
+                autoFocus
+                className="sidebar-name-input"
+                aria-label={t("Display name")}
+                maxLength={80}
+                disabled={saving}
+                value={displayNameDraft}
+                onChange={(e) => setDisplayNameDraft(e.target.value)}
+                onBlur={() => handleSaveDisplayName()}
+                onKeyDown={(e) => { if (e.key === "Escape") setEditingName(false); }}
+              />
+            </form>
+          ) : (
+            <span
+              className="sidebar-name"
+              title={t("Double-click to rename")}
+              onDoubleClick={() => {
                 setDisplayNameDraft(workspace?.user?.displayName || signedInName);
-                setShowEditProfile(true);
+                setEditingName(true);
               }}
-              title={t("Map your Gmail to your Display Name for transcripts & AI")}
             >
-              <FiEdit2 size={10} /> {t("Edit name")}
-            </button>
-          </div>
-          <div className="project-picker" style={{ cursor: "default" }}>
-            <span>{signedInName}</span>
-          </div>
-          {workspace?.user?.emailId && (
-            <span className="account-email-sub">{workspace.user.emailId}</span>
+              {signedInName}
+            </span>
           )}
 
           <div style={{ marginTop: 14 }}>
@@ -874,41 +895,22 @@ function Workspace() {
       <main className="workspace-main">
         <header className="workspace-header">
           <div>
-            <p className="breadcrumb">
-              {t("Account")} <FiChevronRight /> {t("Workspace")}
-              {activeProject && (
-                <>
-                  <FiChevronRight />
-                  <span style={{ color: "#596be4", fontWeight: 700 }}>{activeProject.name}</span>
-                </>
-              )}
-            </p>
             <h1>{t(activeView)}</h1>
-            <p className="header-subtitle">
-              {activeView === "Projects" && i18nT("Maintain persistent project rosters, Gmail mappings, spoken nicknames, and cross-meeting context for Gemini 3.5 Flash.")}
-              {activeView === "Tasks & deadlines" && i18nT("Approved action items, assignees, approval timestamps, and due deadlines across your projects.")}
-              {activeView === "Schedule" && i18nT("Visual month calendar unifying scheduled events, task deadlines, and exact approval dates.")}
-              {activeView === "Transcript lab" && i18nT("Test Gemini 3.5 Flash HIGH reasoning and 6-operation action proposals directly on clean transcripts.")}
-              {activeView === "Uploaded media" && i18nT("Real recordings processed by isolated-speaker ASR and Gemini 3.5 Flash HIGH thinking.")}
-              {activeView === "Meetings" && i18nT("Create or join up to 6-participant WebRTC rooms with pre-join lobby and automatic AI synthesis.")}
-            </p>
           </div>
           <div className="header-actions">
             <button className="icon-button" aria-label={t("Refresh workspace")} title={t("Refresh")} onClick={loadWorkspace}>
               <FiRefreshCw />
             </button>
-            <button className="new-meeting-button" onClick={() => selectView("Projects")}>
-              <FiFolder /> {t("Projects")}
-            </button>
             <button className="new-meeting-button" onClick={() => openNewMeetingModal()}>
               <FiPlus /> {t("New meeting")}
             </button>
+            <HeaderComms onSeeAllNotifications={() => selectView("Notifications")} />
             <AccountMenu />
           </div>
         </header>
 
         <div className="workspace-view-content">
-        {activeProject && activeView !== "Projects" && (
+        {activeProject && !["Projects", "Messages", "Notifications"].includes(activeView) && (
           <div
             style={{
               display: "flex",
@@ -954,8 +956,11 @@ function Workspace() {
           <section className="empty-state-panel">
             <div className="empty-icon"><FiRefreshCw /></div>
             <h2>{t("Loading workspace")}</h2>
-            <p>{t("Fetching your projects, tasks, calendar, uploads, and meetings from MongoDB.")}</p>
           </section>
+        ) : activeView === "Messages" ? (
+          <MessagesPage />
+        ) : activeView === "Notifications" ? (
+          <NotificationsPage />
         ) : activeView === "Projects" ? (
           <ProjectsPanel
             projects={projects}
@@ -986,7 +991,6 @@ function Workspace() {
                 <span className={`live-pulse ${openTasksCount ? "" : "offline"}`} />
                 <div>
                   <strong>{openTasksCount ? `${openTasksCount} open tasks in progress` : i18nT("All tasks clear")}</strong>
-                  <span>{t("Approve Gemini proposals from Uploaded Media or Transcript Lab, or add a task directly")}</span>
                 </div>
               </div>
               <div className="status-metric"><span>{t("OPEN")}</span><strong>{openTasksCount}</strong></div>
@@ -1119,7 +1123,7 @@ function Workspace() {
               <section className="empty-state-panel">
                 <div className="empty-icon"><FiCheckCircle /></div>
                 <h2>{t("No tasks or deadlines yet")}</h2>
-                <p>{t("Run Gemini analysis on an uploaded recording or in the Transcript Lab, then click Approve & save to populate your project board and calendar.")}</p>
+                <p>{t("Approved AI suggestions and tasks you add show up here.")}</p>
                 <div style={{ display: "inline-flex", gap: 10 }}>
                   <button className="new-meeting-button" onClick={() => selectView("Projects")}>
                     <FiFolder /> {t("Configure Project")}
@@ -1151,7 +1155,7 @@ function Workspace() {
                 <span className={`live-pulse ${hasBusyUploads ? "" : "offline"}`} />
                 <div>
                   <strong>{hasBusyUploads ? i18nT("Processing media in background") : i18nT("Media pipeline idle")}</strong>
-                  <span>{hasBusyUploads ? i18nT("Auto-refreshing status every 3 seconds") : i18nT("Meeting recordings are managed here")}</span>
+                  {hasBusyUploads && <span>{i18nT("Auto-refreshing status every 3 seconds")}</span>}
                 </div>
               </div>
               <div className="status-metric"><span>{t("UPLOADS")}</span><strong>{scopedUploads.length}</strong></div>
@@ -1275,7 +1279,7 @@ function Workspace() {
                 <span className={`live-pulse ${workspace?.currentMeeting ? "" : "offline"}`} />
                 <div>
                   <strong>{workspace?.currentMeeting?.name || i18nT("No active meeting")}</strong>
-                  <span>{workspace?.currentMeeting ? i18nT("Meeting available (up to 6 participants · Lobby Cam/Mic OFF by default)") : i18nT("Create or join a meeting to begin")}</span>
+                  
                 </div>
               </div>
               <div className="status-metric"><span>{t("MEETINGS")}</span><strong>{scopedMeetings.length}</strong></div>
@@ -1371,7 +1375,7 @@ function Workspace() {
               <section className="empty-state-panel">
                 <div className="empty-icon"><FiFileText /></div>
                 <h2>{t("No meetings found")}</h2>
-                <p>{t("Create a project-linked meeting or join by ID to start collaborating.")}</p>
+                <p>{t("Create a meeting or join one by ID.")}</p>
                 <button className="new-meeting-button" onClick={() => openNewMeetingModal()}><FiPlus /> {t("Create meeting")}</button>
               </section>
             )}
@@ -1380,67 +1384,30 @@ function Workspace() {
         </div>
       </main>
 
-      {(showEditProfile || closingModal === "profile") && (
-        <div className={`workspace-modal-backdrop ${closingModal === "profile" ? "is-closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && closeWorkspaceModal("profile", setShowEditProfile)}>
-          <form className="meeting-modal" onSubmit={handleSaveDisplayName}>
-            <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("profile", setShowEditProfile)}><FiX /></button>
-            <div className="modal-icon"><FiEdit2 /></div>
-            <h2>{t("Your Display Name")}</h2>
-            <p>
-              {t("Map your account (")}<strong>{workspace?.user?.emailId}</strong>{t(") to your real name so WebRTC video tiles, speaker tracks, and Gemini action items identify you accurately.")}
-            </p>
-            <label>
-              {t("Display Name *")}
-              <input
-                required
-                autoFocus
-                minLength={2}
-                maxLength={80}
-                value={displayNameDraft}
-                onChange={(e) => setDisplayNameDraft(e.target.value)}
-                placeholder={t("e.g. Võ Minh Trí")}
-              />
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("profile", setShowEditProfile)}>{t("Cancel")}</button>
-              <button className="approve-button" disabled={saving} type="submit">{saving ? i18nT("Saving...") : i18nT("Save name")}</button>
-            </div>
-          </form>
-        </div>
-      )}
-
       {(showNewTask || closingModal === "task") && (
         <div className={`workspace-modal-backdrop ${closingModal === "task" ? "is-closing" : ""}`} onMouseDown={(e) => e.target === e.currentTarget && closeWorkspaceModal("task", setShowNewTask)}>
           <form className="meeting-modal" onSubmit={handleCreateManualTask}>
             <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("task", setShowNewTask)}><FiX /></button>
             <div className="modal-icon"><FiCheckCircle /></div>
-            <h2>{t("Add task / deadline")}</h2>
-            <p>{t("Save a deliverable directly to your project board and interactive calendar.")}</p>
+            <h2>{t("Add task")}</h2>
             {projects.length > 0 && (
               <label>
                 {t("Project")}
-                <select value={modalProjectId} onChange={(e) => setModalProjectId(e.target.value)}>
-                  <option value="">{t("Personal workspace (no shared project)")}</option>
+                <select value={modalProjectId} onChange={(e) => { setModalProjectId(e.target.value); setTaskOwner(""); }}>
+                  <option value="">{t("Personal (no project)")}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
               </label>
             )}
-            <label>{t("Task title *")}<input required autoFocus value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("e.g. Deploy Azure VM with Caddy HTTPS")} /></label>
+            <label>{t("Task title *")}<input required autoFocus value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("e.g. Prepare the demo slides")} /></label>
             <label>
-              {t("Assignee / Owner")}
-              <input
-                list="manual-task-owners"
-                value={taskOwner}
-                onChange={(e) => setTaskOwner(e.target.value)}
-                placeholder={t("e.g. Võ Minh Trí <vmtriz234@gmail.com>")}
-              />
-              {modalProjectMembers.length > 0 && (
-                <datalist id="manual-task-owners">
-                  {modalProjectMembers.map((m) => <option key={m} value={m} />)}
-                </datalist>
-              )}
+              {t("Assignee")}
+              <select value={taskOwner} onChange={(e) => setTaskOwner(e.target.value)}>
+                <option value="">{t("Unassigned")}</option>
+                {assigneeOptions.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
             </label>
             <label>{t("Deadline (optional)")}<input type="datetime-local" value={taskDeadlineLocal} onChange={(e) => setTaskDeadlineLocal(e.target.value)} /></label>
             <div className="modal-actions">
@@ -1456,8 +1423,7 @@ function Workspace() {
           <form className="meeting-modal" onSubmit={handleCreateManualEvent}>
             <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("event", setShowNewEvent)}><FiX /></button>
             <div className="modal-icon"><FiCalendar /></div>
-            <h2>{t("Schedule calendar event")}</h2>
-            <p>{t("Add a validated time slot to your interactive schedule calendar.")}</p>
+            <h2>{t("New event")}</h2>
             {projects.length > 0 && (
               <label>
                 {t("Project")}
@@ -1474,14 +1440,14 @@ function Workspace() {
                     }
                   }}
                 >
-                  <option value="">{t("Personal workspace (no shared project)")}</option>
+                  <option value="">{t("Personal (no project)")}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
               </label>
             )}
-            <label>{t("Event title *")}<input required autoFocus value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder={t("e.g. Sprint Demo Rehearsal")} /></label>
+            <label>{t("Event title *")}<input required autoFocus value={eventTitle} onChange={(e) => setEventTitle(e.target.value)} placeholder={t("e.g. Team review")} /></label>
             <label>{t("Start time *")}<input required type="datetime-local" value={eventStartLocal} onChange={(e) => setEventStartLocal(e.target.value)} /></label>
             <label>{t("End time *")}<input required type="datetime-local" value={eventEndLocal} onChange={(e) => setEventEndLocal(e.target.value)} /></label>
             <label>{t("Participants (comma-separated)")}<input value={eventParticipants} onChange={(e) => setEventParticipants(e.target.value)} placeholder={t("e.g. Tri, Quan, Minh")} /></label>
@@ -1500,22 +1466,31 @@ function Workspace() {
             <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("meeting", setShowNewMeeting)}><FiX /></button>
             <div className="modal-icon"><FiUsers /></div>
             <h2>{t("Create a meeting")}</h2>
-            <p>{t("Link a Project so all team members can join and Gemini automatically knows every participant’s Gmail & aliases.")}</p>
             {projects.length > 0 && (
               <label>
-                {t("Project context (recommended)")}
+                {t("Project")}
                 <select value={modalProjectId} onChange={(e) => setModalProjectId(e.target.value)}>
                   <option value="">{t("Standalone meeting (no project)")}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({(p.members || []).length} {t("members)")}
+                      {p.name}
                     </option>
                   ))}
                 </select>
               </label>
             )}
-            <label>{t("Meeting name *")}<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder={t("e.g. Weekly Architecture Sync")} /></label>
-            <label>{t("Simultaneous microphones (Multi-track)")}<input type="number" min="1" step="1" value={micCapacity} onChange={e=>setMicCapacity(e.target.value)} placeholder={t("Server default")} /></label>
+            <label>{t("Meeting name *")}<input required autoFocus value={meetingName} onChange={(event) => setMeetingName(event.target.value)} placeholder={t("e.g. Weekly sync")} /></label>
+            <label>
+              {t("Purpose (optional)")}
+              <textarea
+                rows={2}
+                maxLength={1000}
+                value={meetingPurpose}
+                onChange={(event) => setMeetingPurpose(event.target.value)}
+                placeholder={t("e.g. Review last week's progress and agree on next steps")}
+              />
+            </label>
+            <label>{t("Max. open microphones")}<input type="number" min="1" step="1" value={micCapacity} onChange={e=>setMicCapacity(e.target.value)} placeholder={t("Server default")} /></label>
             <label>{t("Meeting password *")}<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t("Exactly 6 characters")} /></label>
             <div className="modal-actions">
               <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("meeting", setShowNewMeeting)}>{t("Cancel")}</button>
@@ -1531,7 +1506,6 @@ function Workspace() {
             <button type="button" className="modal-close" onClick={() => closeWorkspaceModal("join", setShowJoinMeeting)}><FiX /></button>
             <div className="modal-icon"><FiChevronRight /></div>
             <h2>{t("Join a meeting")}</h2>
-            <p>{t("Enter the meeting ID and 6-character password shared by the host.")}</p>
             <label>{t("Meeting ID")}<input required autoFocus value={meetingId} onChange={(event) => setMeetingId(event.target.value)} placeholder={t("Meeting ID")} /></label>
             <label>{t("Meeting password")}<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t("Exactly 6 characters")} /></label>
             <div className="modal-actions">
@@ -1543,7 +1517,9 @@ function Workspace() {
       )}
 
       {toast && <div className="workspace-toast">{toast}</div>}
+      <ChatDrawer onExpand={() => selectView("Messages")} />
     </div>
+    </CommsProvider>
   );
 }
 

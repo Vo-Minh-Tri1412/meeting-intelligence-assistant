@@ -1,4 +1,5 @@
 import MultiTrackRoom from './MultiTrackRoom.jsx';
+import MultiTrackCall from './call/MultiTrackCall.jsx';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
@@ -1480,5 +1481,8 @@ export default function MeetingRoomEntry() {
   }, [meetingId,loggedIn,navigate]);
   if (resolved?.meetingId !== meetingId) return <p>Loading meeting…</p>;
   if (resolved.error) return <p role="alert">{resolved.error}</p>;
-  return resolved.mode === "MULTITRACK" ? <MultiTrackRoom key={meetingId}/> : <MeetingRoom key={meetingId}/>;
+  // Multi-track meetings open the call screen; `?qa=1` keeps the ASR team's QA view (MultiTrackRoom).
+  if (resolved.mode !== "MULTITRACK") return <MeetingRoom key={meetingId}/>;
+  const qa = new URLSearchParams(window.location.search).get("qa") === "1";
+  return qa ? <MultiTrackRoom key={meetingId}/> : <MultiTrackCall key={meetingId}/>;
 }

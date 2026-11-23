@@ -32,3 +32,25 @@ export async function restoreProjects(ids) {
 export async function deleteProject(id) {
   return (await api.delete(`/projects/${encodeURIComponent(id)}`)).data;
 }
+
+/** Invitations waiting for my answer: [{ id, name, adminName, adminEmail, invitedAt }]. */
+export async function listInvites() {
+  return (await api.get("/projects/invites")).data.invites || [];
+}
+
+export async function acceptInvite(id) {
+  return (await api.post(`/projects/${encodeURIComponent(id)}/accept`)).data.project;
+}
+
+export async function declineInvite(id) {
+  return (await api.post(`/projects/${encodeURIComponent(id)}/decline`)).data;
+}
+
+export async function leaveProject(id) {
+  return (await api.post(`/projects/${encodeURIComponent(id)}/leave`)).data;
+}
+
+/** Admin hands the Admin role to an accepted member. */
+export async function transferAdmin(id, email) {
+  return (await api.post(`/projects/${encodeURIComponent(id)}/transfer`, { email })).data.project;
+}

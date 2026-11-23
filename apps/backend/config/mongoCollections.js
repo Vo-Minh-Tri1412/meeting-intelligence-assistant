@@ -24,3 +24,6 @@ export const projects = getCollectionFn('projects');
 export const liveProposals = getCollectionFn('live_proposals');
 export const liveRuns = getCollectionFn('live_runs');
 export const accountTokens = getCollectionFn('account_tokens');
+export const notifications = getCollectionFn('notifications');
+export const chatMessages = getCollectionFn('chat_messages');
+export const chatReads = getCollectionFn('chat_reads');

@@ -55,6 +55,9 @@ function matches(row, filter = {}) {
       if (Object.prototype.hasOwnProperty.call(expected, "$gt")) {
         return actual > expected.$gt;
       }
+      if (Object.prototype.hasOwnProperty.call(expected, "$lt")) {
+        return actual < expected.$lt;
+      }
       if (Object.prototype.hasOwnProperty.call(expected, "$ne")) {
         return actual !== expected.$ne;
       }

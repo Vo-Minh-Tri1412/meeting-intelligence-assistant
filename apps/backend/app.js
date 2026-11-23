@@ -26,7 +26,10 @@ import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
   users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns,
+  notifications, chatMessages, chatReads,
 } from "./config/mongoCollections.js";
+import { createNotifier, notificationsRouter, safeNotify, userRoom } from "./notifications/service.js";
+import { chatRouter, createChat } from "./chat/service.js";
 import { createLiveAnalyzer } from "./live/analyzer.js";
 import { createRouterWorker } from "./live/routerWorker.js";
 import { createLiveStore } from "./live/store.js";
@@ -43,6 +46,16 @@ app.use(express.urlencoded({ extended: true }));
 
 let httpServer = createServer(app);
 let io = new Server(httpServer, { cors: corsConfig });
+const notifier = createNotifier({ collection: notifications, io });
+app.locals.notifier = notifier;
+const chat = createChat({
+  messagesCollection: chatMessages,
+  readsCollection: chatReads,
+  projectsCollection: projects,
+  usersCollection: users,
+  io,
+  loadMeeting: getStoredMeetId,
+});
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const mediaJobs = new MediaJobs({ root: projectRoot });
 const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
@@ -75,6 +88,7 @@ const liveAnalyzer = createLiveAnalyzer({
     usersCollection: users,
     mediaCollection: media,
     mediaJobs,
+    meeting,
   }),
   findOverlaps,
   profile: liveAnalysisConfig.profile,
@@ -125,7 +139,10 @@ app.use("/projects", projectsRouter({
   projectsCollection: projects,
   usersCollection: users,
   trash: projectTrash,
+  notifier,
 }));
+app.use("/notifications", notificationsRouter({ notifier }));
+app.use("/chat", chatRouter({ chat }));
 app.use("/media", mediaRouter({
   jobs: mediaJobs,
   collection: media,
@@ -154,6 +171,7 @@ app.use("/actions", actionsRouter({
   mediaJobs,
   projectRoot,
   loadMeeting: getStoredMeetId,
+  notifier,
 }));
 app.use("/live", liveRouter({
   analyzer: liveAnalyzer,
@@ -182,6 +200,16 @@ const multiTrack = installMultiTrack(app, io, {
   getMeeting: getStoredMeetId,
   claimProjectParticipant,
   liveAnalyzer,
+  // Post-meeting batch finished: tell the host where to see the results.
+  onJobStatus: (meetId, status, state) => {
+    getStoredMeetId(meetId).catch(() => null).then((meeting) => safeNotify(notifier, [state.owner], {
+      type: "meeting_processed",
+      title: meeting?.name || "Meeting",
+      projectId: meeting?.projectId || null,
+      link: `/meet/${meetId}`,
+      detail: { status },
+    }));
+  },
 });
 app.locals.updateModerator=(id,member,enabled)=>{
   const state=multiTrack.store?.load(id);
@@ -197,6 +225,9 @@ configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {
   socket.use(createSessionRefresh(socket));
+  // Personal room for notifications and chat messages.
+  const sessionEmail = socket.request.session?.user?.emailId;
+  if (sessionEmail) socket.join(userRoom(sessionEmail));
 
   const onLeave = liveAudioRelay.register(socket);
   multiTrack.register(socket);

@@ -322,7 +322,6 @@ test('Mini Phase 3 vertical slice: ML snapshot observer, immutable raw hash acro
     ['GET',`/pilot/${id}/demo/exchanges/${exchangeId1}`],
     ['POST',`/pilot/${id}/demo/preview`],
     ['GET',`/pilot/${id}/demo/evaluation`],
-    ['GET',`/pilot/${id}/streaming`],
     ['GET',`/pilot/${id}/transcripts`],
     ['GET',`/pilot/${id}/export.zip`],
     ['GET',`/pilot/${id}/audio/${track0.track_id}`],
