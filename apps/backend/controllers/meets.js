@@ -6,6 +6,11 @@ import { listAccessibleProjects, buildMemberDirectory, canAccessProject } from "
 import { validString, validUUID } from "../utils/validatiton.js";
 import hash from "../utils/encryption.js";
 import { projects } from "../config/mongoCollections.js";
+import { safeNotify } from "../notifications/service.js";
+
+export const MAX_MEETING_PURPOSE = 1000;
+export const cleanMeetingPurpose = (value) =>
+    typeof value === "string" ? value.trim().slice(0, MAX_MEETING_PURPOSE) : "";
 
 export const createMeet = async(req, res)=>{
 
@@ -49,11 +54,25 @@ export const createMeet = async(req, res)=>{
             emailId,
             password,
             typeof name === "string" ? name.trim() : "",
-            { projectId: resolvedProjectId, initialParticipants, micCapacity: req.body.micCapacity },
+            {
+                projectId: resolvedProjectId,
+                initialParticipants,
+                micCapacity: req.body.micCapacity,
+                purpose: cleanMeetingPurpose(req.body.purpose),
+            },
         );
     } catch (error) {
        return res.status(400).json({msg: error?.message||String(error)});
     }
+
+    safeNotify(req.app?.locals?.notifier, initialParticipants, {
+        type: "meeting_invite",
+        title: (typeof name === "string" && name.trim()) || "Meeting",
+        actorEmail: emailId,
+        actorName: req.session.user.displayName || "",
+        projectId: resolvedProjectId,
+        link: `/meet/${meetId}`,
+    });
 
     req.session.user.meetId = meetId;
    return res.status(200).json({meetId: meetId, projectId: resolvedProjectId}); //send the meet id;

@@ -11,15 +11,38 @@ export class ProjectError extends Error {
   }
 }
 
-export function normalizeProjectMembers(rawMembers, ownerEmail = "", ownerDisplayName = "") {
+// Project roles: one Admin (project.ownerEmail) and Members. A member added by the Admin is
+// "pending" until they accept the invitation; pending people get no access and the AI ignores them.
+export const MEMBER_STATUS = { pending: "pending", accepted: "accepted" };
+// Old free-text roles that only described rank, not what the person works on.
+const RANK_WORDS = new Set(["owner", "member", "admin", "project lead", "lead", "host"]);
+const lowerEmail = (value) => String(value || "").trim().toLowerCase();
+
+/** What the person works on (shown to the AI as `role`); legacy free-text roles are reused. */
+export function memberResponsibility(member) {
+  if (member?.responsibility !== undefined) return String(member.responsibility || "");
+  const legacy = String(member?.role || "").trim();
+  return RANK_WORDS.has(legacy.toLowerCase()) ? "" : legacy;
+}
+
+/** Members without a status (created before invitations existed) count as accepted. */
+export const isAcceptedMember = (member) => (member?.status || MEMBER_STATUS.accepted) === MEMBER_STATUS.accepted;
+
+/**
+ * Clean the roster sent by the Admin. Statuses are never taken from the client: people already in
+ * `previousMembers` keep theirs, the Admin is always accepted, new people with an email are pending.
+ */
+export function normalizeProjectMembers(rawMembers, ownerEmail = "", ownerDisplayName = "", previousMembers = []) {
   const list = Array.isArray(rawMembers) ? rawMembers : [];
   const normalized = [];
   const seenEmails = new Set();
+  const cleanOwner = lowerEmail(ownerEmail);
+  const previous = new Map((previousMembers || []).filter((m) => m?.email).map((m) => [lowerEmail(m.email), m]));
 
   for (const item of list.slice(0, 30)) {
     if (!item || typeof item !== "object") continue;
     const name = cleanDisplayName(item.name || item.displayName || "");
-    const rawEmail = String(item.email || item.emailId || "").trim().toLowerCase();
+    const rawEmail = lowerEmail(item.email || item.emailId);
     const email = rawEmail ? rawEmail.slice(0, 120) : "";
     if (email && !EMAIL_RE.test(email)) {
       throw new ProjectError(400, `Invalid member email format: ${email}`);
@@ -28,52 +51,84 @@ export function normalizeProjectMembers(rawMembers, ownerEmail = "", ownerDispla
     if (email && seenEmails.has(email)) continue;
     if (email) seenEmails.add(email);
 
+    const before = email ? previous.get(email) : null;
+    const status = !email || email === cleanOwner
+      ? MEMBER_STATUS.accepted
+      : (before ? (before.status || MEMBER_STATUS.accepted) : MEMBER_STATUS.pending);
     normalized.push({
-      id: item.id ? String(item.id).slice(0, 64) : randomUUID(),
+      id: item.id ? String(item.id).slice(0, 64) : (before?.id || randomUUID()),
       name: name || (email ? email.split("@")[0] : "Member"),
       email: email || null,
       aliases: item.aliases ? String(item.aliases).replace(/\s+/g, " ").trim().slice(0, 240) : "",
-      role: item.role ? String(item.role).replace(/\s+/g, " ").trim().slice(0, 120) : "",
+      responsibility: String(item.responsibility ?? memberResponsibility(item)).replace(/\s+/g, " ").trim().slice(0, 120),
+      status,
+      ...(status === MEMBER_STATUS.pending ? { invitedAt: before?.invitedAt || new Date().toISOString() } : {}),
     });
   }
 
-  const cleanOwner = String(ownerEmail || "").trim().toLowerCase();
   if (cleanOwner && !seenEmails.has(cleanOwner)) {
+    const before = previous.get(cleanOwner);
     normalized.unshift({
-      id: randomUUID(),
-      name: cleanDisplayName(ownerDisplayName) || cleanOwner.split("@")[0],
+      id: before?.id || randomUUID(),
+      name: before?.name || cleanDisplayName(ownerDisplayName) || cleanOwner.split("@")[0],
       email: cleanOwner,
-      aliases: "",
-      role: "Owner",
+      aliases: before?.aliases || "",
+      responsibility: before ? memberResponsibility(before) : "",
+      status: MEMBER_STATUS.accepted,
     });
   }
 
   return normalized;
 }
 
+export const isProjectAdmin = (project, email) =>
+  Boolean(email) && lowerEmail(project?.ownerEmail) === lowerEmail(email);
+
+/** Admin or an accepted member. Pending invitees and soft-deleted projects have no access. */
 export function canAccessProject(project, email) {
-  // A soft-deleted project (inside its undo window) is invisible to everyone.
   if (!project || !email || project.deletedAt) return false;
-  const target = String(email).trim().toLowerCase();
-  if (String(project.ownerEmail || "").toLowerCase() === target) return true;
+  const target = lowerEmail(email);
+  if (isProjectAdmin(project, target)) return true;
   return (project.members || []).some(
-    (member) => member?.email && String(member.email).toLowerCase() === target,
+    (member) => member?.email && lowerEmail(member.email) === target && isAcceptedMember(member),
   );
 }
 
-export function cleanPublicProject(project, nameMap = {}) {
+/** The viewer has an open invitation to this project. */
+export function hasPendingInvite(project, email) {
+  if (!project || !email || project.deletedAt) return false;
+  const target = lowerEmail(email);
+  return (project.members || []).some(
+    (member) => lowerEmail(member?.email) === target && !isAcceptedMember(member),
+  );
+}
+
+/**
+ * Public shape: `members` = accepted people only (what the AI, chat, tasks and meetings use);
+ * `pendingMembers` only for the Admin; `isAdmin` for the viewer.
+ */
+export function cleanPublicProject(project, nameMap = {}, viewerEmail = "") {
   if (!project) return null;
   const copy = { ...project };
   delete copy._id;
-  copy.members = (project.members || []).map((member) => {
+  const shape = (member) => {
     const emailKey = member.email ? member.email.toLowerCase() : "";
     const accountName = emailKey ? nameMap[emailKey] : "";
+    const { role, ...rest } = member;
     return {
-      ...member,
+      ...rest,
       name: member.name || accountName || (member.email ? member.email.split("@")[0] : "Member"),
+      responsibility: memberResponsibility(member),
+      isAdmin: isProjectAdmin(project, member.email),
+      status: member.status || MEMBER_STATUS.accepted,
       accountDisplayName: accountName || undefined,
     };
-  });
+  };
+  const all = (project.members || []).map(shape);
+  copy.members = all.filter(isAcceptedMember);
+  const admin = isProjectAdmin(project, viewerEmail);
+  copy.pendingMembers = admin ? all.filter((m) => !isAcceptedMember(m)) : [];
+  copy.isAdmin = admin;
   return copy;
 }
 
@@ -89,7 +144,28 @@ export async function listAccessibleProjects(
     (proj.members || []).map((m) => m.email).filter(Boolean),
   );
   const nameMap = usersCollection ? await getDisplayNamesByEmails(allEmails, usersCollection) : {};
-  return accessible.map((proj) => cleanPublicProject(proj, nameMap));
+  return accessible.map((proj) => cleanPublicProject(proj, nameMap, email));
+}
+
+/** Projects that invited `email` and are waiting for an answer (name, Admin, inviter). */
+export async function listPendingInvites(
+  email,
+  { projectsCollection = defaultProjectsCollection, usersCollection = defaultUsersCollection } = {},
+) {
+  if (!email) return [];
+  const col = await projectsCollection();
+  const all = await col.find({}).sort({ updatedAt: -1 }).limit(200).toArray();
+  const invites = all.filter((proj) => hasPendingInvite(proj, email));
+  const nameMap = usersCollection
+    ? await getDisplayNamesByEmails(invites.map((p) => p.ownerEmail).filter(Boolean), usersCollection)
+    : {};
+  return invites.map((proj) => ({
+    id: proj.id,
+    name: proj.name,
+    adminEmail: proj.ownerEmail,
+    adminName: nameMap[lowerEmail(proj.ownerEmail)] || lowerEmail(proj.ownerEmail).split("@")[0],
+    invitedAt: (proj.members || []).find((m) => lowerEmail(m.email) === lowerEmail(email))?.invitedAt || null,
+  }));
 }
 
 export function formatSpeakerIdentity(email, displayName = "") {
@@ -106,7 +182,7 @@ export async function buildMemberDirectory(
   projectsList = [],
   usersCollection = defaultUsersCollection,
 ) {
-  const projectEmails = projectsList.flatMap((p) => (p.members || []).map((m) => m.email).filter(Boolean));
+  const projectEmails = projectsList.flatMap((p) => (p.members || []).filter(isAcceptedMember).map((m) => m.email).filter(Boolean));
   const combinedEmails = Array.from(new Set([...emails, ...projectEmails].filter(Boolean)));
   const accountNames = usersCollection
     ? await getDisplayNamesByEmails(combinedEmails, usersCollection)
@@ -126,7 +202,7 @@ export async function buildMemberDirectory(
   }
 
   for (const proj of projectsList) {
-    for (const member of proj.members || []) {
+    for (const member of (proj.members || []).filter(isAcceptedMember)) {
       if (!member?.email) continue;
       const lower = member.email.toLowerCase();
       const prev = directory[lower] || { name: "", email: lower, aliases: "", role: "" };
@@ -134,7 +210,7 @@ export async function buildMemberDirectory(
         name: member.name || prev.name || accountNames[lower] || lower.split("@")[0],
         email: lower,
         aliases: member.aliases || prev.aliases || "",
-        role: member.role || prev.role || "",
+        role: memberResponsibility(member) || prev.role || "",
       };
     }
   }

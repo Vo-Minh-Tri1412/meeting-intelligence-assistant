@@ -127,7 +127,22 @@ test("projects router manages team roster + aliases and shares project state & L
     });
     assert.equal(createRes.status, 201);
     const { project } = await createRes.json();
-    assert.equal(project.members.length, 4);
+    assert.equal(project.isAdmin, true);
+    assert.equal(project.members.length, 1, "invited people are pending until they accept");
+    assert.equal(project.pendingMembers.length, 3);
+
+    // Before accepting, Quan only sees an invitation
+    const before = (await (await fetch(`http://127.0.0.1:${port}/projects`, { headers: quan })).json()).projects;
+    assert.equal(before.length, 0);
+    const invites = (await (await fetch(`http://127.0.0.1:${port}/projects/invites`, { headers: quan })).json()).invites;
+    assert.deepEqual(invites.map((i) => i.id), [project.id]);
+    // Quan and Hiên accept; Long has not answered yet
+    for (const user of ["minhquannp2211@gmail.com", "cmm@gmail.com"]) {
+      const ok = await fetch(`http://127.0.0.1:${port}/projects/${project.id}/accept`, {
+        method: "POST", headers: { "x-user": user, "content-type": "application/json" },
+      });
+      assert.equal(ok.status, 200);
+    }
 
     // Teammate Quan sees the project; outsider does not
     const quanProjects = (await (await fetch(`http://127.0.0.1:${port}/projects`, { headers: quan })).json()).projects;
@@ -145,7 +160,7 @@ test("projects router manages team roster + aliases and shares project state & L
         operation: "create_task",
         projectId: project.id,
         title: "Prepare presentation slides",
-        owner: "Minh Quân <minhquannp2211@gmail.com>, Hoàng Long <long@gmail.com>",
+        owner: "Minh Quân <minhquannp2211@gmail.com>",
         deadline: "2026-11-08T12:00:00+07:00",
       }),
     });
@@ -155,7 +170,16 @@ test("projects router manages team roster + aliases and shares project state & L
     assert.equal(quanState.tasks.length, 1);
     assert.equal(quanState.tasks[0].projectId, project.id);
 
-    // Analyze transcript with projectId -> passes full project context, member_count=4, aliases, and tasks to Python worker
+    // Long is still pending: he cannot be assigned a task
+    const pendingOwner = await fetch(`http://127.0.0.1:${port}/actions/proposals/apply`, {
+      method: "POST",
+      headers: tri,
+      body: JSON.stringify({ proposalId: "proj-task-2", operation: "create_task", projectId: project.id,
+        title: "Slides", owner: "Hoàng Long <long@gmail.com>" }),
+    });
+    assert.equal(pendingOwner.status, 400);
+
+    // Analyze transcript with projectId -> passes project context (accepted members only), aliases, and tasks
     const runRes = await fetch(`http://127.0.0.1:${port}/actions/analyze-transcript`, {
       method: "POST",
       headers: tri,
@@ -168,7 +192,9 @@ test("projects router manages team roster + aliases and shares project state & L
     assert.equal(runRes.status, 201);
     assert.equal(seenPayloads[0].profile, "deep");
     assert.equal(seenPayloads[0].workspaceContext.project.name, "Meeting Intelligence Assistant");
-    assert.equal(seenPayloads[0].workspaceContext.project.member_count, 4);
+    assert.equal(seenPayloads[0].workspaceContext.project.member_count, 3, "pending Long is not shown to the AI");
+    assert.ok(!seenPayloads[0].workspaceContext.project.members.some((m) => m.email === "long@gmail.com"));
+    assert.equal(seenPayloads[0].workspaceContext.project.members.find((m) => m.email === "cmm@gmail.com").role, "Demo Video");
     assert.equal(
       seenPayloads[0].workspaceContext.project.members.find((m) => m.email === "cmm@gmail.com").aliases,
       "Cơm Rang",
