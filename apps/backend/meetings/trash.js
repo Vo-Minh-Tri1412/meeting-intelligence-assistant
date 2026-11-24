@@ -1,15 +1,15 @@
 // Delete meetings with an undo window (host only, never while someone is in the room).
-// Recordings stay in "Uploaded media"; live LLM proposals/runs of the meeting are removed on purge.
+// Recordings stay in "Uploaded media". Live AI data is removed on purge.
 import { Router } from "express";
 import { createSoftDelete } from "../data/softDelete.js";
 
 const UUID = /^[a-f0-9-]{36}$/i;
 
-export function createMeetingTrash({ collection, liveProposals = null, liveRuns = null, ...options }) {
+export function createMeetingTrash({ collection, liveProposals = null, liveRuns = null, liveInsights = null, ...options }) {
   return createSoftDelete({
     collection, idField: "meetId", ...options,
     onPurge: async (meetId) => {
-      for (const getCollection of [liveProposals, liveRuns]) {
+      for (const getCollection of [liveProposals, liveRuns, liveInsights]) {
         if (getCollection) await (await getCollection()).deleteMany({ meetingId: meetId });
       }
     },

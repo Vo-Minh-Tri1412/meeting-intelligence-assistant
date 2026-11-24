@@ -9,6 +9,10 @@ export const INTERVAL_CHOICES = [30000, 60000, 120000];
 const HISTORY_LIMIT = 5;
 const TRIGGER_PREFIX = "tro ly phan tich";
 
+function hasMeetingTimestamps({ start_ms, end_ms }) {
+  return Number.isFinite(start_ms) && Number.isFinite(end_ms);
+}
+
 function isTriggerPhrase(text) {
   const words = text.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu);
   // Keep the last word's accent distinction: “ngày mai” is not “ngay”.
@@ -244,11 +248,13 @@ export function createLiveAnalyzer({
         s.pollingForAnalysis = false;
       }
     }
-    const segments = recentTranscript(s.segments.values());
     const mt = s.isMultiTrack ? s.multiTrackSnapshot : null;
+    const history = s.segments.values();
+    const segments = recentTranscript(mt ? [...history].filter(hasMeetingTimestamps) : history);
     const totalCount = mt ? ((mt.segments?.length || 0) + (mt.unmapped_segments?.length || 0)) : segments.length;
     if (mt && geminiConfigured === false) return {ok:false,message:"GEMINI_NOT_CONFIGURED"};
     if (!totalCount) return { ok: false, message: "No transcript to analyze yet." };
+    if (trigger === "auto" && !s.pending.size) return { ok: false, message: "No new transcript to analyze yet." };
     s.running = true;
     const consumed = s.pending;
     s.pending = new Map();
@@ -270,7 +276,7 @@ export function createLiveAnalyzer({
     };
     try {
       await s.ready;
-      if (trigger === "auto" && routerMode !== "off" && (!mt || !mt.unmapped_segments.length)) {
+      if (trigger === "auto" && routerMode !== "off" && (!mt || [...consumed.values()].every(hasMeetingTimestamps))) {
         const started = performance.now();
         const input = buildRouterInput(segments, consumed.values(), s.cards.values());
         const route = await routeAutomatic(router, input, routerTimeoutMs);
@@ -284,6 +290,12 @@ export function createLiveAnalyzer({
         }
         const useDecision = run.routerMode === "active" && !run.routerFallback;
         if (useDecision && route.decision === "non") {
+          if (mt && mlConsumer) {
+            s.multiTrackSnapshot = mlConsumer.markRouterSkipped(s.meetingId, consumed);
+            for (const [id, { revision }] of consumed) {
+              if (s.pending.get(id)?.revision === revision) s.pending.delete(id);
+            }
+          }
           run.profile = null;
           run.status = "skipped";
           s.lastError = null;

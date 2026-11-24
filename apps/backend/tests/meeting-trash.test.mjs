@@ -25,8 +25,9 @@ async function fixture({ active = new Set(), undoWindowMs = 60 } = {}) {
   ], "meetId");
   const proposals = memory([{ id: "p1", meetingId: A }, { id: "p2", meetingId: B }], "id");
   const runs = memory([{ id: "r1", meetingId: A }], "id");
+  const insights = memory([{ meetingId: A }, { meetingId: B }], "meetingId");
   const trash = createMeetingTrash({ collection: meets.get, liveProposals: proposals.get, liveRuns: runs.get,
-    undoWindowMs, log: () => {} });
+    liveInsights: insights.get, undoWindowMs, log: () => {} });
   const app = express(); app.use(express.json());
   app.use((req, _, next) => { if (req.headers["x-user"]) req.session = { user: { emailId: req.headers["x-user"] } }; next(); });
   app.use("/meeting", meetingTrashRouter({ trash, collection: meets.get, isActive: (id) => active.has(id) }));
@@ -34,7 +35,7 @@ async function fixture({ active = new Set(), undoWindowMs = 60 } = {}) {
   const base = `http://127.0.0.1:${server.address().port}/meeting`;
   const post = (path, user, body) => fetch(base + path, { method: "POST",
     headers: { "content-type": "application/json", ...(user ? { "x-user": user } : {}) }, body: JSON.stringify(body) });
-  return { meets, proposals, runs, trash, post, close: () => new Promise((r) => server.close(r)) };
+  return { meets, proposals, runs, insights, trash, post, close: () => new Promise((r) => server.close(r)) };
 }
 
 test("host deletes a meeting, undo restores it", async () => {
@@ -60,13 +61,14 @@ test("non-host, signed-out, invalid ids and live meetings are refused", async ()
   } finally { await f.close(); }
 });
 
-test("purge removes the meeting and its live proposals/runs only", async () => {
+test("purge removes the meeting and its live proposals, runs and insights", async () => {
   const f = await fixture();
   try {
     await f.post("/trash", "host@example.test", { ids: [A] });
     await sleep(150);
     assert.equal(f.meets.docs.has(A), false); assert.equal(f.meets.docs.has(B), true);
     assert.deepEqual([...f.proposals.docs.keys()], ["p2"]); assert.equal(f.runs.docs.size, 0);
+    assert.deepEqual([...f.insights.docs.keys()], [B]);
     assert.equal((await f.post("/restore", "host@example.test", { ids: [A] })).status, 404);
   } finally { await f.close(); }
 });

@@ -11,7 +11,7 @@ export function isMeetingHost(meeting, email) {
   return Boolean(normalizedEmail) && hostEmail === normalizedEmail;
 }
 
-export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyApplied }) {
+export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyApplied, insights }) {
   const inRoom = (meetingId) => typeof meetingId === "string"
     && (
       (socket.data?.meetingRoom === `meeting:${meetingId}` && socket.rooms?.has(`meeting:${meetingId}`))
@@ -29,7 +29,7 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
       || (Array.isArray(meeting?.participants) && meeting.participants.includes(email));
     if (!isParticipant) throw Error('Transcript access denied');
     if (hostOnly && !isHost) throw new Error("Only the host can do this.");
-    return { meetingId, email, isHost };
+    return { meetingId, email, isHost, meeting };
   };
 
   const on = (event, options, handler) => {
@@ -47,6 +47,17 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
   on("live:sync", {}, async (_, { meetingId, isHost }) => ({
     ok: true, isHost, ...(await analyzer.snapshot(meetingId)),
   }));
+
+  on("live:insights:sync", {}, async (_, { meetingId, email, meeting }) => {
+    if (!insights || meeting?.captureMode !== "MULTITRACK") return { ok: true, enabled: false };
+    if (socket.data?.pilotMeeting !== meetingId || !socket.rooms?.has(`pilot:${meetingId}`)
+      || !meeting.participants?.includes(email)) throw Error("Transcript access denied");
+    const snapshot = await insights.snapshot(meetingId, email);
+    if (socket.data?.pilotMeeting !== meetingId || !socket.rooms?.has(`pilot:${meetingId}`)) {
+      throw Error("You are not in this meeting.");
+    }
+    return { ok: true, ...snapshot };
+  });
 
   on("live:settings", { hostOnly: true }, (req, { meetingId }) => analyzer.updateSettings(meetingId, {
     auto: typeof req.auto === "boolean" ? req.auto : undefined,

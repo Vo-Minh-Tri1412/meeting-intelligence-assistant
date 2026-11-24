@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  Captions, Check, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelBottom, PanelRight,
+  BookOpen, Captions, Check, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelBottom, PanelRight,
   PhoneOff, Settings, Sparkles, Stethoscope, TriangleAlert, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { useAuth } from "../../conextAPI/authContext";
 import { joinMeetApiCall, workspaceApiCall } from "../../../service/apiCalls";
 import { useLiveProposals } from "../../../hooks/useLiveProposals.js";
+import { useLiveMeetingInsights } from "../../../hooks/useLiveMeetingInsights.js";
 import { usePreferences } from "../../../preferences/PreferencesProvider";
 import { accentVars, TRANSCRIPT_PX } from "../../../preferences/prefsModel.js";
 import { useI18n } from "../../../i18n/I18nProvider";
 import MeetingLayout from "../layout/MeetingLayout.jsx";
 import { isPanelVisible, revealPanel, togglePanel } from "../layout/layoutActions.js";
 import LivePanel, { SoundToggle } from "../live/LivePanel.jsx";
+import MeetingRecap from "../live/MeetingRecap.jsx";
 import LiveToasts from "../live/LiveToasts.jsx";
 import { playChime } from "../live/liveSound.js";
 import SettingsDialog from "../../settings/SettingsDialog.jsx";
@@ -110,7 +112,7 @@ export default function MultiTrackCall() {
   const [password, setPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
   const [joining, setJoining] = useState(false);
-  const [sheet, setSheet] = useState(""); // "" | chat | people | diag
+  const [sheet, setSheet] = useState("");
   const [drawer, setDrawer] = useState(null);
   const [focusCardId, setFocusCardId] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -139,6 +141,19 @@ export default function MultiTrackCall() {
 
   // Live AI proposals (everyone sees them, only the host decides).
   const live = useLiveProposals(call.socketRef, meetingId, call.joined);
+  const insights = useLiveMeetingInsights(call.socketRef, meetingId, call.joinVersion);
+  const [seenAdviceVersion, setSeenAdviceVersion] = useState(0);
+  const recapOpened = useRef(false);
+  useEffect(() => {
+    if (!insights.autoOpenRecap || recapOpened.current) return;
+    recapOpened.current = true;
+    const key = `meeting-recap-opened:${meetingId}:${me}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch { /* The ref still covers reconnects. */ }
+    setSheet((current) => current || "recap");
+  }, [insights.autoOpenRecap, meetingId, me]);
   const { notifications, unseen } = live.state;
   const chimed = useRef(new Set());
   useEffect(() => { if (call.joined) live.sync(); }, [call.joined]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -151,6 +166,10 @@ export default function MultiTrackCall() {
   const layout = prefs.meeting.layout;
   const llmVisible = isPanelVisible(layout, "llm", drawer);
   const scriptVisible = isPanelVisible(layout, "script", drawer);
+  const aiUnread = unseen.length + Number(Boolean(insights.advice && insights.adviceVersion > seenAdviceVersion && !llmVisible));
+  useEffect(() => {
+    if (llmVisible && insights.advice) setSeenAdviceVersion(insights.adviceVersion);
+  }, [llmVisible, insights.advice, insights.adviceVersion]);
   useEffect(() => { if (llmVisible && unseen.length) live.markSeen?.(); }, [llmVisible, unseen.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const updateLayout = useCallback((patch) => updatePrefs({ meeting: { layout: patch } }), [updatePrefs]);
   const onPanelButton = (name) => {
@@ -176,6 +195,14 @@ export default function MultiTrackCall() {
     showPanel("llm");
     setFocusCardId(cardId);
     window.setTimeout(() => setFocusCardId((c) => (c === cardId ? null : c)), 2500);
+  };
+  const showRecapSource = async (id) => {
+    if (!await call.loadTranscriptSegment(id).catch(() => false)) {
+      call.setNotice("This transcript excerpt is unavailable.");
+      return;
+    }
+    setSheet("");
+    seekSegment(id);
   };
 
   // Meeting ended (host pressed End) → everyone goes back to the workspace.
@@ -297,9 +324,10 @@ export default function MultiTrackCall() {
     llm: {
       title: "LLM assistant",
       icon: <Sparkles size={15} />,
-      badge: unseen.length ? <span className="live-badge">{unseen.length}</span> : null,
+      badge: aiUnread ? <span className="live-badge">{aiUnread}</span> : null,
       actions: <SoundToggle soundOn={prefs.notifications.sound} onToggle={() => updatePrefs({ notifications: { sound: !prefs.notifications.sound } })} />,
-      content: <LivePanel live={live} meetingId={meetingId} onSeekSegment={seekSegment} focusCardId={focusCardId} asrRunning={(status?.mic_on || []).length > 0} />,
+      content: <LivePanel live={live} meetingId={meetingId} onSeekSegment={seekSegment} focusCardId={focusCardId}
+        asrRunning={(status?.mic_on || []).length > 0} insightsEnabled={insights.enabled} advice={insights.advice} />,
     },
     script: {
       title: "Transcript",
@@ -323,6 +351,7 @@ export default function MultiTrackCall() {
   }[phase];
 
   const sheets = {
+    recap: { title: t("Meeting summary"), body: <MeetingRecap recap={insights.recap} onSeekSegment={showRecapSource} /> },
     chat: { title: t("In-call chat"), body: <ChatThread conversationId={`meeting:${meetingId}`} /> },
     people: {
       title: t("Participants ({count})", { count: people.filter((p) => p.connected).length }),
@@ -435,12 +464,19 @@ export default function MultiTrackCall() {
           <button type="button" className={`ctrl-circle ${llmVisible ? "is-active" : ""}`} onClick={() => onPanelButton("llm")}
             aria-pressed={llmVisible} title={t("Show/hide LLM proposals")} aria-label={t("LLM assistant")}>
             <Sparkles size={18} />
-            {unseen.length > 0 && <span className="live-badge">{unseen.length}</span>}
+            {aiUnread > 0 && <span className="live-badge">{aiUnread}</span>}
           </button>
           <button type="button" className={`ctrl-circle ${scriptVisible ? "is-active" : ""}`} onClick={() => onPanelButton("script")}
             aria-pressed={scriptVisible} title={t("Show/hide transcript")} aria-label={t("Show/hide transcript")}>
             <Captions size={18} />
           </button>
+          {insights.enabled && (
+            <button type="button" className={`ctrl-circle ${sheet === "recap" ? "is-active" : ""}`}
+              onClick={() => setSheet(sheet === "recap" ? "" : "recap")}
+              aria-pressed={sheet === "recap"} title={t("Meeting summary")} aria-label={t("Meeting summary")}>
+              <BookOpen size={18} />
+            </button>
+          )}
           <button type="button" className={`ctrl-circle ${sheet === "chat" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "chat" ? "" : "chat")}
             title={t("In-call chat")} aria-label={t("Toggle chat")}>
             <MessageSquare size={18} />

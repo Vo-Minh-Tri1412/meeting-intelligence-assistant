@@ -34,6 +34,7 @@ export function useMultiTrackCall(meetingId) {
   const [connected, setConnected] = useState(false);
   const [rtcEnabled, setRtcEnabled] = useState(true);
   const [joined, setJoined] = useState(false);
+  const [joinVersion, setJoinVersion] = useState(0);
   const [ended, setEnded] = useState(false);
   const [status, setStatus] = useState(null);
   const [peers, setPeers] = useState([]);
@@ -199,6 +200,7 @@ export function useMultiTrackCall(meetingId) {
     const reply = await request(socket, "pilot:join", { meeting_id: meetingId });
     joinedRef.current = true;
     setJoined(true);
+    setJoinVersion((version) => version + 1);
     setStatus(reply.status);
     if (ENDED.includes(reply.status?.phase)) { setEnded(true); return reply.status; }
     if (wantMicRef.current) void openMic().catch((e) => { setError(e.message); void closeMic(); });
@@ -275,6 +277,26 @@ export function useMultiTrackCall(meetingId) {
   }, [meetingId]);
 
   // Backup status refresh + live transcript (everyone in the call may read it).
+  const mergeTranscript = useCallback((data) => {
+    const current = liveRef.current;
+    const next = applyLiveStreamingEvents(current.map, data, current.head, current.minId);
+    liveRef.current = { map: next.map, head: next.head, minId: next.minId };
+    setTranscript(next.ordered);
+  }, []);
+
+  const loadTranscriptSegment = useCallback(async (id) => {
+    const existing = [...liveRef.current.map.values()].find(({ segment_id }) => segment_id === id);
+    if (existing) return existing.disposition !== "RETRACTED";
+    const response = await fetch(`${origin}/pilot/${meetingId}/streaming?segment_id=${encodeURIComponent(id)}`, {
+      credentials: "include",
+    });
+    if (!response.ok || !joinedRef.current) return false;
+    const data = await response.json();
+    if (!data.segments?.some((segment) => segment.segment_id === id && segment.disposition !== "RETRACTED")) return false;
+    mergeTranscript(data);
+    return true;
+  }, [origin, meetingId, mergeTranscript]);
+
   useEffect(() => {
     if (!joined || ended) return undefined;
     let active = true;
@@ -288,16 +310,14 @@ export function useMultiTrackCall(meetingId) {
         if (active && sr.ok) {
           const data = await sr.json();
           setAsrProgress(data.progress || []);
-          const next = applyLiveStreamingEvents(live.map, data, live.head, live.minId);
-          liveRef.current = { map: next.map, head: next.head, minId: next.minId };
-          setTranscript(next.ordered);
+          mergeTranscript(data);
         }
       } catch { /* next tick retries */ }
     };
     void tick();
     const timer = window.setInterval(tick, 2000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [joined, ended, meetingId, origin]);
+  }, [joined, ended, meetingId, origin, mergeTranscript]);
 
   // ---- Leaving ----------------------------------------------------------------------------------
   const leave = useCallback(async () => {
@@ -324,7 +344,7 @@ export function useMultiTrackCall(meetingId) {
   }, [meetingId, origin]);
 
   return {
-    origin, socketRef, connected, rtcEnabled, joined, ended, status, peers, transcript, asrProgress,
+    origin, socketRef, connected, rtcEnabled, joined, joinVersion, ended, status, peers, transcript, asrProgress, loadTranscriptSegment,
     micWanted, camOn, camStream, capturePhase, error, setError, notice, setNotice,
     join, toggleMic, toggleCam, leave, endForAll, revokeMic, setModerator,
     turn: myTurn(status),

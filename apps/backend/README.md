@@ -49,6 +49,14 @@ state before returning to login; disconnect/reconnect recreates room signaling.
 Node tests use fixture repositories/sockets to exercise authorization, slot-claim failure and
 missing Redis. They do not require a real MongoDB server or physical audio/video devices.
 
+## MultiTrack meeting summaries and spoken project advice
+
+Set `LIVE_MEETING_INSIGHTS_ENABLED=true` in the root `.env` and restart the backend. Use a
+MultiTrack room with live ASR configured and set `FAST_LLM_API_KEY` or `GEMINI_API_KEY`.
+The call toolbar opens the meeting summary. To request advice, turn on the mic, say
+“Trợ lý ơi” followed by the full project question, then pause briefly. The AI panel shows
+the recognized request and the answer to the admitted participants.
+
 ## Uploaded media
 
 POST /media/uploads streams authenticated uploads to runtime/media (default 2 GiB budget).

@@ -7,7 +7,11 @@ import httpx
 import pytest
 from google import genai
 
-from meeting_api.transcript_job import analyze_transcript_payload, parse_transcript_input
+from meeting_api.transcript_job import (
+    analyze_insights_payload,
+    analyze_transcript_payload,
+    parse_transcript_input,
+)
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.adapters.llm.providers.proposals import GeminiProposalAnalyzer
 from meeting_intelligence.ports.chat import AgentError
@@ -90,6 +94,41 @@ def test_missing_gemini_key_preserves_live_transcript():
     assert "Missing Gemini API key" in out.assistant_error
     assert out.transcripts[0].text == "Gửi báo cáo."
     assert out.proposal_batch is None
+
+
+def test_project_advice_sends_the_complete_spoken_question_to_gemini(monkeypatch):
+    question = "hãy phân tích xem nên cải thiện phụ đề hay làm hỏi đáp trước?"
+    answer = {
+        "kind": "answer",
+        "answer": "Nhóm có thể đo độ trễ trước rồi quyết định.",
+        "directions": [{"title": "Phụ đề", "rationale": "Đây là vấn đề đã được nêu.", "first_step": "Đo độ trễ."}],
+    }
+    analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response(answer))])
+    result = analyze_insights_payload({
+        "analysisMode": "project_advice", "question": question,
+        "segments": [{"id": "segment-1", "text": "Phụ đề chậm khi có hai người nói."}],
+        "workspaceContext": {"private_note": "do not include"},
+    }, agent_factory=lambda _: analyzer)
+    assert result == {"status": "completed", "output": answer}
+    request = requests[0]
+    prompt = json.loads(request["contents"][0]["parts"][0]["text"])
+    assert prompt["question"] == question
+    assert "workspaceContext" not in prompt
+    assert "directions" in request["generationConfig"]["responseSchema"]["properties"]
+
+
+def test_live_recap_has_its_own_schema_and_rejects_invalid_output(monkeypatch):
+    recap = {"topics": [
+        {"title": "Độ trễ phụ đề", "summary": "Nhóm so sánh hai cách hiển thị.", "source_ids": ["s1"]},
+    ], "current_topic": None}
+    payload = {"analysisMode": "live_recap", "segments": [{"id": "s1", "text": "Nhóm so sánh hai cách hiển thị."}]}
+    analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response(recap))])
+    assert analyze_insights_payload(payload, agent_factory=lambda _: analyzer) == {"status": "completed", "output": recap}
+    assert "topics" in requests[0]["generationConfig"]["responseSchema"]["properties"]
+
+    monkeypatch.undo()
+    analyzer, _ = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response({"topics": [{}]}))])
+    assert analyze_insights_payload(payload, agent_factory=lambda _: analyzer) == {"status": "failed"}
 
 
 def test_live_prompt_converts_transport_timestamps_to_meeting_timezone(monkeypatch):

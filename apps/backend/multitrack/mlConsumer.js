@@ -38,6 +38,7 @@ export function createMlSnapshotConsumer({
       unmappedSegments: new Map(),
       seenState: new Map(),
       pendingIds: new Set(),
+      routerSkippedRevisions: new Map(),
       unconfirmedExchanges: [],
       lastSnapshotMeta: null,
       lastExchange: null,
@@ -49,7 +50,14 @@ export function createMlSnapshotConsumer({
     db.exec(`CREATE TABLE IF NOT EXISTS consumer_pages(
         scope TEXT NOT NULL, exchange_id TEXT PRIMARY KEY, request_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS consumer_ack(
-        scope TEXT, segment TEXT, revision INTEGER, PRIMARY KEY(scope, segment));`);
+        scope TEXT, segment TEXT, revision INTEGER, PRIMARY KEY(scope, segment));
+      CREATE TABLE IF NOT EXISTS consumer_router_skip(
+        scope TEXT NOT NULL, segment TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(scope, segment));`);
+    for (const { segment, revision } of db.prepare(
+      'SELECT segment, revision FROM consumer_router_skip WHERE scope=?'
+    ).iterate(c.scope)) {
+      c.routerSkippedRevisions.set(segment, revision);
+    }
     // Rehydrate only this consumer's accepted, immutable pages. No ASR or external call.
     for (const page of db.prepare(`SELECT p.exchange_id,p.request_id,s.response,e.payload_sha256,e.delivery_status
         FROM consumer_pages p JOIN snapshots s ON s.identity=? AND s.k=p.request_id
@@ -124,7 +132,9 @@ export function createMlSnapshotConsumer({
         if(seg.disposition==='RETRACTED')continue;
         if(bucket===c.unmappedSegments){seg.start_ms=null;seg.end_ms=null;}
         bucket.set(key,seg);
-        if(seg.is_final && seg.text?.trim())c.pendingIds.add(key);
+        if (seg.is_final && seg.text?.trim() && seg.revision > (c.routerSkippedRevisions.get(key) ?? 0)) {
+          c.pendingIds.add(key);
+        }
       }
     }
     c.unconfirmedExchanges.push({exchange_id:page.exchange_id,request_id:page.request_id,payload_sha256:page.payload_sha256});
@@ -251,6 +261,28 @@ export function createMlSnapshotConsumer({
     }
   }
 
+  function markRouterSkipped(meetingId, consumed) {
+    const c = ensure(meetingId);
+    const db = streaming.journal(meetingId).db;
+    // Router decisions apply to transcript revisions and survive a clock-only rebuild.
+    const save = db.prepare(`INSERT INTO consumer_router_skip VALUES (?, ?, ?)
+      ON CONFLICT(scope, segment) DO UPDATE SET revision = MAX(revision, excluded.revision)`);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const [id, { revision }] of consumed) save.run(c.scope, id, revision);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+    for (const [id, { revision }] of consumed) {
+      const skippedRevision = Math.max(c.routerSkippedRevisions.get(id) ?? 0, revision);
+      c.routerSkippedRevisions.set(id, skippedRevision);
+      if (c.seenState.get(id)?.revision === skippedRevision) c.pendingIds.delete(id);
+    }
+    return getState(meetingId);
+  }
+
   function confirmPendingReceipts(meetingId, consumed, throughExchange){
     const c=states.get(meetingId);
     if(!c)return null;
@@ -305,6 +337,7 @@ export function createMlSnapshotConsumer({
   return {
     isMultiTrack,
     poll,
+    markRouterSkipped,
     confirmPendingReceipts,
     getState,
     setAnalyzer,

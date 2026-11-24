@@ -1,0 +1,199 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { setImmediate as settled } from "node:timers/promises";
+import { createMeetingInsights } from "../live/insights.js";
+import { registerLiveHandlers } from "../live/socketHandlers.js";
+import { collectVoiceRequests } from "../live/voiceRequest.js";
+
+const speaker = { track_id: "mic-a", sample_rate: 1000 };
+const otherSpeaker = { track_id: "mic-b", sample_rate: 1000 };
+const final = (key, text, start, end) => ({ key, status: "FINAL", text, source_sample_start: start, source_sample_end: end });
+const commit = (rows, finalized, track = speaker, eof = false) => ({ track, result: { rows, finalized }, eof });
+const segment = (id, text, start_ms = 0, revision = 1) => ({ id, text, start_ms, end_ms: start_ms + 900, revision });
+
+test("a full request survives ASR breaks across several segments and waits for processed silence", () => {
+  let state = collectVoiceRequests(null, commit([final("wake-a", "TRỢ LÝ", 10, 600)], 600));
+  assert.equal(state.requests.length, 0);
+  state = collectVoiceRequests(state.current, commit([
+    final("wake-b", "ơi, hãy phân tích", 650, 1900),
+    final("question-a", "xem nên làm phụ đề", 2200, 4000),
+  ], 5200));
+  assert.equal(state.requests.length, 0);
+  state = collectVoiceRequests(state.current, commit([final("question-b", "hay hỏi đáp trước?", 5300, 6800)], 8799));
+  assert.equal(state.requests.length, 0);
+  state = collectVoiceRequests(state.current, commit([], 8800));
+  assert.deepEqual(state.requests, [{
+    id: "mic-a:wake-a", question: "hãy phân tích xem nên làm phụ đề hay hỏi đáp trước?",
+    segmentIds: ["mic-a:wake-a", "mic-a:wake-b", "mic-a:question-a", "mic-a:question-b"],
+  }]);
+});
+
+test("wake-only turns ask for clarification, and explicit direct requests retain the recognized sentence", () => {
+  const rows = [
+    final("ordinary", "Bạn bảo hãy gợi ý cho tôi lúc nào?", 0, 500),
+    { ...final("interim", "Trợ lý ơi, phân tích giúp", 700, 900), status: "PARTIAL" },
+    final("wake", "Trợ lý ơi!", 1000, 1400),
+    final("direct", "Hãy gợi ý cho tôi cách kiểm tra phụ đề.", 3400, 4500),
+  ];
+  const { requests } = collectVoiceRequests(null, commit(rows, 4500, speaker, true));
+  assert.deepEqual(requests.map((request) => request.question), ["", "Hãy gợi ý cho tôi cách kiểm tra phụ đề."]);
+  assert.deepEqual(collectVoiceRequests(null, commit([final("bare", "Hãy gợi ý cho tôi.", 0, 890)], 3000)).requests[0].question, "");
+});
+
+test("an audio gap caps recorded coverage without holding later voice requests open", () => {
+  const started = collectVoiceRequests(null, commit([final("before", "Trợ lý ơi, phân tích", 400, 1400)], 1450));
+  const afterGap = collectVoiceRequests(started.current, {
+    ...commit([
+      final("remainder-before-gap", "phần vừa bàn", 1450, 1740),
+      final("ordinary", "phần nói sau khi mất tín hiệu", 2100, 2900),
+      final("after", "Trợ lý ơi, hãy so sánh hai phương án.", 6000, 7500),
+    ], 1750),
+    gapStart: 2000, speechFinalizedThrough: 9500,
+  });
+  assert.deepEqual(afterGap.requests.map(({ question }) => question), ["hãy so sánh hai phương án."]);
+  assert.equal(afterGap.current, null);
+});
+
+function fixture(t) {
+  let time = 0;
+  let active = true;
+  let segments = [];
+  let run;
+  const saved = {};
+  const events = [];
+  const calls = [];
+  const insight = createMeetingInsights({
+    now: () => time,
+    tickMs: 60_000,
+    report() {},
+    store: { load: async () => structuredClone(saved), save: async (_, field, value) => { saved[field] = structuredClone(value); } },
+    isActive: () => active,
+    isOpen: () => true,
+    readTranscript: () => ({
+      segments, partial: false, approximateTime: false, firstSpeechAt: 0,
+      coveredThroughMs: segments.at(-1)?.end_ms || 0,
+    }),
+    loadContext: async () => ({ meeting: { purpose: "Chọn tính năng cho dự án" }, project: { name: "Demo" }, projectId: "p1" }),
+    canReadProject: async (_, email) => email !== "guest-without-project@example.test",
+    emit: async (id, event, payload, projectId) => { events.push({ id, event, payload, projectId }); },
+    async runJob(payload) {
+      calls.push(payload);
+      if (run) return run(payload);
+      if (payload.analysisMode === "project_advice") return {
+        status: "completed", output: { kind: "answer", answer: "Nên kiểm thử phụ đề trước.", directions: [] },
+      };
+      return { status: "completed", output: {
+        topics: [
+          ...(payload.previousRecap?.topics ?? []),
+          ...payload.segments.map(({ id, text }) => ({ title: text, summary: text, source_ids: [id, "invented"] })),
+        ], current_topic: payload.segments.at(-1)?.text ?? null,
+      } };
+    },
+  });
+  t.after(() => insight.close());
+  insight.open("m1");
+  return {
+    insight, events, calls, saved,
+    setSegments: (value) => { segments = value; },
+    setRun: (value) => { run = value; },
+    setActive: (value) => { active = value; },
+    tick: async (at) => { time = at; insight.tick(); await settled(); },
+  };
+}
+
+test("a late join gets the last saved recap immediately, with groundwork from all discussion segments", async (t) => {
+  const f = fixture(t);
+  const early = segment("intro", "Thảo luận lý do phụ đề bị trễ");
+  const later = segment("options", "So sánh hiện ngay và chờ câu hoàn chỉnh", 60_000);
+  f.setSegments([early]);
+  await f.tick(1000);
+  f.setSegments([early, later]);
+  await f.tick(61_000);
+  assert.deepEqual(f.calls[1].segments, [later]);
+  assert.equal(f.calls[1].previousRecap.topics[0].title, early.text);
+  f.setActive(false);
+  await f.tick(120_000);
+  const result = await f.insight.snapshot("m1", "member@example.test");
+  assert.equal(result.lateJoin, true);
+  assert.equal(result.recap.coveredThroughMs, later.end_ms);
+  assert.deepEqual(result.recap.topics.map(({ title }) => title), [early.text, later.text]);
+  assert.deepEqual(result.recap.topics[0].sources, [{ id: "intro", startMs: 0 }]);
+  assert.equal(result.recap.inputs, undefined);
+  assert.equal(f.calls.length, 2);
+});
+
+test("a recap failure retains the checkpoint and a source correction rebuilds from fresh text", async (t) => {
+  const f = fixture(t);
+  f.setSegments([segment("day", "Thứ Sáu")]);
+  await f.tick(0);
+  f.setSegments([segment("day", "Thứ Bảy", 0, 2)]);
+  f.setRun(() => ({ status: "failed" }));
+  await f.tick(60_000);
+  assert.equal((await f.insight.snapshot("m1")).recap.topics[0].title, "Thứ Sáu");
+  f.setRun(null);
+  await f.tick(120_000);
+  const recap = (await f.insight.snapshot("m1")).recap;
+  assert.equal(recap.version, 2);
+  assert.deepEqual(recap.topics.map(({ title }) => title), ["Thứ Bảy"]);
+  assert.equal(f.calls[2].previousRecap, null);
+});
+
+test("a corrected segment invalidates an in-flight recap before publishing", async (t) => {
+  const f = fixture(t);
+  f.setSegments([segment("day", "Thứ Sáu")]);
+  let finish;
+  f.setRun(() => new Promise((resolve) => { finish = resolve; }));
+  await f.tick(0);
+  f.setSegments([segment("day", "Thứ Bảy", 0, 2)]);
+  finish({ status: "completed", output: { topics: [{ title: "Old", summary: "Thứ Sáu", source_ids: ["day"] }] } });
+  await settled();
+  assert.equal(f.events.length, 0);
+  assert.equal((await f.insight.snapshot("m1")).recap, null);
+});
+
+test("two microphones stay separate and the complete advice prompt is submitted exactly once", async (t) => {
+  const f = fixture(t);
+  f.setSegments([
+    segment("background", "Nhóm đang bàn độ trễ của phụ đề"),
+    segment("mic-a:a", "Trợ lý ơi, hãy phân tích"),
+    segment("mic-a:b", "nên làm phụ đề hay hỏi đáp trước?"),
+  ]);
+  f.insight.onCommitted("m1", commit([final("a", "Trợ lý ơi, hãy phân tích", 0, 600)], 700));
+  f.insight.onCommitted("m1", commit([final("other", "Lời chen ngang", 300, 1000)], 4000, otherSpeaker));
+  const end = commit([final("b", "nên làm phụ đề hay hỏi đáp trước?", 750, 1400)], 3400);
+  f.insight.onCommitted("m1", end);
+  await settled();
+  f.insight.onCommitted("m1", commit([
+    final("a", "Trợ lý ơi, hãy phân tích", 0, 600), ...end.result.rows,
+  ], 3400));
+  await settled();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].question, "hãy phân tích nên làm phụ đề hay hỏi đáp trước?");
+  assert.deepEqual(f.calls[0].segments.map(({ id }) => id), ["background"]);
+  assert.deepEqual(f.events.map(({ payload }) => payload.advice.status), ["processing", "answer"]);
+  assert.equal(f.events[1].projectId, "p1");
+  assert.equal((await f.insight.snapshot("m1", "member@example.test")).advice.answer, "Nên kiểm thử phụ đề trước.");
+  assert.equal((await f.insight.snapshot("m1", "guest-without-project@example.test")).advice, null);
+
+  f.insight.onCommitted("m1", commit([final("wake", "Trợ lý ơi", 6000, 7000)], 9000));
+  await settled();
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.events.at(-1).payload.advice.status, "needs_request");
+});
+
+test("insight sync requires an admitted MultiTrack participant and leaves legacy rooms disabled", async () => {
+  const member = "member@example.test";
+  function attach(room, email, pilotMeeting, captureMode = "MULTITRACK") {
+    const handlers = new Map();
+    const socket = { data: { meetingRoom: room, meetingName: email, pilotMeeting }, rooms: new Set([room]), on: (event, fn) => handlers.set(event, fn) };
+    registerLiveHandlers(socket, {}, {
+      loadMeeting: async () => ({ captureMode, participants: [member] }),
+      insights: { snapshot: async () => ({ enabled: true, recap: { version: 1 } }) },
+    });
+    return new Promise((resolve) => handlers.get("live:insights:sync")({ meetingId: "m1" }, resolve));
+  }
+  assert.equal((await attach("pilot:m1", member, "m1")).recap.version, 1);
+  assert.equal((await attach("pilot:m1", "outsider@example.test", "m1")).ok, false);
+  assert.equal((await attach("pilot:other", member, "other")).ok, false);
+  assert.deepEqual(await attach("meeting:m1", member, null, "LEGACY"), { ok: true, enabled: false });
+});

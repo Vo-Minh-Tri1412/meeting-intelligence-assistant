@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { findMatchingCard, normalizeTitle, sameIntent } from "../live/dedupe.js";
 import { createLiveAnalyzer } from "../live/analyzer.js";
 import { registerLiveHandlers } from "../live/socketHandlers.js";
+import { createMlSnapshotConsumer } from "../multitrack/mlConsumer.js";
 
 const draft = (over = {}) => ({
   proposal_id: "p1", operation: "create_event", title: "Họp lại team thứ 6",
@@ -256,6 +258,174 @@ test("automatic router fallback keeps new revisions arriving while it decides", 
     assert.equal(f.jobs[index].segments[0].revision, index + 1);
   }
   f.analyzer.dispose("m1");
+});
+
+test("multi-track router non consumes only the routed revisions across snapshot refresh and restart", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const db = new DatabaseSync(":memory:");
+  db.exec(`
+    CREATE TABLE events(id INTEGER PRIMARY KEY);
+    CREATE TABLE settings(k TEXT PRIMARY KEY, v TEXT);
+    CREATE TABLE snapshots(identity TEXT, k TEXT, response TEXT);
+    CREATE TABLE exchanges(exchange_id TEXT, payload_sha256 TEXT, delivery_status TEXT);
+  `);
+  const capture = { phase: "ACTIVE", tracks: [{ track_id: "track-1", bytes: 1 }] };
+  const segment = {
+    segment_id: "track-1:1", revision: 1, status: "FINAL", text: "Bản đầu",
+    clock_status: "VALIDATED_RELATIVE", start_ms: 100, end_ms: 200,
+  };
+  let resetClock = false;
+  const freshConsumer = () => createMlSnapshotConsumer({
+    store: { load: () => capture },
+    streaming: { journal: () => ({ db, mark: () => null }) },
+    liveDemo: {
+      async pullMlSnapshot(_id, query, service) {
+        if (resetClock && query.since_cursor) {
+          throw Object.assign(new Error("Clock revision changed"), { status: 409 });
+        }
+        const cursor = String(segment.revision);
+        const snapshot = {
+          status: "COMPLETE",
+          segments: query.since_cursor === cursor ? [] : [{ ...segment }],
+          next_cursor: cursor,
+        };
+        db.prepare("INSERT INTO snapshots VALUES (?, ?, ?)").run(service.identity, query.request_id, JSON.stringify(snapshot));
+        return { request_id: query.request_id, exchange_id: query.request_id, snapshot };
+      },
+      confirmMlReceipt: () => assert.fail("Skipped runs must not confirm delivery to the proposal analyzer"),
+    },
+  });
+  const inputs = [];
+  const routingSecondRevision = Promise.withResolvers();
+  const secondDecision = Promise.withResolvers();
+  const f = fixture([], {
+    tickMs: 1000,
+    router: ({ text }) => {
+      inputs.push(text);
+      if (text === "Bản hai") {
+        routingSecondRevision.resolve();
+        return secondDecision.promise;
+      }
+      return "non";
+    },
+  });
+  t.after(() => {
+    f.analyzer.dispose("m1");
+    db.close();
+  });
+  let consumer = freshConsumer();
+  f.analyzer.setMlConsumer(consumer);
+  const tick = () => {
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+  };
+  const publishRevision = async (revision, text) => {
+    Object.assign(segment, { revision, text });
+    db.prepare("INSERT INTO events VALUES (?)").run(revision);
+    return consumer.poll("m1");
+  };
+
+  await publishRevision(1, "Bản đầu");
+  const firstRun = f.nextRun();
+  tick();
+  assert.equal((await firstRun).status, "skipped");
+  capture.tracks[0].bytes += 1;
+  assert.deepEqual((await consumer.poll("m1")).pendingSegmentIds, []);
+  tick();
+  assert.equal((await f.analyzer.snapshot("m1")).status.pendingSegments, 0);
+  assert.deepEqual(inputs, ["Bản đầu"]);
+
+  consumer = freshConsumer();
+  f.analyzer.setMlConsumer(consumer);
+  assert.deepEqual((await consumer.poll("m1")).pendingSegmentIds, []);
+  capture.sync_revision = 1;
+  resetClock = true;
+  const reset = await consumer.poll("m1");
+  assert.equal(reset.clockRevisionResets, 1);
+  assert.deepEqual(reset.pendingSegmentIds, []);
+  resetClock = false;
+
+  await publishRevision(2, "Bản hai");
+  const secondRun = f.nextRun();
+  tick();
+  await routingSecondRevision.promise;
+  await publishRevision(3, "Bản ba");
+  secondDecision.resolve("non");
+  assert.equal((await secondRun).status, "skipped");
+  assert.deepEqual(consumer.getState("m1").pendingSegmentIds, [segment.segment_id]);
+  const thirdRun = f.nextRun();
+  tick();
+  assert.equal((await thirdRun).status, "skipped");
+  assert.deepEqual(consumer.getState("m1").pendingSegmentIds, []);
+  assert.deepEqual(inputs, ["Bản đầu", "Bản hai", "Bản ba"]);
+  assert.equal(f.jobs.length, 0);
+});
+
+test("multi-track router requires validated timestamps only for pending segments", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const inputs = [];
+  const f = fixture([[], [], []], {
+    tickMs: 1000,
+    router: (input) => {
+      inputs.push(input);
+      return "deep";
+    },
+  });
+  t.after(() => f.analyzer.dispose("m1"));
+
+  const mapped = (segment_id, text, start_ms) => ({
+    segment_id, text, revision: 1, status: "FINAL",
+    clock_status: "VALIDATED_RELATIVE", start_ms, end_ms: start_ms + 100,
+  });
+  const unmapped = (segment_id, text) => ({
+    segment_id, text, revision: 1, status: "FINAL",
+    clock_status: "ESTIMATED", start_ms: null, end_ms: null,
+  });
+  const past = mapped("track1:old", "Ngữ cảnh đã đồng bộ", 0);
+  const oldWithoutTime = unmapped("track2:old", "Đoạn cũ thiếu mốc thời gian");
+  const next = mapped("track1:next", "Lan gửi báo cáo thứ Sáu", 1000);
+  const latest = mapped("track1:latest", "Minh kiểm tra báo cáo", 2000);
+  const newWithoutTime = unmapped("track2:new", "Đoạn mới thiếu mốc thời gian");
+  const publish = (segments, unmapped_segments, pending) => {
+    f.analyzer.ingestMultiTrackSnapshot("m1", {
+      status: "PARTIAL", segments, unmapped_segments,
+      pendingSegmentIds: pending.map(({ segment_id }) => segment_id),
+    });
+  };
+  const runAutomatically = () => {
+    const run = f.nextRun();
+    f.tick(60000);
+    t.mock.timers.tick(1000);
+    return run;
+  };
+
+  publish([past], [oldWithoutTime], [past, oldWithoutTime]);
+  assert.equal((await f.analyzer.analyzeNow("m1", "host@x.com")).ok, true);
+  publish([past, next], [oldWithoutTime], [next]);
+  const routed = await runAutomatically();
+  assert.equal(routed.routerDecision, "deep");
+  assert.equal(f.jobs[1].profile, "deep");
+  assert.deepEqual(inputs, [{ text: next.text, context: past.text, draft_context: "" }]);
+  assert.deepEqual(f.jobs[1].unmapped_segments, [oldWithoutTime]);
+
+  publish([past, next, latest], [oldWithoutTime, newWithoutTime], [latest, newWithoutTime]);
+  const fallback = await runAutomatically();
+  assert.equal(fallback.routerDecision, null);
+  assert.equal(inputs.length, 1);
+  assert.equal(f.jobs[2].profile, "fast");
+  assert.deepEqual(f.jobs[2].unmapped_segments, [oldWithoutTime, newWithoutTime]);
+
+  const retracted = mapped("track1:retracted", "Đoạn bị thu hồi", 3000);
+  publish([past, next, latest, retracted], [oldWithoutTime, newWithoutTime], [retracted]);
+  f.analyzer.setMlConsumer({
+    isMultiTrack: () => true,
+    poll: async () => publish([past, next, latest], [oldWithoutTime, newWithoutTime], []),
+  });
+  f.tick(60000);
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.equal(inputs.length, 1);
+  assert.equal(f.jobs.length, 3);
 });
 
 test("observe records model output and an unqualified bundle cannot control automatic calls", async (t) => {

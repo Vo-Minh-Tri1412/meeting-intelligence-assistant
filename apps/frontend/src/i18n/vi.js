@@ -2,6 +2,22 @@
 // Missing keys fall back to English. Keep this sorted; tests check every t("...") key has an entry.
 export default {
   strings: {
+    "Meeting summary": "Tóm tắt cuộc họp",
+    "Preparing the meeting summary…": "Đang chuẩn bị tóm tắt cuộc họp…",
+    "Updated through {time}": "Cập nhật đến {time}",
+    "Updated through about {time}": "Cập nhật đến khoảng {time}",
+    "Some parts of the transcript are missing.": "Transcript còn thiếu một số đoạn.",
+    "There is no discussion to summarize yet.": "Chưa có nội dung thảo luận để tóm tắt.",
+    "Open transcript at {time}": "Mở transcript tại {time}",
+    "Being discussed now": "Đang thảo luận",
+    "This transcript excerpt is unavailable.": "Đoạn transcript này chưa thể mở được.",
+    "Project advice": "Tư vấn dự án",
+    "Say “Trợ lý ơi” followed by your project question.": "Nói “Trợ lý ơi” rồi đặt câu hỏi về dự án.",
+    "Question heard": "Câu hỏi đã nhận",
+    "Analyzing the question…": "Đang phân tích câu hỏi…",
+    "What would you like me to analyze or suggest?": "Bạn muốn tôi phân tích hoặc gợi ý điều gì?",
+    "Project advice is unavailable. Try asking again.": "Chưa thể trả lời lúc này. Bạn có thể hỏi lại.",
+    "First step": "Bước đầu tiên",
     "Live transcription is not available on this server right now. Your audio is still recorded.": "Hiện server chưa thể chép lời trực tiếp. Âm thanh của bạn vẫn được ghi lại.",
     "The camera and microphone need HTTPS. Open the https:// link (or localhost).": "Camera và micro cần HTTPS. Hãy mở link https:// (hoặc localhost).",
     "Windows is blocking the camera: Settings → Privacy & security → Camera → allow apps (and the browser).": "Windows đang chặn camera: Settings → Privacy & security → Camera → cho phép ứng dụng (và trình duyệt).",
