@@ -23,6 +23,12 @@ from meeting_intelligence.tools.definitions.live_advice import (
     LlmTechnicalSuggestion,
     TechnicalSuggestion,
 )
+from meeting_intelligence.tools.definitions.live_insights import (
+    PROJECT_ADVICE_INSTRUCTION,
+    RECAP_INSTRUCTION,
+    LiveRecap,
+    ProjectAdvice,
+)
 from meeting_intelligence.tools.definitions.proposals import (
     LlmLiveProposalEnvelope,
     LlmProposalEnvelope,
@@ -140,6 +146,24 @@ class GeminiProposalAnalyzer:
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
+
+    def analyze_live_insight(self, mode: str, context: dict) -> LiveRecap | ProjectAdvice:
+        if mode == "live_recap":
+            schema, instruction = LiveRecap, RECAP_INSTRUCTION
+        elif mode == "project_advice":
+            schema, instruction = ProjectAdvice, PROJECT_ADVICE_INSTRUCTION
+        else:
+            raise ValueError(f"Unsupported live insight mode: {mode}")
+        config = self._config.model_copy(update={
+            "system_instruction": instruction,
+            "response_schema": schema,
+            "thinking_config": self._config.thinking_config.model_copy(update={"include_thoughts": False}),
+        })
+        raw, _ = self._generate(json.dumps(context, ensure_ascii=False), config=config)
+        try:
+            return schema.model_validate_json(raw)
+        except ValidationError:
+            raise AgentError("Gemini returned an invalid live insight.") from None
 
     def analyze_meeting(
         self,

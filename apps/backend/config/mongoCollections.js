@@ -23,6 +23,7 @@ export const transcriptRuns = getCollectionFn('transcript_runs');
 export const projects = getCollectionFn('projects');
 export const liveProposals = getCollectionFn('live_proposals');
 export const liveRuns = getCollectionFn('live_runs');
+export const liveInsights = getCollectionFn('live_meeting_insights');
 export const accountTokens = getCollectionFn('account_tokens');
 export const notifications = getCollectionFn('notifications');
 export const chatMessages = getCollectionFn('chat_messages');

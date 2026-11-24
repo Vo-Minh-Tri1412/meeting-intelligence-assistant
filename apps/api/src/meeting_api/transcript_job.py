@@ -466,6 +466,27 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
     return result
 
 
+def analyze_insights_payload(payload: dict, *, agent_factory=gemini_agent) -> dict:
+    mode = payload["analysisMode"]
+    if mode == "live_recap":
+        fields = ("previousRecap", "segments", "partial")
+    elif mode == "project_advice":
+        fields = ("question", "recap", "segments", "meeting", "project")
+    else:
+        raise ValueError(f"Unsupported live insight mode: {mode}")
+    context = {key: payload[key] for key in fields if key in payload}
+    agent = None
+    try:
+        agent = agent_factory("fast")
+        output = agent.analyze_live_insight(mode, context)
+        return {"status": "completed", "output": output.model_dump(mode="json")}
+    except AgentError:
+        return {"status": "failed"}
+    finally:
+        if agent is not None:
+            agent.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-file", type=Path, default=None)
@@ -476,9 +497,12 @@ def main() -> None:
         # Express writes UTF-8 JSON even when the Windows pipe uses another encoding.
         raw = sys.stdin.buffer.read().decode("utf-8")
     payload = json.loads(raw)
-    result = analyze_transcript_payload(payload)
+    if payload.get("analysisMode") in {"live_recap", "project_advice"}:
+        result = analyze_insights_payload(payload)
+    else:
+        result = analyze_transcript_payload(payload).model_dump(mode="json")
     sys.stdout.buffer.write(
-        json.dumps(result.model_dump(mode="json"), ensure_ascii=False).encode("utf-8")
+        json.dumps(result, ensure_ascii=False).encode("utf-8")
     )
 
 

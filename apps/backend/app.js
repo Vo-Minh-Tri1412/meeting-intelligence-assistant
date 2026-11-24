@@ -25,7 +25,7 @@ import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps
 import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
-  users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns,
+  users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns, liveInsights,
   notifications, chatMessages, chatReads,
 } from "./config/mongoCollections.js";
 import { createNotifier, notificationsRouter, safeNotify, userRoom } from "./notifications/service.js";
@@ -33,6 +33,7 @@ import { chatRouter, createChat } from "./chat/service.js";
 import { createLiveAnalyzer } from "./live/analyzer.js";
 import { createRouterWorker } from "./live/routerWorker.js";
 import { createLiveStore } from "./live/store.js";
+import { createInsightsStore } from "./live/insightsStore.js";
 import { registerLiveHandlers } from "./live/socketHandlers.js";
 import { liveRouter } from "./live/routes.js";
 import fs from "node:fs";
@@ -61,7 +62,7 @@ const mediaJobs = new MediaJobs({ root: projectRoot });
 const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
   linkedCollections: { tasks, events, meetings: meets } });
 mediaTrash.sweep().catch(() => { /* MongoDB not ready yet; the next start retries */ });
-const meetingTrash = createMeetingTrash({ collection: meets, liveProposals, liveRuns });
+const meetingTrash = createMeetingTrash({ collection: meets, liveProposals, liveRuns, liveInsights });
 meetingTrash.sweep().catch(() => { /* retried on the next start */ });
 const taskTrash = createSoftDelete({ collection: tasks, idField: "id" });
 taskTrash.sweep().catch(() => { /* retried on the next start */ });
@@ -192,6 +193,21 @@ async function claimProjectParticipant(meeting,email){
   if(!project||!canAccessProject(project,email))return false;
   await updateStoredMeetInfo(meeting.meetId,email);return true;
 }
+const loadProject = async (id) => (await projects()).findOne({ id });
+const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
+  store: createInsightsStore(liveInsights),
+  runJob: defaultPythonRunner({ projectRoot }),
+  canReadProject: async (id, email) => canAccessProject(await loadProject(id), email),
+  async loadContext(meetingId) {
+    const record = await getStoredMeetId(meetingId);
+    const meeting = { title: record.name || "", purpose: record.purpose || "" };
+    const project = record.projectId ? await loadProject(record.projectId).catch(() => null) : null;
+    if (!project || !record.participants?.length || !record.participants.every((email) => canAccessProject(project, email))) {
+      return { meeting };
+    }
+    return { meeting, projectId: project.id, project: { name: project.name, description: project.description || "" } };
+  },
+} : null;
 const multiTrack = installMultiTrack(app, io, {
   enabled: multiTrackCaptureEnabled(),
   groupingEnabled: !['false', '0'].includes(String(process.env.MULTITRACK_DISPLAY_GROUPING_ENABLED ?? 'true').toLowerCase()),
@@ -200,6 +216,7 @@ const multiTrack = installMultiTrack(app, io, {
   getMeeting: getStoredMeetId,
   claimProjectParticipant,
   liveAnalyzer,
+  meetingInsights,
   // Post-meeting batch finished: tell the host where to see the results.
   onJobStatus: (meetId, status, state) => {
     getStoredMeetId(meetId).catch(() => null).then((meeting) => safeNotify(notifier, [state.owner], {
@@ -231,7 +248,9 @@ io.on("connect", (socket) => {
 
   const onLeave = liveAudioRelay.register(socket);
   multiTrack.register(socket);
-  registerLiveHandlers(socket, liveAnalyzer, { loadMeeting: getStoredMeetId, verifyApplied: verifyLiveApplied });
+  registerLiveHandlers(socket, liveAnalyzer, {
+    loadMeeting: getStoredMeetId, verifyApplied: verifyLiveApplied, insights: multiTrack.insights,
+  });
   registerMeetingHandlers(io, socket, getStoredMeetId, {
     onLeave,
     resolveDirectory: async (emails, meeting) => {

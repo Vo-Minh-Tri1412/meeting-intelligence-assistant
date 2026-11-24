@@ -74,8 +74,9 @@ export class StreamingJournal {
 
 // Only a disk cursor per track is queued. One native call can be in flight.
 export class StreamingWorker {
-  constructor(store,root,maxStreams=16){
+  constructor(store,root,maxStreams=16,{onCommitted}={}){
     this.maxStreams=maxStreams;this.admitted=new Set();this.store=store;this.root=root;this.active=new Map();this.journals=new Map();this.running=false;this.callCount=0;
+    this.onCommitted=onCommitted;
   }
   prewarm(){
     if(this.warming||this.child||this.running||this.failed)return;
@@ -169,6 +170,7 @@ export class StreamingWorker {
           const result=await this.call({profile:Boolean(this.store.observe),track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
             ...source});
           if(result.error)throw Error(result.error);
+          const speechFinalizedThrough=result.finalized;
           if(item.contiguousEnd!=null)result.finalized=Math.min(result.finalized,item.contiguousEnd);
           if(chunk){item.cursor=chunk.first_sample+chunk.sample_count;item.seq++;}
           Object.assign(item,{processed:result.processed,finalized:result.finalized});
@@ -185,7 +187,11 @@ export class StreamingWorker {
                 item.finalized!==item.replayMark.finalized)throw Error('S01 recovery checkpoint mismatch');
               item.replayMark=null;
             }
-          }else journal.commit(track,result,item.seq,item.cursor,status);
+          }else{
+            journal.commit(track,result,item.seq,item.cursor,status);
+            try{this.onCommitted?.(id,{track,result,eof,speechFinalizedThrough,gapStart:gap?chunk.first_sample:null});}
+            catch{console.warn('[meeting-insights] unable to process live ASR update');}
+          }
           const backlog_s=Math.max(0,(this.store.chunkIndex(track).highEnd??track.bytes/(4*track.channels))-item.processed)/track.sample_rate;
           this.store.observe?.({stage:'asr',track:key,seq:item.seq,eof,worker:result.timings_ms,cpu:result.worker_cpu_ms,rss:result.worker_rss,
             dispatch_ms:returned-dispatch,journal_ms:performance.now()-returned,processed:item.processed,finalized:item.finalized,
