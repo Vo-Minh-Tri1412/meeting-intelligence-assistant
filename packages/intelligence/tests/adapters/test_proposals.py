@@ -7,7 +7,11 @@ import httpx
 import pytest
 from google import genai
 
-from meeting_api.transcript_job import analyze_insights_payload, analyze_transcript_payload, parse_transcript_input
+from meeting_api.transcript_job import (
+    analyze_insights_payload,
+    analyze_transcript_payload,
+    parse_transcript_input,
+)
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.adapters.llm.providers.proposals import GeminiProposalAnalyzer
 from meeting_intelligence.ports.chat import AgentError
