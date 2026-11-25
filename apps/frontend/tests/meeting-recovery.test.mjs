@@ -1,4 +1,4 @@
-// Meeting socket reconnection; LiveKit owns media recovery.
+// Meeting socket reconnection; mediasoup transports are recreated after rejoining.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -39,11 +39,14 @@ test("MeetingRoom joins the SFU and retains Socket.IO reconnection behavior", ()
   assert.match(src, /reconnectPolicy\.onDisconnect\(reason\)/);
   assert.match(src, /socket\.connect\(\)/);
   assert.match(src, /socket\.on\("connect", \(\) => \{\s*socket\.emit\("meeting:join"/);
-  assert.match(src, /new Room\(\{ adaptiveStream: true, dynacast: true \}\)/);
-  assert.match(src, /room\.connect\(media\.serverUrl, media\.token\)/);
+  assert.match(src, /connectMediasoupMedia\(socket/);
+  assert.match(src, /produceTrack\(track/);
+  assert.match(src, /addEventListener\("addtrack", attemptAudioPlayback\)/);
+  assert.match(src, /error\?\.name === "NotAllowedError"/);
   assert.doesNotMatch(src, /new RTCPeerConnection|meeting:(?:offer|answer|ice)/,
     "meeting media must be sent through the SFU, not peer-to-peer");
-  assert.match(multiTrackSrc, /room\.connect\(connection\.serverUrl,connection\.token\)/);
+  assert.match(multiTrackSrc, /connectMediasoupMedia\(socket\.current/);
+  assert.match(multiTrackSrc, /produceTrack\(media\.current\.getAudioTracks\(\)\[0\]/);
   assert.doesNotMatch(multiTrackSrc, /new RTCPeerConnection|pilot:signal/,
     "multi-track media must also use the SFU");
 });

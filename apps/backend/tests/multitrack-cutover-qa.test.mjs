@@ -352,10 +352,12 @@ test("Scenarios B, C, D, E, F: Two independent mic tracks -> S01 Journal -> ML S
     store,
     getMeeting,
     liveAnalyzer,
-    createMediaToken: async ({ meetingId, identity }) => ({
-      serverUrl: "wss://media.example.test",
-      token: `${meetingId}:${identity}`,
-    }),
+    mediaServer: {
+      join: async ({ meetingId, identity }) => ({
+        routerRtpCapabilities: { meetingId, identity },
+      }),
+      leave() {},
+    },
     jobs: {
       enqueueCount: 0,
       enqueue(id) {

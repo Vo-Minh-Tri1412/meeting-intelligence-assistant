@@ -16,7 +16,10 @@ const meeting={
   ],
   password:'hashed',
 };
-function environment({createMediaToken=async({meetingId,identity})=>({serverUrl:'wss://media.example.test',token:`${meetingId}:${identity}`})}={}){
+function environment({mediaServer={
+  join:async({meetingId,identity})=>({routerRtpCapabilities:{meetingId,identity}}),
+  leave(){},
+}}={}){
   const broadcasts=[];
   const io={sockets:{adapter:{rooms:new Map()},sockets:new Map()},
     to:room=>({emit:(event,payload)=>broadcasts.push({room,event,payload})})};
@@ -30,7 +33,7 @@ function environment({createMediaToken=async({meetingId,identity})=>({serverUrl:
       leave(room){this.rooms.delete(room);io.sockets.adapter.rooms.get(room)?.delete(id);},
       fire:(event,payload)=>handlers.get(event)?.(payload)};
     io.sockets.sockets.set(id,s);
-    registerMeetingHandlers(io,s,async id=>{if(id!=='room-a')throw Error('missing');return meeting;},{createMediaToken});
+    registerMeetingHandlers(io,s,async id=>{if(id!=='room-a')throw Error('missing');return meeting;},{mediaServer});
     return s;
   }
   return {io,socket,broadcasts};
@@ -48,7 +51,7 @@ test('authorized members join the server media room and cannot signal peer media
   const e=environment(),owner=e.socket('owner','owner@example.test'),guest=e.socket('guest','guest@example.test');
   await owner.fire('meeting:join','room-a');await guest.fire('meeting:join','room-a');
   assert.deepEqual(guest.sent.find(x=>x.event==='meeting:joined').payload.media,{
-    serverUrl:'wss://media.example.test',token:'room-a:guest@example.test',
+    routerRtpCapabilities:{meetingId:'room-a',identity:'guest@example.test'},
   });
   const before=e.broadcasts.length;
   guest.fire('meeting:offer',{type:'offer'});
@@ -83,13 +86,13 @@ test('a failed meeting lookup produces a safe error instead of a rejected promis
   await assert.doesNotReject(()=>s.fire('meeting:join','missing'));
   assert.equal(s.sent.at(-1).event,'meeting:error');
 });
-test('a missing SFU token prevents joining the application room',async()=>{
-  const e=environment({createMediaToken:async()=>{throw Error('LiveKit unavailable');}});
+test('an unavailable SFU prevents joining the application room',async()=>{
+  const e=environment({mediaServer:{join:async()=>{throw Error('mediasoup worker unavailable');},leave(){}}});
   const s=e.socket('owner','owner@example.test');
   await assert.doesNotReject(()=>s.fire('meeting:join','room-a'));
   assert.equal(s.rooms.has('meeting:room-a'),false);
   assert.equal(s.sent.at(-1).event,'meeting:error');
-  assert.match(s.sent.at(-1).payload.message,/LiveKit unavailable/);
+  assert.match(s.sent.at(-1).payload.message,/mediasoup worker unavailable/);
 });
 test('the same account cannot create a duplicate live socket in one meeting',async()=>{
   const e=environment();

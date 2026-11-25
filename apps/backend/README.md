@@ -1,11 +1,17 @@
 # Workspace and meeting backend
 
-Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), LiveKit SFU access tokens, media/transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`). Meeting audio/video flows through LiveKit rather than participant-to-participant mesh connections. Socket.IO continues to handle authorized room membership, chat, and application events. During online calls, browser-captured per-participant audio tracks are recorded and uploaded automatically when the meeting ends for per-speaker ASR and Gemini `deep` synthesis.
+Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), a self-hosted mediasoup SFU, media/transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`). Meeting audio and video flow through mediasoup routers and WebRTC transports hosted by this Node backend, not participant-to-participant mesh connections or an external media service. Socket.IO handles authorized room membership, mediasoup signaling, chat, and application events. During online calls, browser-captured per-participant audio tracks are recorded and uploaded automatically when the meeting ends for per-speaker ASR and Gemini `deep` synthesis.
 
 The service reads repository-root `.env` regardless of the npm launch directory. Configure
-`MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN`, a local `SESSION_SECRET`, and a reachable
-LiveKit server using `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET`. Keep the LiveKit
-API credentials on the backend; the frontend receives only short-lived, room-scoped tokens.
+`MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN`, and a local `SESSION_SECRET`. The mediasoup
+worker runs inside the backend process. For local development, the default `MEDIASOUP_LISTEN_IP`
+is `127.0.0.1`. For a public deployment, set `MEDIASOUP_LISTEN_IP=0.0.0.0`,
+`MEDIASOUP_ANNOUNCED_ADDRESS` to the server's reachable public IP or DNS name, and open the
+`MEDIASOUP_RTC_MIN_PORT`-`MEDIASOUP_RTC_MAX_PORT` range for UDP and TCP in host/cloud firewalls.
+Keep Node.js at version 22 or newer and install the native mediasoup worker requirements.
+The HTTPS web tunnel exposes only HTTP/WebSocket traffic; it does not expose these media ports.
+Use a server with publicly routed UDP/TCP ports for remote callers (or add a separately configured
+TURN relay for restrictive client networks).
 Redis at `REDIS_URL` is optional in development; without it, in-memory sessions reset on restart.
 
 ```powershell
@@ -45,10 +51,11 @@ Fixture meeting password: `123456`
 
 Default port: 8000 (serves SPA + REST + Socket.IO on one port; pair with `scripts/start_public_host.ps1` for a public HTTPS Cloudflare tunnel).
 `POST /meeting/join` verifies the password before claiming a participant slot (up to 6 participants).
-Socket room entry checks MongoDB membership and issues a short-lived token scoped to that meeting.
-The browser joins the LiveKit room for media; Socket.IO chat and meeting events remain scoped to
-the authorized application room. Account expiry clears frontend auth state before returning to
-login; reconnect restores application signaling and LiveKit handles media reconnection.
+Socket room entry checks MongoDB membership before joining the meeting-scoped mediasoup router.
+Clients negotiate separate send/receive transports over Socket.IO and exchange WebRTC media with
+the server-side SFU. Chat and meeting events remain scoped to the authorized application room.
+Account expiry clears frontend auth state before returning to login; reconnect rejoins the room and
+recreates the mediasoup transports.
 
 Node tests use fixture repositories/sockets to exercise authorization, slot-claim failure and
 missing Redis. They do not require a real MongoDB server or physical audio/video devices.

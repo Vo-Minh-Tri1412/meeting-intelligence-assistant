@@ -17,7 +17,7 @@ import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
 import { createMediaTrash } from "./media/trash.js";
 import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
-import { createLiveKitMediaToken } from "./meetings/livekit.js";
+import { createMeetingMediaServer } from "./meetings/mediasoup.js";
 import { createSoftDelete } from "./data/softDelete.js";
 import { savedAccountsRouter } from "./accounts/savedAccounts.js";
 import { accountTokens } from "./accounts/defaultTokens.js";
@@ -44,6 +44,7 @@ app.use(express.urlencoded({ extended: true }));
 
 let httpServer = createServer(app);
 let io = new Server(httpServer, { cors: corsConfig });
+const meetingMediaServer = await createMeetingMediaServer({ io });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const mediaJobs = new MediaJobs({ root: projectRoot });
 const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
@@ -183,7 +184,7 @@ const multiTrack = installMultiTrack(app, io, {
   getMeeting: getStoredMeetId,
   claimProjectParticipant,
   liveAnalyzer,
-  createMediaToken: createLiveKitMediaToken,
+  mediaServer: meetingMediaServer,
 });
 app.locals.updateModerator=(id,member,enabled)=>{
   const state=multiTrack.store?.load(id);
@@ -199,6 +200,7 @@ configRoutes(app, { frontendDist });
 
 io.on("connect", (socket) => {
   socket.use(createSessionRefresh(socket));
+  meetingMediaServer.registerSocket(socket);
 
   const onLeave = liveAudioRelay.register(socket);
   multiTrack.register(socket);
@@ -213,7 +215,7 @@ io.on("connect", (socket) => {
       return buildMemberDirectory(emails, projList, users);
     },
     claimProjectParticipant,
-    createMediaToken: createLiveKitMediaToken,
+    mediaServer: meetingMediaServer,
   });
 });
 

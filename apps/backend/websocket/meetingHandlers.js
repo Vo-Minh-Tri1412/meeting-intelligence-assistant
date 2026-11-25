@@ -47,7 +47,7 @@ export function registerMeetingHandlers(
     onLeave = () => {},
     resolveDirectory = null,
     claimProjectParticipant = null,
-    createMediaToken = null,
+    mediaServer = null,
     hostGraceMs = HOST_RECONNECT_GRACE_MS,
     setTimer = (fn, ms) => {
       const timer = setTimeout(fn, ms);
@@ -103,6 +103,7 @@ export function registerMeetingHandlers(
       }
     }
     onLeave();
+    mediaServer?.leave(socket.id);
     socket.data.meetingRoom = undefined;
     socket.data.isMeetingHost = false;
     socket.leave(room);
@@ -115,6 +116,7 @@ export function registerMeetingHandlers(
   };
 
   socket.on("meeting:join", async (rawPayload) => {
+    let enteredRoom = false;
     try {
       const meetingId =
         typeof rawPayload === "string"
@@ -209,15 +211,17 @@ export function registerMeetingHandlers(
         roster,
         directory,
       };
-      if (createMediaToken) {
-        joinedPayload.media = await createMediaToken({
-          meetingId,
-          identity: email,
-          displayName: resolvedSelfName,
-        });
-      }
       if (currentRoom() === room) {
         socket.data.displayName = resolvedSelfName;
+        if (mediaServer) {
+          joinedPayload.media = await mediaServer.join({
+            meetingId,
+            identity: email,
+            displayName: resolvedSelfName,
+            socket,
+            roomName: room,
+          });
+        }
         socket.emit("meeting:joined", joinedPayload);
         return;
       }
@@ -228,6 +232,16 @@ export function registerMeetingHandlers(
       socket.data.displayName = resolvedSelfName;
       socket.data.isMeetingHost = joinedPayload.isHost;
       await socket.join(room);
+      enteredRoom = true;
+      if (mediaServer) {
+        joinedPayload.media = await mediaServer.join({
+          meetingId,
+          identity: email,
+          displayName: resolvedSelfName,
+          socket,
+          roomName: room,
+        });
+      }
       if(email===hostEmail || meeting.moderators?.includes(email)) await socket.join(`protected:${room}`);
       socket.emit("meeting:joined", joinedPayload);
       socket.to(room).emit("meeting:peer-joined", {
@@ -236,6 +250,7 @@ export function registerMeetingHandlers(
         displayName: resolvedSelfName,
       });
     } catch (err) {
+      if (enteredRoom) leave({ explicit: false, allowHostGrace: false });
       const message = err?.message === "Use the multi-track session"
         ? "This meeting requires multi-track mode. Please refresh or join via the multi-track room."
         : (err?.message || "Unable to join this meeting. Check access and try again.");

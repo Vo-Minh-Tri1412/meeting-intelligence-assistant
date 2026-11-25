@@ -13,7 +13,7 @@ import UndoToast from "../components/common/UndoToast";
  *   /                    -> /workspace
  *   /workspace           -> Meeting workspace & uploaded media library
  *   /media/:mediaId      -> Uploaded video/audio player + ASR transcript + Gemini AI analysis
- *   /meet/:meetingId     -> Up to 6-participant LiveKit SFU meeting room
+ *   /meet/:meetingId     -> Up to 6-participant self-hosted mediasoup SFU meeting room
  *   /login, /signup      -> Account authentication
  */
 export default function AppRoutes() {

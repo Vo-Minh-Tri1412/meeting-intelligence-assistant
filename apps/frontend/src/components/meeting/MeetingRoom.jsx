@@ -32,6 +32,7 @@ import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
 import { createSocketReconnectPolicy } from "./connectionRecovery.js";
+import { connectMediasoupMedia } from "./mediasoupMedia.js";
 
 const LAYOUT_BUTTONS = [
   { preset: "side", label: "Video left, panel right", Icon: PanelRight },
@@ -61,22 +62,47 @@ function initialsFromLabel(name, email) {
   return src.slice(0, 2).toUpperCase();
 }
 
-function RemoteTile({ peer }) {
+function RemoteTile({
+  peer,
+  remoteAudioElementsRef,
+  onAudioPlaybackBlocked,
+  onAudioPlaybackError,
+}) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasLiveVideo, setHasLiveVideo] = useState(false);
+  const setAudioElement = useCallback((element) => {
+    if (audioRef.current) remoteAudioElementsRef.current.delete(audioRef.current);
+    audioRef.current = element;
+    if (element) remoteAudioElementsRef.current.add(element);
+  }, [remoteAudioElementsRef]);
 
   useEffect(() => {
+    let active = true;
+    const stream = peer.stream;
+    const audio = audioRef.current;
+    const attemptAudioPlayback = () => {
+      if (!audio || !stream || !stream.getAudioTracks().some((track) => track.readyState === "live")) return;
+      void audio.play().catch((error) => {
+        if (!active) return;
+        if (error?.name === "NotAllowedError") onAudioPlaybackBlocked();
+        else if (error?.name !== "AbortError") onAudioPlaybackError(error);
+      });
+    };
     if (videoRef.current && peer.stream) {
       videoRef.current.srcObject = peer.stream;
     }
-    if (audioRef.current && peer.stream) {
-      audioRef.current.srcObject = peer.stream;
-      audioRef.current.play().catch(() => {});
+    if (audio && stream) {
+      audio.srcObject = stream;
+      stream.addEventListener("addtrack", attemptAudioPlayback);
+      attemptAudioPlayback();
     }
     if (!peer.stream) {
       setHasLiveVideo(false);
-      return undefined;
+      return () => {
+        active = false;
+        stream?.removeEventListener("addtrack", attemptAudioPlayback);
+      };
     }
     const checkTracks = () => {
       const vTracks = peer.stream.getVideoTracks();
@@ -84,8 +110,12 @@ function RemoteTile({ peer }) {
     };
     checkTracks();
     const timer = window.setInterval(checkTracks, 1000);
-    return () => window.clearInterval(timer);
-  }, [peer.stream]);
+    return () => {
+      active = false;
+      stream?.removeEventListener("addtrack", attemptAudioPlayback);
+      window.clearInterval(timer);
+    };
+  }, [peer.stream, onAudioPlaybackBlocked, onAudioPlaybackError]);
 
   const title = peer.displayName || peer.name || "Participant";
   const sub = peer.displayName && peer.name && peer.displayName !== peer.name ? peer.name : "";
@@ -99,7 +129,7 @@ function RemoteTile({ peer }) {
         playsInline
         className={hasLiveVideo ? "" : "video-hidden"}
       />
-      <audio ref={audioRef} autoPlay />
+      <audio ref={setAudioElement} autoPlay />
       {!hasLiveVideo && (
         <div className="video-tile-placeholder">
           <div className="video-tile-avatar">{initialsFromLabel(peer.displayName, peer.name)}</div>
@@ -124,8 +154,13 @@ function MeetingRoom() {
   const localVideoRef = useRef(null);
   const localStreamRef = useRef(null);
   const socketRef = useRef(null);
-  const livekitRef = useRef(null);
+  const mediaClientRef = useRef(null);
   const peersRef = useRef(new Map()); // identity -> { name, displayName, stream }
+  const remoteAudioElementsRef = useRef(new Set());
+  const closeMediaConnection = useCallback(() => {
+    mediaClientRef.current?.close();
+    mediaClientRef.current = null;
+  }, []);
 
   const selfEmailRef = useRef("");
   const displayNameRef = useRef("");
@@ -150,6 +185,7 @@ function MeetingRoom() {
   const [isHostState, setIsHostState] = useState(false);
 
   const [remotePeers, setRemotePeers] = useState([]);
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false);
   const [socketReady, setSocketReady] = useState(false);
   const [audioAvailable, setAudioAvailable] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState("");
@@ -162,6 +198,21 @@ function MeetingRoom() {
   const [verifying, setVerifying] = useState(false);
   const [cleaningUp, setCleaningUp] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const onAudioPlaybackBlocked = useCallback(() => setAudioPlaybackBlocked(true), []);
+  const onAudioPlaybackError = useCallback((playbackError) => {
+    setError(`${i18nT("Remote audio playback failed.")} ${playbackError?.message || ""}`.trim());
+  }, []);
+  const enableMeetingAudio = useCallback(async () => {
+    const results = await Promise.allSettled(
+      [...remoteAudioElementsRef.current].map((audio) => audio.play()),
+    );
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) {
+      setError(`${i18nT("Could not start meeting audio.")} ${failed.reason?.message || ""}`.trim());
+      return;
+    }
+    setAudioPlaybackBlocked(false);
+  }, []);
   const [messages, setMessages] = useState([]);
   const [chatText, setChatText] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
@@ -341,10 +392,9 @@ function MeetingRoom() {
     }
 
     try {
-      if (inRoom && livekitRef.current?.state === "connected") {
-        const { Track } = await import("livekit-client");
-        await livekitRef.current.localParticipant.publishTrack(newTrack, {
-          source: kind === "audio" ? Track.Source.Microphone : Track.Source.Camera,
+      if (inRoom && mediaClientRef.current) {
+        await mediaClientRef.current.produceTrack(newTrack, {
+          source: kind === "audio" ? "microphone" : "camera",
         });
       }
     } catch (publishError) {
@@ -457,7 +507,7 @@ function MeetingRoom() {
 
     const attachRemoteTrack = (track, participant) => {
       const entry = upsertRemoteParticipant(participant);
-      const mediaTrack = track.mediaStreamTrack;
+      const mediaTrack = track;
       if (mediaTrack && !entry.stream.getTracks().some((current) => current.id === mediaTrack.id)) {
         entry.stream.addTrack(mediaTrack);
       }
@@ -471,7 +521,7 @@ function MeetingRoom() {
 
     const removeRemoteTrack = (track, participant) => {
       const entry = peersRef.current.get(participant.identity);
-      const mediaTrack = track.mediaStreamTrack;
+      const mediaTrack = track;
       if (!entry || !mediaTrack) return;
       entry.stream.removeTrack(mediaTrack);
       if (entry.stream.getTracks().length) {
@@ -492,54 +542,37 @@ function MeetingRoom() {
       syncRemoteState();
     };
 
-    const connectMedia = async (media) => {
-      if (!active || !media?.serverUrl || !media?.token) {
-        throw Error("The meeting media server did not provide a connection token.");
+    const connectMedia = async (media, socket) => {
+      if (!active || !media?.routerRtpCapabilities) {
+        throw Error("The meeting media server did not provide router capabilities.");
       }
-      const { ConnectionState, Room, RoomEvent, Track } = await import("livekit-client");
-      if (livekitRef.current && livekitRef.current.state !== ConnectionState.Disconnected) return;
-
-      const room = new Room({ adaptiveStream: true, dynacast: true });
-      livekitRef.current = room;
-      room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
-        attachRemoteTrack(track, participant);
+      if (mediaClientRef.current) return;
+      const connection = await connectMediasoupMedia(socket, {
+        onRemoteTrack: ({ identity, displayName, track }) => {
+          attachRemoteTrack(track, { identity, name: displayName, displayName });
+        },
+        onRemoteTrackClosed: ({ identity, track }) => {
+          removeRemoteTrack(track, { identity });
+        },
+        onRemotePeerLeft: ({ identity }) => closeRemoteParticipant(identity),
+        onConnectionState: (state) => {
+          if (!active) return;
+          setReconnecting(state === "connecting" || state === "disconnected");
+          if (state === "failed" && !endingRef.current) {
+            setError(t("The meeting media connection ended. Rejoin the meeting to continue."));
+          }
+        },
+        onError: (mediaError) => setError(mediaError.message),
       });
-      room.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
-        removeRemoteTrack(track, participant);
-      });
-      room.on(RoomEvent.ParticipantConnected, (participant) => {
-        upsertRemoteParticipant(participant);
-        syncRemoteState();
-      });
-      room.on(RoomEvent.ParticipantDisconnected, (participant) => {
-        closeRemoteParticipant(participant.identity);
-      });
-      room.on(RoomEvent.ConnectionStateChanged, (state) => {
-        if (!active) return;
-        setReconnecting(state === ConnectionState.Reconnecting || state === ConnectionState.Connecting);
-        if (state === ConnectionState.Disconnected && !endingRef.current) {
-          setError(t("The meeting media connection ended. Rejoin the meeting to continue."));
-        }
-      });
-      room.on(RoomEvent.Disconnected, () => {
-        for (const identity of peersRef.current.keys()) closeRemoteParticipant(identity);
-      });
-
-      await room.connect(media.serverUrl, media.token);
       if (!active) {
-        await room.disconnect();
+        connection.close();
         return;
       }
-      for (const participant of room.remoteParticipants.values()) {
-        upsertRemoteParticipant(participant);
-        for (const publication of participant.trackPublications.values()) {
-          if (publication.track) attachRemoteTrack(publication.track, participant);
-        }
-      }
+      mediaClientRef.current = connection;
       const localTracks = localStreamRef.current?.getTracks()
         .filter((track) => track.readyState === "live") || [];
-      await Promise.all(localTracks.map((track) => room.localParticipant.publishTrack(track, {
-        source: track.kind === "audio" ? Track.Source.Microphone : Track.Source.Camera,
+      await Promise.all(localTracks.map((track) => connection.produceTrack(track, {
+        source: track.kind === "audio" ? "microphone" : "camera",
       })));
       syncRemoteState();
     };
@@ -572,7 +605,7 @@ function MeetingRoom() {
 
     socket.on("meeting:error", ({ message }) => {
       setCleaningUp(true);
-      void livekitRef.current?.disconnect();
+      closeMediaConnection();
       capture.detachAllRemotePeers();
       peersRef.current.clear();
       setRemotePeers([]);
@@ -585,9 +618,23 @@ function MeetingRoom() {
       setInRoom(false);
       setCleaningUp(false);
     });
+    socket.on("meeting:peer-joined", (peer) => {
+      if (peer?.name) {
+        upsertRemoteParticipant({
+          identity: peer.name,
+          name: peer.name,
+          displayName: peer.displayName,
+        });
+        syncRemoteState();
+      }
+    });
+    socket.on("meeting:peer-left", (peer) => {
+      if (peer?.name) closeRemoteParticipant(peer.name);
+    });
 
     socket.on("meeting:joined", ({
       meetingId: joinedMeetingId,
+      peers = [],
       selfEmail: me,
       selfDisplayName,
       isHost = true,
@@ -601,7 +648,7 @@ function MeetingRoom() {
       if (joinedMeetingId && joinedMeetingId !== meetingId) {
         setError(t("The server joined a different meeting room. Please leave and rejoin."));
         capture.abort();
-        void livekitRef.current?.disconnect();
+        closeMediaConnection();
         capture.detachAllRemotePeers();
         peersRef.current.clear();
         setRemotePeers([]);
@@ -613,6 +660,15 @@ function MeetingRoom() {
       }
       reconnectPolicy.onJoined();
       setReconnecting(false);
+      for (const peer of peers) {
+        if (!peer?.name) continue;
+        upsertRemoteParticipant({
+          identity: peer.name,
+          name: peer.name,
+          displayName: peer.displayName,
+        });
+      }
+      syncRemoteState();
       isHostRef.current = Boolean(isHost);
       setIsHostState(Boolean(isHost));
       if (hostEmail) hostEmailRef.current = hostEmail;
@@ -638,7 +694,7 @@ function MeetingRoom() {
         seenSpeakersRef.current.add(updatedSelfSpeaker);
         capture.setSelfSpeaker(updatedSelfSpeaker);
       }
-      void connectMedia(media).catch((mediaError) => setError(mediaError.message));
+      void connectMedia(media, socket).catch((mediaError) => setError(mediaError.message));
     });
 
     socket.on("meeting:chat", (message) => {
@@ -649,7 +705,7 @@ function MeetingRoom() {
       if (endingRef.current) return;
       endingRef.current = true;
       capture.abort();
-      void livekitRef.current?.disconnect();
+      closeMediaConnection();
       capture.detachAllRemotePeers();
       peersRef.current.clear();
       setRemotePeers([]);
@@ -664,6 +720,10 @@ function MeetingRoom() {
 
     socket.on("disconnect", (reason) => {
       if (!active || endingRef.current) return;
+      closeMediaConnection();
+      capture.detachAllRemotePeers();
+      peersRef.current.clear();
+      setRemotePeers([]);
       console.warn(`[meeting] socket disconnected: ${reason}`);
       const decision = reconnectPolicy.onDisconnect(reason);
       if (decision.action === "auto") {
@@ -675,17 +735,8 @@ function MeetingRoom() {
           if (active && !endingRef.current && !socket.connected) socket.connect();
         }, decision.delayMs);
       } else if (decision.action === "give-up") {
-        void livekitRef.current?.disconnect();
-        capture.detachAllRemotePeers();
-        peersRef.current.clear();
-        setRemotePeers([]);
         setReconnecting(false);
         setError(t("Lost connection to the meeting server. Reload the page to rejoin."));
-      } else {
-        void livekitRef.current?.disconnect();
-        capture.detachAllRemotePeers();
-        peersRef.current.clear();
-        setRemotePeers([]);
       }
     });
 
@@ -709,8 +760,7 @@ function MeetingRoom() {
         capture.abort();
       }
       socket.disconnect();
-      void livekitRef.current?.disconnect();
-      livekitRef.current = null;
+      closeMediaConnection();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       capture.detachAllRemotePeers();
       peersRef.current.clear();
@@ -723,6 +773,7 @@ function MeetingRoom() {
     capture.setSelfSpeaker,
     capture.startSession,
     capture.updatePeerSpeaker,
+    closeMediaConnection,
     t,
     inRoom,
     loggedIn,
@@ -865,7 +916,7 @@ function MeetingRoom() {
       capture.abort();
       socketRef.current?.emit("meeting:leave", meetingId);
       socketRef.current?.disconnect();
-      await livekitRef.current?.disconnect();
+      closeMediaConnection();
       capture.detachAllRemotePeers();
       peersRef.current.clear();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -875,7 +926,7 @@ function MeetingRoom() {
 
     const captured = await capture.finalize();
 
-    await livekitRef.current?.disconnect();
+    closeMediaConnection();
     capture.detachAllRemotePeers();
     peersRef.current.clear();
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -1132,6 +1183,13 @@ function MeetingRoom() {
           </span>
         </div>
         <div className="meeting-header-actions">
+          {audioPlaybackBlocked && remotePeers.some((peer) =>
+            peer.stream?.getAudioTracks().some((track) => track.readyState === "live"),
+          ) && (
+            <button type="button" onClick={enableMeetingAudio}>
+              {i18nT("Enable meeting audio")}
+            </button>
+          )}
           <div className="mt-layout-switch" role="group" aria-label={t("Meeting layout")}>
             {LAYOUT_BUTTONS.map(({ preset, label, Icon }) => (
               <button key={preset} type="button" aria-pressed={layout.preset === preset} title={t(label)} aria-label={t(label)}
@@ -1202,7 +1260,13 @@ function MeetingRoom() {
               </label>
             </div>
             {remotePeers.slice(0, 5).map((peer) => (
-              <RemoteTile key={peer.socketId} peer={peer} />
+              <RemoteTile
+                key={peer.socketId}
+                peer={peer}
+                remoteAudioElementsRef={remoteAudioElementsRef}
+                onAudioPlaybackBlocked={onAudioPlaybackBlocked}
+                onAudioPlaybackError={onAudioPlaybackError}
+              />
             ))}
           </main>
         )}

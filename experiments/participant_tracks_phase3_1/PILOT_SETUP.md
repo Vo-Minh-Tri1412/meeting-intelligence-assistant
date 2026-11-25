@@ -71,21 +71,23 @@ server {
 
 Set backend FRONTEND_ORIGIN to the actual `https://PILOT_HOST`; use normal configured SESSION_SECRET/DB/session store. Do not reuse the technical harness identity middleware for real users.
 
-Meeting audio/video now uses a LiveKit SFU instead of participant-to-participant media connections.
-Deploy a reachable LiveKit server, expose its secure WebSocket endpoint and media UDP ports, and
-configure any TURN fallback on the LiveKit service itself. Set these backend-only environment
-variables; never expose the API secret to the browser:
+Meeting audio/video runs through a mediasoup SFU hosted in the Node backend; there is no external
+LiveKit service or peer-to-peer mesh. For a public backend, set the media bind address, public
+announced address, and UDP/TCP port range in the backend `.env`:
 
 ```powershell
-$env:LIVEKIT_URL='wss://LIVEKIT_HOST'
-$env:LIVEKIT_API_KEY='OPERATOR_API_KEY'
-$env:LIVEKIT_API_SECRET='OPERATOR_PRIVATE_API_SECRET'
+$env:MEDIASOUP_LISTEN_IP='0.0.0.0'
+$env:MEDIASOUP_ANNOUNCED_ADDRESS='PUBLIC_IP_OR_DNS'
+$env:MEDIASOUP_RTC_MIN_PORT='40000'
+$env:MEDIASOUP_RTC_MAX_PORT='49999'
 ```
 
-The browser harness uses fake media devices and now requires this configured LiveKit service.
-Run it only against an isolated test SFU; it does not validate real microphones or production
-network quality. The application issues short-lived, meeting-scoped tokens after checking the
-meeting roster.
+Open the configured UDP and TCP media port range in the host and cloud firewalls. The harness
+starts a local mediasoup worker and uses fake media devices; it does not validate real microphones
+or production network quality. Socket.IO authorizes the room before the backend creates its
+meeting-scoped router and WebRTC transports.
+The HTTPS/Cloudflare web tunnel does not forward these media ports; remote participants need a
+media host with direct UDP/TCP access or an additional TURN relay for restrictive client networks.
 
 ## Pilot walkthrough and export verification
 

@@ -39,7 +39,7 @@ A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC me
 
 | Capability | Status | Entry point |
 |---|---|---|
-| Online meetings (up to 6 participants) | Implemented; LiveKit SFU media, password claim, chat, automatic per-speaker capture, live ASR, and post-meeting AI synthesis | `/workspace?view=meetings`, `/meet/:id` |
+| Online meetings (up to 6 participants) | Implemented; self-hosted mediasoup SFU media, password claim, chat, automatic per-speaker capture, live ASR, and post-meeting AI synthesis | `/workspace?view=meetings`, `/meet/:id` |
 | Video/audio upload and media analysis | Implemented; FFmpeg (including headerless browser WebM), ASR, synced player, AI retry and proposal review | `/workspace?view=uploads`, `/media/:id` |
 | Structured Gemini plan & 6 workspace actions | Implemented; `ProposalBatch` v0.1 JSON Schema, thought summary, `503`/`504` fallback, and human-approved MongoDB `tasks`/`events` | `/workspace?view=tasks`, `/workspace?view=schedule`, `/actions/*` |
 | Self-hosted HTTPS deployment | Implemented; single-port Express (`:8000`) + 1-command Cloudflare HTTPS tunnel | `scripts/start_public_host.ps1` |

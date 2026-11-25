@@ -1,4 +1,4 @@
-/** Socket.IO reconnect policy; LiveKit owns media reconnection. */
+/** Socket.IO reconnect policy; mediasoup transports are recreated after rejoining. */
 
 /**
  * Decide what to do after the meeting socket disconnects.

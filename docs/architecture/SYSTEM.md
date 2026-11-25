@@ -50,8 +50,8 @@ Team 2 returns proposals with source references. Team 3 resolves and checks IDs,
 
 ## Web organization
 
-`apps/frontend` contains the unified 100% English React/JSX workspace, up to 6-participant LiveKit SFU `MeetingRoom` (`/meet/:id`), synced `MediaPlayerPage` (`/media/:id`), and `TranscriptLabPanel`.
-`apps/backend` runs single-port Express (`:8000`) serving the built SPA, authentication, MongoDB workspace/meeting/media/task/event records, media/transcript worker queues, and room-scoped Socket.IO application events. It issues room-scoped LiveKit access tokens after membership checks; API secrets remain server-side.
+`apps/frontend` contains the unified 100% English React/JSX workspace, up to 6-participant self-hosted mediasoup SFU `MeetingRoom` (`/meet/:id`), synced `MediaPlayerPage` (`/media/:id`), and `TranscriptLabPanel`.
+`apps/backend` runs single-port Express (`:8000`) serving the built SPA, authentication, MongoDB workspace/meeting/media/task/event records, media/transcript worker queues, and room-scoped Socket.IO application events. The Node backend owns mediasoup workers, meeting routers, and WebRTC transports; authorized clients exchange media through that SFU rather than forming peer-to-peer connections.
 During online meetings, `useMeetingCapture` records isolated per-participant audio tracks in the background and uploads them automatically when the call ends for post-meeting ASR + Gemini synthesis. Live audio is sent to the server-side ASR relay when configured. Legacy mock preview routes and 1-on-1 call screens have been removed.
 Generated contract types live under `apps/frontend/src/shared`; future feature-oriented reorganization should preserve those shared boundaries.
 

@@ -1,8 +1,9 @@
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useParams,useNavigate} from 'react-router-dom';
 import {io} from 'socket.io-client';
 import {MultiTrackCapture,request} from '../../hooks/multiTrackCapture.js';
 import {useLiveProposals} from '../../hooks/useLiveProposals.js';
+import {connectMediasoupMedia} from './mediasoupMedia.js';
 import {sortedCards} from './live/liveState.js';
 import {useAuth} from '../conextAPI/authContext';
 import './MultiTrackRoom.css';
@@ -10,10 +11,10 @@ import PilotSubtitles from './PilotSubtitles.jsx';
 import LiveAsrDemoPanel from './LiveAsrDemoPanel.jsx';
 import {applyLiveStreamingEvents} from './liveAsrDemoState.mjs';
 const origin=import.meta.env.VITE_API_BASE_URL||(['3000','5173'].includes(location.port)?`${location.protocol}//${location.hostname}:8000`:location.origin);
-function Remote({stream,name}){const ref=useRef();useEffect(()=>{if(ref.current)ref.current.srcObject=stream;},[stream]);return <figure><video ref={ref} autoPlay playsInline style={{maxWidth:260}}/><figcaption>{name}</figcaption></figure>;}
+function Remote({stream,name,onAudioError}){const video=useRef(),audio=useRef();const[blocked,setBlocked]=useState(false);useEffect(()=>{let active=true;const attempt=()=>{if(!audio.current||!stream?.getAudioTracks().some(t=>t.readyState==='live'))return;void audio.current.play().catch(e=>{if(!active)return;if(e?.name==='NotAllowedError')setBlocked(true);else if(e?.name!=='AbortError')onAudioError(e);});};if(video.current)video.current.srcObject=stream;if(audio.current){audio.current.srcObject=stream;stream?.addEventListener('addtrack',attempt);attempt();}return()=>{active=false;stream?.removeEventListener('addtrack',attempt);};},[stream,onAudioError]);return <figure><video ref={video} muted autoPlay playsInline style={{maxWidth:260}}/><audio ref={audio} autoPlay/><figcaption>{name}</figcaption>{blocked&&<button onClick={()=>void audio.current?.play().then(()=>setBlocked(false)).catch(onAudioError)}>Enable audio</button>}</figure>;}
 export default function MultiTrackRoom(){
   const {meetingId}=useParams(),navigate=useNavigate(),{loggedIn}=useAuth();
-  const socket=useRef(),mediaRoom=useRef(),media=useRef(),capture=useRef(),peers=useRef(new Map()),local=useRef();
+  const socket=useRef(),mediaClient=useRef(),media=useRef(),capture=useRef(),peers=useRef(new Map()),local=useRef();
   const liveHeadRef=useRef(0),liveMapRef=useRef(new Map()),liveMinIdRef=useRef(null);
   const [enabled,setEnabled]=useState(false),[joined,setJoined]=useState(false),[status,setStatus]=useState(),[recording,setRecording]=useState({phase:'IDLE'}),[consent,setConsent]=useState(false),[error,setError]=useState(''),[remotes,setRemotes]=useState([]),[transcripts,setTranscripts]=useState();
   const [live,setLive]=useState(null);
@@ -25,6 +26,7 @@ export default function MultiTrackRoom(){
   const liveProposals=useLiveProposals(socket,meetingId,Boolean(joined&&status?.operator));
   const proposalCards=sortedCards(liveProposals.state);
   const latestSummary=liveProposals.state.runs.find(run=>run.externalInference==='GEMINI_COMPLETED'&&run.summary)?.summary;
+  const onRemoteAudioError=useCallback(e=>setError(e.message),[]);
   const seekS01Segment=segmentId=>{
     if(!segmentId)return;
     const el=document.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"]`);
@@ -45,51 +47,31 @@ export default function MultiTrackRoom(){
     setLiveTotal(next.totalSegments);
     if(data.mode==='LATEST'||isOlder)setLiveHasMore(next.hasMore);
   };
-  const connectMedia=async connection=>{
-    if(!connection?.serverUrl||!connection?.token)throw Error('The meeting media server did not provide a connection token.');
-    const {ConnectionState,Room,RoomEvent}=await import('livekit-client');
-    if(mediaRoom.current&&mediaRoom.current.state!==ConnectionState.Disconnected)return;
-    const room=new Room({adaptiveStream:true,dynacast:true});
-    mediaRoom.current=room;
+  const connectMedia=async mediaOptions=>{
+    if(!mediaOptions?.routerRtpCapabilities)throw Error('The meeting media server did not provide router capabilities.');
+    if(mediaClient.current)return;
     const refresh=()=>setRemotes([...peers.current.values()].map(p=>({id:p.id,name:p.name,stream:p.stream})));
-    const attach=(track,participant)=>{
-      let p=peers.current.get(participant.identity);
-      if(!p){p={id:participant.identity,name:participant.identity,stream:new MediaStream()};peers.current.set(p.id,p);}
-      const source=track.mediaStreamTrack;
-      if(source&&!p.stream.getTracks().some(t=>t.id===source.id))p.stream.addTrack(source);
-      refresh();
-    };
-    const remove=(track,participant)=>{
-      const p=peers.current.get(participant.identity),source=track.mediaStreamTrack;
-      if(!p||!source)return;
-      p.stream.removeTrack(source);
-      if(!p.stream.getTracks().length)peers.current.delete(participant.identity);
-      refresh();
-    };
-    room.on(RoomEvent.TrackSubscribed,(track,_publication,participant)=>attach(track,participant));
-    room.on(RoomEvent.TrackUnsubscribed,(track,_publication,participant)=>remove(track,participant));
-    room.on(RoomEvent.ParticipantConnected,participant=>{
-      peers.current.set(participant.identity,{id:participant.identity,name:participant.identity,stream:new MediaStream()});
-      refresh();
+    const connection=await connectMediasoupMedia(socket.current,{
+      onRemoteTrack:({peerId,identity,displayName,track})=>{
+        let p=peers.current.get(peerId);
+        if(!p){p={id:peerId,name:displayName||identity,stream:new MediaStream()};peers.current.set(peerId,p);}
+        if(!p.stream.getTracks().some(t=>t.id===track.id))p.stream.addTrack(track);
+        refresh();
+      },
+      onRemoteTrackClosed:({peerId,track})=>{
+        const p=peers.current.get(peerId);
+        if(!p)return;
+        p.stream.removeTrack(track);
+        if(!p.stream.getTracks().length)peers.current.delete(peerId);
+        refresh();
+      },
+      onConnectionState:state=>{if(state==='failed')setError('Meeting media connection failed.');},
+      onError:e=>setError(e.message),
     });
-    room.on(RoomEvent.ParticipantDisconnected,participant=>{
-      peers.current.delete(participant.identity);
-      refresh();
-    });
-    room.on(RoomEvent.ConnectionStateChanged,state=>{
-      if(state===ConnectionState.Connected)setConnected(true);
-      else if(state===ConnectionState.Reconnecting||state===ConnectionState.Connecting)setConnected(false);
-    });
-    room.on(RoomEvent.Disconnected,()=>{peers.current.clear();refresh();setConnected(false);});
-    await room.connect(connection.serverUrl,connection.token);
-    if(!socket.current?.connected){await room.disconnect();return;}
-    for(const participant of room.remoteParticipants.values()){
-      peers.current.set(participant.identity,{id:participant.identity,name:participant.identity,stream:new MediaStream()});
-      for(const publication of participant.trackPublications.values())if(publication.track)attach(publication.track,participant);
-    }
+    mediaClient.current=connection;
     if(media.current){
       for(const track of media.current.getAudioTracks()){
-        if(track.readyState==='live')await room.localParticipant.publishTrack(track,{source:Track.Source.Microphone});
+        if(track.readyState==='live')await connection.produceTrack(track,{source:'microphone'});
       }
     }
     refresh();
@@ -97,21 +79,23 @@ export default function MultiTrackRoom(){
   useEffect(()=>{
     if(!loggedIn){navigate('/login');return;}
     const s=io(origin,{withCredentials:true});socket.current=s;
-    const refresh=()=>setRemotes([...peers.current.values()].map(p=>({id:p.id,name:p.name,stream:p.stream})));
     s.on('connect',()=>setConnected(true));
     s.on('pilot:config',c=>{setEnabled(c.enabled);if(!c.enabled)setError('Multi-track capture is disabled on the server.');});
     s.on('pilot:status',nextStatus=>{if(!nextStatus?.operator)clearProtected();setStatus(nextStatus);});
+    const refresh=()=>setRemotes([...peers.current.values()].map(p=>({id:p.id,name:p.name,stream:p.stream})));
+    s.on('pilot:peer-joined',peer=>{if(!peers.current.has(peer.id)){peers.current.set(peer.id,{id:peer.id,name:peer.name,stream:new MediaStream()});refresh();}});
+    s.on('pilot:peer-left',peer=>{peers.current.delete(peer.id);refresh();});
     const stopLocalMedia=async()=>{
       const current=media.current;if(!current)return;
-      const tracks=current.getTracks(),room=mediaRoom.current;
-      try{if(room?.state==='connected')await Promise.all(tracks.map(track=>room.localParticipant.unpublishTrack(track,false)));}
+      const tracks=current.getTracks(),client=mediaClient.current;
+      try{if(client)await Promise.all(tracks.map(track=>client.closeTrack(track.id)));}
       finally{tracks.forEach(track=>track.stop());media.current=null;}
     };
     s.on('pilot:turn-ended',()=>{capture.current?.dispose();setRecording({phase:'STOPPED'});capture.current=new MultiTrackCapture(s,meetingId,setRecording);void stopLocalMedia().catch(e=>setError(e.message));setConsent(false);});
     s.on('pilot:flush-request',()=>void capture.current?.stop().catch(e=>setError(e.message)).then(()=>stopLocalMedia().catch(e=>setError(e.message))));
-    s.on('disconnect',()=>{setConnected(false);clearProtected();void mediaRoom.current?.disconnect();mediaRoom.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;setJoined(false);setConsent(false);capture.current?.fail('Connection lost; old epoch incomplete. Rejoin and authorize a new epoch.');capture.current?.dispose();peers.current.clear();refresh();});
+    s.on('disconnect',()=>{setConnected(false);clearProtected();mediaClient.current?.close();mediaClient.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;setJoined(false);setConsent(false);capture.current?.fail('Connection lost; old epoch incomplete. Rejoin and authorize a new epoch.');capture.current?.dispose();peers.current.clear();refresh();});
     s.on('connect_error',e=>setError(e.message));
-    return ()=>{clearProtected();capture.current?.dispose();s.disconnect();void mediaRoom.current?.disconnect();mediaRoom.current=null;media.current?.getTracks().forEach(t=>t.stop());peers.current.clear();};
+    return ()=>{clearProtected();capture.current?.dispose();s.disconnect();mediaClient.current?.close();mediaClient.current=null;media.current?.getTracks().forEach(t=>t.stop());peers.current.clear();};
   },[meetingId,loggedIn,navigate]);
   useEffect(()=>{
     if(!enabled)return;
@@ -186,14 +170,13 @@ export default function MultiTrackRoom(){
     if(!evr.ok)throw Error('Unable to load evaluation telemetry');
     setEvaluation(await evr.json());
   });
-  const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});await connectMedia(r.media);setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);if(r.status?.operator)liveProposals.sync();});
+  const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});for(const peer of r.peers||[])peers.current.set(peer.id,{id:peer.id,name:peer.name,stream:new MediaStream()});await connectMedia(r.media);setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);if(r.status?.operator)liveProposals.sync();});
   const start=act(async()=>{if(!consent)throw Error('Recording consent required');const turn=status.turns.find(t=>t.mine&&t.approvedAt);
     if(!turn)throw Error('Speaking approval required');
     media.current=await navigator.mediaDevices.getUserMedia({audio:true});
     try {
       await capture.current.start(media.current.getAudioTracks()[0],turn.turn_id);
-      const {Track}=await import('livekit-client');
-      await mediaRoom.current.localParticipant.publishTrack(media.current.getAudioTracks()[0],{source:Track.Source.Microphone});
+      await mediaClient.current.produceTrack(media.current.getAudioTracks()[0],{source:'microphone'});
     } catch(e){media.current.getTracks().forEach(t=>t.stop());media.current=null;throw e;}});
   return <main className="meeting-room multitrack-room" style={{padding:24}}>
     <h1>Multi-track meeting</h1><p>{meetingId} · Capture voice identity remains unverified.</p>
@@ -216,7 +199,7 @@ export default function MultiTrackRoom(){
       {recording.phase==='FAILED'&&status?.phase==='OPEN'&&<button onClick={()=>{socket.current.disconnect();socket.current.connect();}}>Reconnect, then rejoin for a new recording epoch</button>}
       {recording.error&&<p role="alert">{recording.error}</p>}
     </section>
-    <div style={{display:'flex',flexWrap:'wrap'}}>{remotes.map(p=><Remote key={p.id} name={p.name} stream={status?.audible_sessions?.includes(p.id)?p.stream:null}/>)}</div>
+    <div style={{display:'flex',flexWrap:'wrap'}}>{remotes.map(p=><Remote key={p.id} name={p.name} stream={status?.audible_sessions?.includes(p.id)?p.stream:null} onAudioError={onRemoteAudioError}/>)}</div>
     {status&&<section aria-label="Capture and processing status">
       <div className="flex flex-wrap items-center gap-3">
         <h2>{status.job.status==='COMPLETE'?'Processing complete':`${status.phase} · ASR ${status.job.status}`}</h2>
