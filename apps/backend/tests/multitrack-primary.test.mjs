@@ -13,6 +13,7 @@ import {snapshot,serviceIdentity} from '../multitrack/snapshots.js';
 import {requestTurn,approveTurn,requireGrant,endTurn} from '../multitrack/turns.js';
 import {captureModeHandler} from '../controllers/captureMode.js';
 import {captureSettings} from '../data/meets.js';
+import {setTimeout as delay} from 'node:timers/promises';
 
 function fixture(t,count=1){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'mia-primary-test-'));
@@ -71,6 +72,49 @@ test('decoder admission pressure leaves capture and its durable ACK independent'
   assert.equal(worker.journal(id).mark(second.track_id).status,'BLOCKED_OVERLOAD');
   const saved=chunk(second,0,0,80);
   assert.equal(saved.sample_count,80);assert.equal(second.bytes,320);
+});
+
+test('shadow recovers unprocessed PCM at bounded admission without duplicating a FINAL',async t=>{
+  const {store,id,start,chunk,cleanup}=fixture(t,2);
+  const tracks=[start(0),start(1)];
+  for(const track of tracks){
+    track.s02_shadow_max_seconds=10;
+    chunk(track,0,0,80);
+    chunk(track,1,80,80);
+    store.close(id,track.track_id,track.participant_id,track.socket_id,{final_sample:160,final_sequence:2});
+  }
+  const row=start=>({key:String(start),revision:1,source_sample_start:start,source_sample_end:start+80,status:'FINAL',
+    text:'bảy bảy',context_sample_start:start,context_sample_end:start+80,boundary:'FORCED'});
+  const first=new StreamingJournal(store.dir(id),true);
+  first.commit(tracks[0],{rows:[row(0)],processed:80,finalized:80},1,80,'RUNNING');
+  first.db.close();
+  const worker=new StreamingWorker(store,process.cwd(),1,{shadow:true});
+  cleanup.push(()=>worker.close());
+  const dispatches=[];
+  worker.call=async message=>{
+    dispatches.push([message.track_id,message.first]);
+    const end=message.first+(message.eof?0:80);
+    return {rows:message.eof?[]:[row(message.first)],processed:end,finalized:end,buffered_samples:0};
+  };
+  worker.recoverCommitted();
+  while(worker.running)await delay(5);
+  const journal=worker.journal(id);
+  assert.deepEqual(dispatches.map(([track])=>track),tracks.flatMap(track=>Array(3).fill(track.track_id)));
+  assert.ok(tracks.every(track=>journal.mark(track.track_id).status==='FINALIZED'));
+  const rows=journal.db.prepare('SELECT row FROM events ORDER BY id').all().map(({row})=>JSON.parse(row));
+  assert.equal(rows.length,4);
+  assert.deepEqual(rows.map(r=>r.source_sample_start),[0,80,0,80]);
+  assert.ok(rows.every(r=>r.namespace==='live_s02_shadow'&&r.text==='bảy bảy'));
+  const reader={identity:'shadow-qa'};
+  const response=await snapshot(store,journal,id,{},reader);
+  assert.equal(response.status,'PARTIAL');
+  assert.equal(response.unmapped_segments.length,4);
+  assert.ok(response.unmapped_segments.every(r=>r.start_ms===null));
+  const s01=new StreamingJournal(store.dir(id));
+  cleanup.push(()=>s01.db.close());
+  await assert.rejects(snapshot(store,s01,id,{since_cursor:response.next_cursor},reader),/Invalid cursor/);
+  await assert.rejects(snapshot(store,journal,id,{policy:'INCLUDE_PARTIAL'},reader),/FINAL_ONLY/);
+  assert.equal(s01.db.prepare('SELECT count(*) AS n FROM events').get().n,0);
 });
 test('one hour of actual committed mono samples in one epoch, accelerated 1s chunks',t=>{
   const {store,id,roster,start,chunk}=fixture(t),track=start(0);

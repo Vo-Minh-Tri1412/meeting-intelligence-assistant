@@ -44,16 +44,10 @@ class SourceResampler:
         return np.clip(out,-1,1).astype(np.float32)
 
 
-class Track:
-    def __init__(self, backend, msg):
-        self.backend = backend
+class CommittedSourceTrack:
+    def __init__(self, msg):
         self.rate = msg['rate']
         self.resampler = SourceResampler(self.rate)
-        self.vad = StreamingAudioHandoffBuffer(sample_rate=16000)
-        self.decoder = self.active = None
-        self.revisions = {}
-        self.provisional = {}
-        self.last_text = None
         self.origin = msg['first']
         self.source_cursor = 0
         self.source_file = None
@@ -63,12 +57,7 @@ class Track:
             self.source_file.close()
             self.source_file = None
 
-    def row(self, key, left, right, text, status):
-        self.revisions[key] = self.revisions.get(key,0)+1
-        return dict(key=key,revision=self.revisions[key],source_sample_start=round(left*self.rate/16000),
-                    source_sample_end=min(self.source_cursor,round(right*self.rate/16000)),text=text,status=status)
-
-    def process(self, msg):
+    def read_audio(self, msg):
         started = time.perf_counter()
         read_done = hash_done = started
         eof = msg['eof']
@@ -95,7 +84,27 @@ class Track:
             hash_done = time.perf_counter()
             raw = np.frombuffer(payload,dtype='<f4').reshape(-1,msg['channels']).mean(axis=1)
         self.source_cursor += len(raw)
-        audio = self.resampler.push(raw,eof)
+        return self.resampler.push(raw,eof), started, read_done, hash_done
+
+
+class Track(CommittedSourceTrack):
+    def __init__(self, backend, msg):
+        super().__init__(msg)
+        self.backend = backend
+        self.vad = StreamingAudioHandoffBuffer(sample_rate=16000)
+        self.decoder = self.active = None
+        self.revisions = {}
+        self.provisional = {}
+        self.last_text = None
+
+    def row(self, key, left, right, text, status):
+        self.revisions[key] = self.revisions.get(key,0)+1
+        return dict(key=key,revision=self.revisions[key],source_sample_start=round(left*self.rate/16000),
+                    source_sample_end=min(self.source_cursor,round(right*self.rate/16000)),text=text,status=status)
+
+    def process(self, msg):
+        eof = msg['eof']
+        audio, started, read_done, hash_done = self.read_audio(msg)
         resample_done = time.perf_counter()
         crops = self.vad.feed(audio)
         if eof:

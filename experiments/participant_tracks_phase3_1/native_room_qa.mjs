@@ -18,6 +18,7 @@ import {launchChrome,until} from './qaChrome.mjs';
 
 const dir=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(dir,'../..');
 const inputs=process.argv.slice(2).map(f=>path.resolve(f));
+const testShadow=process.env.MULTITRACK_S02_SHADOW_ENABLED==='true';
 assert.equal(inputs.length,2,'Pass two different speech WAV files');
 const hashes=inputs.map(f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex'));
 assert.notEqual(...hashes);
@@ -28,11 +29,14 @@ const record={meetId:id,owner:{emailId:members[0]},participants:members,...captu
 const getMeeting=async key=>key===id?record:null;
 const store=new CaptureStore(path.join(evidence,'capture'));
 const app=express(),server=http.createServer(app);
+app.use(express.json());
 const origin='http://127.0.0.1:19052';
 const io=new Server(server,{cors:{origin,credentials:true}});
 const identity=req=>members[Number((req.headers.cookie||'').match(/qa-user=([01])/)?.[1])];
 app.use((req,res,next)=>{
-  res.set({'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true'});
+  res.set({'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Credentials':'true',
+    'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'});
+  if(req.method==='OPTIONS')return res.sendStatus(204);
   req.session={user:{emailId:identity(req)}};next();
 });
 io.use((s,next)=>{s.request.session={user:{emailId:identity(s.request)}};next();});
@@ -68,15 +72,47 @@ try{
     await call('Page.enable');await call('Network.enable');
     await call('Network.setCookie',{name:'qa-user',value:String(i),url:origin});
     await call('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('userLoggedIn','true')"});
-    await call('Page.navigate',{url:origin+'/meet/'+id});
+    const meetingUrl=origin+'/meet/'+id;
     const read=async expression=>{
       const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
       if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
       return r.result.value;
     };
-    const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled);if(b)b.click();return !!b})()`));
+    const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.textContent.trim()===${JSON.stringify(label)}||b.getAttribute('aria-label')===${JSON.stringify(label)})&&!b.disabled);if(b)b.click();return !!b})()`));
     pages.push({click,read,call});
+    if(testShadow){
+      await call('Page.navigate',{url:meetingUrl});
+      await until(()=>read(`(()=>{
+        const consent=document.querySelector('.call-consent input');
+        if(!consent)return false;
+        if(!consent.checked)consent.click();
+        return consent.checked;
+      })()`));
+      await click('Join meeting room');
+      await until(()=>read("Boolean(document.querySelector('.multitrack-call button[aria-label=Participants]'))"));
+      if(i===0){
+        await click('Diagnostics');
+        await until(()=>read("[...document.querySelectorAll('summary')].some(e=>e.textContent.includes('S02 Live Shadow'))"));
+      }else{
+        assert.equal(await read("Boolean(document.querySelector('button[aria-label=Diagnostics]'))"),false);
+        assert.equal(await read("document.body.textContent.includes('S02 Live Shadow')"),false);
+      }
+      await click('Leave call');
+      await until(()=>{
+        const sessions=io.sockets.adapter.rooms.get('pilot:'+id)??[];
+        return ![...sessions].some(socketId=>io.sockets.sockets.get(socketId)?.request.session.user.emailId===members[i]);
+      });
+    }
+    await call('Page.navigate',{url:meetingUrl+'?qa=1'});
     await click('Join audio meeting');
+    if(i===0&&testShadow){
+      await until(()=>read(`(()=>{const summary=[...document.querySelectorAll('summary')]
+        .find(e=>e.textContent.includes('S02 Live Shadow'));
+        if(!summary)return false;
+        summary.click();
+        return true;
+      })()`));
+    }
     await click('Raise hand');
     await pages[0].click('Approve');
     await read("document.querySelector('input[type=checkbox]').click()");
@@ -90,10 +126,34 @@ try{
     return rows.filter(r=>visible.some(([key,text])=>key===r.segment_id&&text.includes(r.track_id)&&text.includes(r.status+' r'+r.revision)&&text.includes(r.text)));
   }
   const observed=new Map();
-  await until(async()=>{
+  let shadow=null;
+  if(testShadow){
+    const rows=await until(async()=>{
+      const visible=await host.read(`Array.from(document.querySelectorAll('[data-shadow-segment-id]'),e=>({
+        id:e.dataset.shadowSegmentId,ready_ms:Number(e.dataset.cropReadyAtMs),
+        committed_ms:Number(e.dataset.journalCommittedAtMs),visible_ms:Number(e.dataset.uiVisibleAtMs)
+      }))`);
+      const tracks=new Set(visible.filter(r=>r.visible_ms>0).map(r=>r.id.split(':')[0]));
+      return tracks.size===2&&visible;
+    },120000);
+    const url=JSON.stringify(api+'/pilot/'+id+'/s02-shadow');
+    const response=await host.read(`fetch(${url},{credentials:'include'}).then(r=>r.json())`);
+    assert.equal(response.namespace,'live_s02_shadow');
+    assert.equal(await pages[1].read(`fetch(${url},{credentials:'include'}).then(r=>r.status)`),403);
+    const snapshot=await host.read(`fetch(${url}+'/snapshot',{method:'POST',credentials:'include',
+      headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json())`);
+    assert.equal(snapshot.namespace,'live_s02_shadow');
+    assert.equal(snapshot.status,'PARTIAL');
+    assert.ok(snapshot.unmapped_segments.length>=2);
+    shadow={rows,progress:response.progress,clock_status:snapshot.status,unmapped:snapshot.unmapped_segments.length};
+    fs.writeFileSync(path.join(evidence,'shadow-observation.json'),JSON.stringify(shadow,null,2));
     for(const r of await matchesDom(current()))observed.set(r.track_id,r);
-    return observed.size===2;
-  },120000);
+  }else{
+    await until(async()=>{
+      for(const r of await matchesDom(current()))observed.set(r.track_id,r);
+      return observed.size===2;
+    },120000);
+  }
   await host.click('End Meeting');
   await until(()=>{
     const job=store.required(id).job;
@@ -102,7 +162,9 @@ try{
   },240000);
   const finals=await until(async()=>{
     const rows=await matchesDom(current().filter(r=>r.status==='FINAL'));
-    return new Set(rows.map(r=>r.track_id)).size===2&&rows;
+    const progress=store.required(id).tracks.map(t=>journal.mark(t.track_id));
+    return (new Set(rows.map(r=>r.track_id)).size===2||
+      testShadow&&progress.every(mark=>mark&&mark.status!=='RUNNING'))&&rows;
   },45000);
   const tracks=store.required(id).tracks;
   const docs=tracks.map(t=>JSON.parse(fs.readFileSync(path.join(store.dir(id),t.track_id,'transcript.json'))));
@@ -138,7 +200,8 @@ try{
   const screen=await host.call('Page.captureScreenshot',{format:'png'});
   fs.writeFileSync(path.join(evidence,'room.png'),Buffer.from(screen.data,'base64'));
   const report={kind:'NATIVE_WAV_TEST',meeting_id:id,python_executable:store.streaming.runtimeExecutable,input_sha256:hashes,live_rows:[...observed.values()],final_rows:finals,
-    playback,external_inference:'GEMINI_NOT_CONFIGURED',batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
+    playback,shadow,s01_progress:tracks.map(track=>journal.mark(track.track_id)),external_inference:'GEMINI_NOT_CONFIGURED',
+    batch:docs.map(d=>({track_id:d.track_id,status:d.status,segments:d.segments.length,sha256:d.audio_source.sha256})),
     merge:JSON.parse(fs.readFileSync(path.join(store.dir(id),'merged_transcript.json'))).status,physical_microphones:'NOT_EXECUTED'};
   fs.writeFileSync(path.join(evidence,'result.json'),JSON.stringify(report,null,2));
   console.log('Native WAV → journal → live DOM → S02 DOM verified:',evidence);

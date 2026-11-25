@@ -7,10 +7,14 @@ import readline from 'node:readline';
 import {DatabaseSync} from 'node:sqlite';
 import {project} from './timeline.js';
 
+export const S02_SHADOW_NAMESPACE = 'live_s02_shadow';
+
 export class StreamingJournal {
-  constructor(directory){
+  constructor(directory, shadow=false){
     this.meetingId=path.basename(directory);
-    this.db=new DatabaseSync(path.join(directory,'streaming.sqlite'));
+    this.namespace=shadow?S02_SHADOW_NAMESPACE:'streaming_s01';
+    this.publications=new Map();
+    this.db=new DatabaseSync(path.join(directory,shadow?'live_s02_shadow.sqlite':'streaming.sqlite'));
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,track TEXT,segment TEXT,rev INTEGER,status TEXT,row TEXT,UNIQUE(track,segment,rev));
       CREATE TABLE IF NOT EXISTS latest_events(segment TEXT PRIMARY KEY,id INTEGER NOT NULL,track TEXT NOT NULL,rev INTEGER NOT NULL,status TEXT NOT NULL,row TEXT NOT NULL);
@@ -27,24 +31,44 @@ export class StreamingJournal {
     this.cursorKey=this.db.prepare("SELECT v FROM settings WHERE k='cursor_key'").get().v;
   }
   mark(track){return this.db.prepare('SELECT * FROM progress WHERE track=?').get(track);}
-  commit(track,response,seq,cursor,status){
+  commit(track,response,seq,cursor,status,dispatch){
+    const published=[];
     this.db.exec('BEGIN IMMEDIATE');
     try{
       for(const row of response.rows){
         const segment=track.track_id+':'+row.key;
         const prev=this.db.prepare('SELECT rev,status FROM events WHERE track=? AND segment=? ORDER BY rev DESC LIMIT 1').get(track.track_id,segment);
         if(prev?.status==='FINAL'||row.revision!==(prev?.rev??0)+1)throw Error('Invalid transcript revision');
-        const record={meeting_id:this.meetingId,namespace:'streaming_s01',track_id:track.track_id,participant_id:track.participant_id,
+        const record={meeting_id:this.meetingId,namespace:this.namespace,track_id:track.track_id,participant_id:track.participant_id,
           recording_epoch:track.recording_epoch,turn_id:track.turn_id,segment_id:segment,revision:row.revision,
           status:row.status,text:row.text,disposition:row.disposition||'CURRENT',
           superseded_by:row.superseded_by!=null?track.track_id+':'+row.superseded_by:null,source_sample_start:row.source_sample_start,source_sample_end:row.source_sample_end,
-          source_sample_rate:track.sample_rate,source_provenance:'COMMITTED_PCM_VAD_S01',end_provisional:row.status==='PARTIAL',speaker_id:null,speaker_attribution:'UNVERIFIED_TRACK_OWNER_ONLY'};
+          source_sample_rate:track.sample_rate,source_provenance:this.namespace===S02_SHADOW_NAMESPACE?'COMMITTED_PCM_VAD_S02_SHADOW':'COMMITTED_PCM_VAD_S01',
+          end_provisional:row.status==='PARTIAL',speaker_id:null,speaker_attribution:'UNVERIFIED_TRACK_OWNER_ONLY'};
+        if(this.namespace===S02_SHADOW_NAMESPACE){
+          if(row.status!=='FINAL')throw Error('Shadow accepts only FINAL');
+          const {context_sample_start:left,source_sample_start:start,source_sample_end:end,context_sample_end:right}=row;
+          if(![left,start,end,right].every(Number.isSafeInteger)||left<0||left>start||start>=end||end>right||right>cursor||
+            end-start>track.s02_shadow_max_seconds*track.sample_rate)
+            throw Error('Invalid shadow sample bounds');
+          Object.assign(record,{
+            context_sample_start:row.context_sample_start,context_sample_end:row.context_sample_end,boundary:row.boundary,
+            max_seconds:track.s02_shadow_max_seconds,source_sequence:seq,
+            timings:{...dispatch,crop_ready_at_ms:row.crop_ready_at_ms,inference_start_at_ms:row.inference_start_at_ms,
+              inference_end_at_ms:row.inference_end_at_ms,journal_write_at_ms:Date.now()},
+          });
+        }
         const serialized=JSON.stringify(record);
         const info=this.db.prepare('INSERT INTO events(track,segment,rev,status,row) VALUES(?,?,?,?,?)').run(track.track_id,segment,row.revision,row.status,serialized);
+        if(this.namespace===S02_SHADOW_NAMESPACE)published.push(Number(info.lastInsertRowid));
         this.db.prepare('INSERT OR REPLACE INTO latest_events(segment,id,track,rev,status,row) VALUES(?,?,?,?,?,?)').run(segment,Number(info.lastInsertRowid),track.track_id,row.revision,row.status,serialized);
       }
       this.db.prepare('INSERT OR REPLACE INTO progress VALUES(?,?,?,?,?,?)').run(track.track_id,seq,cursor,response.processed,response.finalized,status);
       this.db.exec('COMMIT');
+      for(const id of published){
+        this.publications.set(id,Date.now());
+        if(this.publications.size>256)this.publications.delete(this.publications.keys().next().value);
+      }
     }catch(e){this.db.exec('ROLLBACK');throw e;}
   }
   verifyReplay(track,rows,after) {
@@ -52,13 +76,16 @@ export class StreamingJournal {
     const expected=this.db.prepare('SELECT id,row FROM events WHERE track=? AND id>? ORDER BY id LIMIT ?').all(track.track_id,after,rows.length);
     for(const [i,row] of rows.entries()){
       const found=expected[i];
-      if(!found)throw Error('S01 replay diverged at revision');
+      if(!found)throw Error('Replay diverged at revision');
       const old=JSON.parse(found.row);
-      if(old.segment_id!==track.track_id+':'+row.key||old.revision!==row.revision)throw Error('S01 replay revision order changed');
+      if(old.segment_id!==track.track_id+':'+row.key||old.revision!==row.revision)throw Error('Replay revision order changed');
       if(old.status!==row.status||old.text!==row.text||old.source_sample_start!==row.source_sample_start||
         old.source_sample_end!==row.source_sample_end||old.disposition!==(row.disposition||'CURRENT')||
         old.superseded_by!==(row.superseded_by==null?null:track.track_id+':'+row.superseded_by))
-        throw Error('S01 replay differs from immutable journal');
+        throw Error('Replay differs from immutable journal');
+      if(this.namespace===S02_SHADOW_NAMESPACE&&(old.boundary!==row.boundary||
+        old.context_sample_start!==row.context_sample_start||old.context_sample_end!==row.context_sample_end))
+        throw Error('Shadow replay crop bounds changed');
     }
     return expected.at(-1).id;
   }
@@ -74,25 +101,46 @@ export class StreamingJournal {
 
 // Only a disk cursor per track is queued. One native call can be in flight.
 export class StreamingWorker {
-  constructor(store,root,maxStreams=16,{onCommitted}={}){
+  constructor(store,root,maxStreams=16,{shadow=false,onCommitted}={}){
     this.maxStreams=maxStreams;this.admitted=new Set();this.store=store;this.root=root;this.active=new Map();this.journals=new Map();this.running=false;this.callCount=0;
-    this.onCommitted=onCommitted;
+    this.shadow=shadow;
+    this.label=shadow?'S02_SHADOW':'S01';
+    this.onCommitted=shadow?undefined:onCommitted;
+    this.metrics=new Map();
+    this.arrivals=new Map();
+    this.shadowAdmissionPending=false;
+  }
+  requestShadowAdmission(){
+    this.shadowAdmissionPending=true;
+    this.wake();
+  }
+  sourceCommitted(trackId,seq){
+    const key=trackId+':'+seq;
+    if(!this.arrivals.has(key))this.arrivals.set(key,Date.now());
+    if(this.arrivals.size>1024)this.arrivals.delete(this.arrivals.keys().next().value);
+  }
+  readyDepth(){
+    let depth=0;
+    for(const item of this.active.values()){
+      if(item.track.closed||item.track.failure||this.store.chunkIndex(item.track).bySeq.get(item.seq))depth++;
+    }
+    return depth;
   }
   prewarm(){
     if(this.warming||this.child||this.running||this.failed)return;
     const at=performance.now();
     this.warming=this.call({warm:true}).then(reply=>{
       if(reply.error)throw Error(reply.error);
-      if(!reply.warmed)throw Error('S01 prewarm failed');
+      if(!reply.warmed)throw Error(this.label+' prewarm failed');
       this.runtimeExecutable=reply.python_executable;
       this.startup={status:'WARM',elapsed_ms:performance.now()-at};
-    }).catch(e=>{this.lastError=e?.message||'S01 prewarm failed';this.startup={status:'FAILED',error:this.lastError,elapsed_ms:performance.now()-at};this.failed=true;})
+    }).catch(e=>{this.lastError=e?.message||this.label+' prewarm failed';this.startup={status:'FAILED',error:this.lastError,elapsed_ms:performance.now()-at};this.failed=true;})
       .finally(()=>{this.warming=null;if(this.closing)this.close();});
   }
   journal(id){
     if(!this.journals.has(id)){
-      const journal=new StreamingJournal(this.store.dir(id));
-      if(this.store.restartIds?.has(id)){
+      const journal=new StreamingJournal(this.store.dir(id),this.shadow);
+      if(!this.shadow&&this.store.restartIds?.has(id)){
         journal.db.prepare("UPDATE progress SET status='BLOCKED_RESTART' WHERE status='RUNNING'").run();
         for(const track of this.store.required(id).tracks){
           if(!journal.mark(track.track_id)&&track.turn_id)journal.commit(track,{rows:[],processed:0,finalized:0},0,0,'BLOCKED_RESTART');
@@ -112,11 +160,33 @@ export class StreamingWorker {
     this.admitted.add(track.track_id);
     this.active.set(track.track_id,{id,track,seq:0,cursor:0,processed:0,finalized:0});
   }
+  admitShadow(){
+    if(this.failed||this.closing)return;
+    for(const [id,state] of this.store.cache){
+      if(state.deleted)continue;
+      for(const track of state.tracks){
+        if(this.admitted.size>=this.maxStreams)return;
+        if(!track.s02_shadow_max_seconds||this.admitted.has(track.track_id))continue;
+        const mark=this.journal(id).mark(track.track_id);
+        if(mark&&mark.status!=='PENDING')continue;
+        this.add(id,track);
+        this.replay(this.active.get(track.track_id));
+      }
+    }
+  }
   replay(item){
     const mark=this.journal(item.id).mark(item.track.track_id);
     Object.assign(item,{seq:0,cursor:0,processed:0,finalized:0,replayed:0,replayHead:0,contiguousEnd:null,replayMark:mark?.seq?mark:null});
   }
   recoverCommitted(){
+    if(this.shadow){
+      for(const [id,state] of this.store.cache){
+        if(state.deleted||!state.tracks.some(track=>track.s02_shadow_max_seconds))continue;
+        this.journal(id).db.prepare("UPDATE progress SET status='PENDING' WHERE status NOT IN ('FINALIZED','INCOMPLETE')").run();
+      }
+      this.requestShadowAdmission();
+      return;
+    }
     for(const id of [...this.store.restartIds]){
       if(!this.store.required(id).tracks.some(t=>t.storage&&t.streaming_requested)||!fs.existsSync(path.join(this.store.dir(id),'streaming.sqlite')))continue;
       const j=this.journal(id);
@@ -139,13 +209,21 @@ export class StreamingWorker {
     return peak;
   }
   wake(){
-    if(this.running||this.storageFailure)return;
-    this.running=true;setImmediate(()=>{void this.pump().catch(()=>{this.storageFailure='S01_JOURNAL_UNAVAILABLE';});});
+    if(this.running||this.storageFailure||this.closing)return;
+    this.running=true;setImmediate(()=>{void this.pump().catch(()=>{this.storageFailure=this.label+'_JOURNAL_UNAVAILABLE';});});
   }
   async pump(){
     try{
       if(this.warming)await this.warming;
+      if(this.shadow&&this.failed&&!this.restarted&&this.startup?.status==='WARM'&&!this.closing){
+        this.restarted=true;this.failed=false;
+        for(const entry of this.active.values())this.replay(entry);
+      }
       for(;;){
+        if(this.shadowAdmissionPending){
+          this.shadowAdmissionPending=false;
+          this.admitShadow();
+        }
         let picked;
         for(const [key,item] of this.active){
           const chunk=this.store.chunkIndex(item.track).bySeq.get(item.seq);
@@ -167,7 +245,10 @@ export class StreamingWorker {
             const raw=await readChunkAsync(this.store.dir(id),track,chunk,lease.generation);
             source={inline:raw.toString('base64'),length:raw.length,sha256:chunk.sha256};
           }
+          const dispatchedAt=Date.now(),arrivalKey=key+':'+item.seq;
+          const sourceCommittedAt=chunk?this.arrivals.get(arrivalKey):null;
           const result=await this.call({profile:Boolean(this.store.observe),track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
+            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds}:{}),
             ...source});
           if(result.error)throw Error(result.error);
           const speechFinalizedThrough=result.finalized;
@@ -188,16 +269,27 @@ export class StreamingWorker {
               item.replayMark=null;
             }
           }else{
-            journal.commit(track,result,item.seq,item.cursor,status);
+            journal.commit(track,result,item.seq,item.cursor,status,this.shadow?{
+              source_queued_at_ms:sourceCommittedAt??null,source_dispatched_at_ms:dispatchedAt,
+              source_queue_wait_ms:sourceCommittedAt==null?null:Math.max(0,dispatchedAt-sourceCommittedAt),
+            }:undefined);
             try{this.onCommitted?.(id,{track,result,eof,speechFinalizedThrough,gapStart:gap?chunk.first_sample:null});}
             catch{console.warn('[meeting-insights] unable to process live ASR update');}
           }
           const backlog_s=Math.max(0,(this.store.chunkIndex(track).highEnd??track.bytes/(4*track.channels))-item.processed)/track.sample_rate;
-          this.store.observe?.({stage:'asr',track:key,seq:item.seq,eof,worker:result.timings_ms,cpu:result.worker_cpu_ms,rss:result.worker_rss,
+          if(this.shadow){
+            this.arrivals.delete(arrivalKey);
+            if(this.metrics.size>=256&&!this.metrics.has(key))this.metrics.delete(this.metrics.keys().next().value);
+            this.metrics.set(key,{backlog_s,buffered_samples:result.buffered_samples,updated_at_ms:Date.now()});
+          }else this.store.observe?.({stage:'asr',track:key,seq:item.seq,eof,worker:result.timings_ms,cpu:result.worker_cpu_ms,rss:result.worker_rss,
             dispatch_ms:returned-dispatch,journal_ms:performance.now()-returned,processed:item.processed,finalized:item.finalized,
             backlog_s,rows:result.rows.map(({status,source_sample_end})=>({status,source_sample_end}))});
-          this.store.onDemoMetric?.({stage:'asr',meetingId:id,track,eof,backlog_s,rows:result.rows});
-          if(!eof)this.active.set(key,item);else this.admitted.delete(key);
+          if(!this.shadow)this.store.onDemoMetric?.({stage:'asr',meetingId:id,track,eof,backlog_s,rows:result.rows});
+          if(!eof)this.active.set(key,item);
+          else {
+            this.admitted.delete(key);
+            if(this.shadow)this.shadowAdmissionPending=true;
+          }
         }catch(e){
           if(this.failed&&!this.restarted&&!this.closing){
             this.restarted=true;this.failed=false;
@@ -206,6 +298,7 @@ export class StreamingWorker {
             continue;
           }
           this.admitted.delete(key);
+          if(this.shadow)this.shadowAdmissionPending=true;
           if(item.replayMark){
             this.journal(id).db.prepare('UPDATE progress SET status=? WHERE track=?').run('BLOCKED: '+e.message,key);
             continue;
@@ -224,10 +317,11 @@ export class StreamingWorker {
       const env={...process.env,PYTHONPATH:['apps/api/src','packages/audio/src','packages/contracts/src'].map(p=>path.join(this.root,p)).join(path.delimiter),
         VIRTUAL_ENV:venvDir};
       const py=process.env.MULTITRACK_PY_LAUNCHER||((process.env.MULTITRACK_RUNTIME_VENV||fs.existsSync(venvPy))?venvPy:(process.platform==='win32'?'py':'python3'));
+      const module=this.shadow?'meeting_api.multitrack_shadow':'meeting_api.multitrack_stream';
       // UTF-8 mode: the repo path may contain non-ASCII characters (e.g. Vietnamese folder names).
-      const child=spawn(py,['-X','utf8','-u','-m','meeting_api.multitrack_stream'],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
+      const child=spawn(py,['-X','utf8','-u','-m',module],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
       this.child=child;
-      const lost=()=>{if(this.child===child){this.child=null;this.failed=true;this.pending?.reject(Error('S01 worker lost'));}};
+      const lost=()=>{if(this.child===child){this.child=null;this.failed=true;this.pending?.reject(Error(this.label+' worker lost'));}};
       child.once('error',lost);child.once('exit',lost);child.stdin.on('error',lost);
       readline.createInterface({input:child.stdout}).on('line',line=>{
         if(this.child!==child)return;
@@ -236,7 +330,7 @@ export class StreamingWorker {
     }
     let timer;
     return new Promise((resolve,reject)=>{
-      timer=setTimeout(()=>{this.failed=true;const expired=this.child;this.child=null;expired?.kill();reject(Error('S01 processing deadline'));},60000);
+      timer=setTimeout(()=>{this.failed=true;const expired=this.child;this.child=null;expired?.kill();reject(Error(this.label+' processing deadline'));},60000);
       this.pending={resolve,reject};this.child.stdin.write(JSON.stringify(message)+'\n');
     }).finally(()=>{clearTimeout(timer);this.pending=null;});
   }
