@@ -16,7 +16,7 @@ const meeting={
   ],
   password:'hashed',
 };
-function environment(){
+function environment({createMediaToken=async({meetingId,identity})=>({serverUrl:'wss://media.example.test',token:`${meetingId}:${identity}`})}={}){
   const broadcasts=[];
   const io={sockets:{adapter:{rooms:new Map()},sockets:new Map()},
     to:room=>({emit:(event,payload)=>broadcasts.push({room,event,payload})})};
@@ -30,7 +30,7 @@ function environment(){
       leave(room){this.rooms.delete(room);io.sockets.adapter.rooms.get(room)?.delete(id);},
       fire:(event,payload)=>handlers.get(event)?.(payload)};
     io.sockets.sockets.set(id,s);
-    registerMeetingHandlers(io,s,async id=>{if(id!=='room-a')throw Error('missing');return meeting;});
+    registerMeetingHandlers(io,s,async id=>{if(id!=='room-a')throw Error('missing');return meeting;},{createMediaToken});
     return s;
   }
   return {io,socket,broadcasts};
@@ -44,18 +44,21 @@ test('non-members cannot join or forward an SDP offer',async()=>{
   assert.equal(s.sent[0].event,'meeting:error');
   assert.equal(e.broadcasts.length,0);
 });
-test('authorized peers relay only in their joined room and cannot leave another room',async()=>{
+test('authorized members join the server media room and cannot signal peer media',async()=>{
   const e=environment(),owner=e.socket('owner','owner@example.test'),guest=e.socket('guest','guest@example.test');
   await owner.fire('meeting:join','room-a');await guest.fire('meeting:join','room-a');
+  assert.deepEqual(guest.sent.find(x=>x.event==='meeting:joined').payload.media,{
+    serverUrl:'wss://media.example.test',token:'room-a:guest@example.test',
+  });
+  const before=e.broadcasts.length;
   guest.fire('meeting:offer',{type:'offer'});
-  assert.equal(e.broadcasts.at(-1).room,'meeting:room-a');
-  assert.equal(e.broadcasts.at(-1).event,'meeting:offer');
+  assert.equal(e.broadcasts.length,before);
   const count=e.broadcasts.length;
   guest.fire('meeting:leave','another-room');assert.equal(e.broadcasts.length,count);
   guest.fire('meeting:leave','room-a');assert.equal(guest.data.meetingRoom,undefined);
   const after=e.broadcasts.length;guest.fire('meeting:offer',{});assert.equal(e.broadcasts.length,after);
 });
-test('up to six participants can connect in mesh and a seventh socket is rejected',async()=>{
+test('up to six participants can join a server media room and a seventh socket is rejected',async()=>{
   const e=environment();
   const emails=['owner@example.test','guest@example.test','p3@example.test','p4@example.test','p5@example.test','p6@example.test'];
   const sockets=[];
@@ -65,10 +68,9 @@ test('up to six participants can connect in mesh and a seventh socket is rejecte
     assert.equal(sock.rooms.has('meeting:room-a'),true);
     sockets.push(sock);
   }
-  // Targeted 1-to-1 mesh signaling delivers SDP offer only to the target peer inside the room
+  // Client SDP is no longer forwarded by the application server.
   sockets[0].fire('meeting:offer',{to:'s-4',offer:{type:'offer',sdp:'v=0'}});
-  assert.equal(sockets[3].sent.at(-1).event,'meeting:offer');
-  assert.equal(sockets[3].sent.at(-1).payload.from,'s-1');
+  assert.equal(sockets[3].sent.some(m=>m.event==='meeting:offer'),false);
   assert.equal(sockets[2].sent.some(m=>m.event==='meeting:offer'),false);
 
   const seventh=e.socket('s-7','owner@example.test');
@@ -80,6 +82,14 @@ test('a failed meeting lookup produces a safe error instead of a rejected promis
   const s=environment().socket('one','owner@example.test');
   await assert.doesNotReject(()=>s.fire('meeting:join','missing'));
   assert.equal(s.sent.at(-1).event,'meeting:error');
+});
+test('a missing SFU token prevents joining the application room',async()=>{
+  const e=environment({createMediaToken:async()=>{throw Error('LiveKit unavailable');}});
+  const s=e.socket('owner','owner@example.test');
+  await assert.doesNotReject(()=>s.fire('meeting:join','room-a'));
+  assert.equal(s.rooms.has('meeting:room-a'),false);
+  assert.equal(s.sent.at(-1).event,'meeting:error');
+  assert.match(s.sent.at(-1).payload.message,/LiveKit unavailable/);
 });
 test('the same account cannot create a duplicate live socket in one meeting',async()=>{
   const e=environment();

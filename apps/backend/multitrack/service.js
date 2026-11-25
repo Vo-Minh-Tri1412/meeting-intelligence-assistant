@@ -17,12 +17,10 @@ import {CaptureStore,CaptureError} from './store.js';
 import {BatchJobs} from './jobs.js';
 import {ingestEvidence} from './synchronization.js';
 import {spawn} from 'node:child_process';
-import {rtcConfig} from './rtcConfig.js';
 import {displayGroups} from './displayGroups.js';
-export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,mlConsumerOptions={}}={}){
+export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,createMediaToken,store:givenStore,jobs:givenJobs,liveAnalyzer=null,mlConsumerOptions={}}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
   if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
-  rtcConfig('configuration-validation');
   const captureRoot=givenStore?.root??process.env.MULTITRACK_STORAGE_ROOT??path.join(root,'runtime/multitrack');
   const releaseRoot=ownCaptureRoot(captureRoot);
   let store;
@@ -214,7 +212,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     }finally{lease.release();}}));
   app.delete('/pilot/:id/recordings',safe((req,res)=>{store.delete(req.params.id,email(req));res.json({status:'DELETED'});}));
   function register(socket){
-    socket.emit('pilot:config',{enabled:true,rtc:rtcConfig(socket.request.session?.user?.emailId||'')});
+    socket.emit('pilot:config',{enabled:true});
     const account=()=>{const e=socket.request.session?.user?.emailId;if(!e||!socket.connected)throw new CaptureError('Authenticated session required',403);return e;};
     const member=id=>{const s=store.authorize(id,account());if(socket.data.pilotMeeting!==id||!socket.rooms.has(`pilot:${id}`))throw new CaptureError('Join pilot first',403);return s;};
     const handle=(event,fn)=>socket.on(event,async(req,reply)=>{try{if(!req||JSON.stringify({...req,pcm:undefined}).length>8192)throw new CaptureError('Control too large',400);const result=await fn(req);reply?.({type:'OK',...result});}catch(e){reply?.({type:'FAILED',message:e.message});}});
@@ -230,8 +228,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
         store.save(state);
       }
-      const authedState=store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;await socket.join(room);if(privileged(authedState,e))await socket.join(`protected:meeting:${r.meeting_id}`);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
-    handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
+      const authedState=store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');const media=await createMediaToken({meetingId:r.meeting_id,identity:e,displayName:socket.request.session?.user?.displayName||e});socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;await socket.join(room);if(privileged(authedState,e))await socket.join(`protected:meeting:${r.meeting_id}`);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id),media};});
     function changeTurn(r,action){
       const state=member(r.meeting_id);
       const turn=action(state,account());

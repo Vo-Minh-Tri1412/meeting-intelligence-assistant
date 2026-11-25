@@ -47,6 +47,7 @@ export function registerMeetingHandlers(
     onLeave = () => {},
     resolveDirectory = null,
     claimProjectParticipant = null,
+    createMediaToken = null,
     hostGraceMs = HOST_RECONNECT_GRACE_MS,
     setTimer = (fn, ms) => {
       const timer = setTimeout(fn, ms);
@@ -208,6 +209,13 @@ export function registerMeetingHandlers(
         roster,
         directory,
       };
+      if (createMediaToken) {
+        joinedPayload.media = await createMediaToken({
+          meetingId,
+          identity: email,
+          displayName: resolvedSelfName,
+        });
+      }
       if (currentRoom() === room) {
         socket.data.displayName = resolvedSelfName;
         socket.emit("meeting:joined", joinedPayload);
@@ -234,28 +242,6 @@ export function registerMeetingHandlers(
       socket.emit("meeting:error", { message });
     }
   });
-
-  for (const event of ["meeting:offer", "meeting:answer", "meeting:ice"]) {
-    socket.on(event, (payload) => {
-      const room = currentRoom();
-      if (!room) return;
-      if (payload && typeof payload === "object" && typeof payload.to === "string") {
-        const roomMembers = io.sockets.adapter.rooms.get(room);
-        if (!roomMembers || !roomMembers.has(payload.to) || payload.to === socket.id) return;
-        const targetSocket = io.sockets.sockets.get(payload.to);
-        if (targetSocket) {
-          targetSocket.emit(event, {
-            ...payload,
-            from: socket.id,
-            name: socket.data.meetingName,
-            displayName: socket.data.displayName || "",
-          });
-        }
-        return;
-      }
-      socket.to(room).emit(event, payload);
-    });
-  }
 
   socket.on("meeting:chat", (text) => {
     const room = currentRoom();

@@ -17,6 +17,7 @@ import { MediaJobs } from "./media/jobs.js";
 import { mediaRouter } from "./media/routes.js";
 import { createMediaTrash } from "./media/trash.js";
 import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
+import { createLiveKitMediaToken } from "./meetings/livekit.js";
 import { createSoftDelete } from "./data/softDelete.js";
 import { savedAccountsRouter } from "./accounts/savedAccounts.js";
 import { accountTokens } from "./accounts/defaultTokens.js";
@@ -182,6 +183,7 @@ const multiTrack = installMultiTrack(app, io, {
   getMeeting: getStoredMeetId,
   claimProjectParticipant,
   liveAnalyzer,
+  createMediaToken: createLiveKitMediaToken,
 });
 app.locals.updateModerator=(id,member,enabled)=>{
   const state=multiTrack.store?.load(id);
@@ -211,6 +213,7 @@ io.on("connect", (socket) => {
       return buildMemberDirectory(emails, projList, users);
     },
     claimProjectParticipant,
+    createMediaToken: createLiveKitMediaToken,
   });
 });
 

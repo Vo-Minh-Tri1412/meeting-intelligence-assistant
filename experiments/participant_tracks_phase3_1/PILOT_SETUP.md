@@ -71,35 +71,21 @@ server {
 
 Set backend FRONTEND_ORIGIN to the actual `https://PILOT_HOST`; use normal configured SESSION_SECRET/DB/session store. Do not reuse the technical harness identity middleware for real users.
 
-Cross-network ICE may need TURN; local connected peers do not validate remote NAT traversal. Experimental rtcConfig now issues one-hour per-account HMAC-SHA1 TURN REST credentials, keeping the shared secret server-side. See [MDN RTC configuration](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/RTCPeerConnection) and [coturn's own authentication/network documentation](https://github.com/coturn/coturn/blob/master/README.turnserver).
-
-Operator coturn template:
-
-```ini
-listening-port=3478
-tls-listening-port=5349
-realm=TURN_HOST
-fingerprint
-use-auth-secret
-static-auth-secret=OPERATOR_PRIVATE_SECRET_AT_LEAST_32_CHARACTERS
-cert=/OPERATOR/PATH/fullchain.pem
-pkey=/OPERATOR/PATH/privkey.pem
-min-port=49160
-max-port=49259
-user-quota=12
-total-quota=120
-# If NAT requires it: external-ip=PUBLIC_IP/PRIVATE_IP
-```
-
-Allow3478 UDP/TCP,5349 TLS/TCP and the configured UDP relay range through the actual firewall/NAT; use a publicly reachable TURN host/certificate. Server environment (private secret supplied securely, never committed):
+Meeting audio/video now uses a LiveKit SFU instead of participant-to-participant media connections.
+Deploy a reachable LiveKit server, expose its secure WebSocket endpoint and media UDP ports, and
+configure any TURN fallback on the LiveKit service itself. Set these backend-only environment
+variables; never expose the API secret to the browser:
 
 ```powershell
-$env:MULTITRACK_TURN_URL='turns:TURN_HOST:5349?transport=tcp,turn:TURN_HOST:3478?transport=udp'
-# Set MULTITRACK_TURN_SHARED_SECRET privately to the same coturn REST secret.
-$env:MULTITRACK_FORCE_RELAY='true' # diagnostic pilot to verify actual relay
+$env:LIVEKIT_URL='wss://LIVEKIT_HOST'
+$env:LIVEKIT_API_KEY='OPERATOR_API_KEY'
+$env:LIVEKIT_API_SECRET='OPERATOR_PRIVATE_API_SECRET'
 ```
 
-Verify selected candidate pairs are relay via browser WebRTC diagnostics for all30 directed peer connections. Then choose the agreed relay/all policy for the real pilot. No public HTTPS/TURN server or real remote connectivity was configured/tested in this task. Secret expiry is within the current15min recording budget; reconnect gets a fresh authenticated socket/config.
+The browser harness uses fake media devices and now requires this configured LiveKit service.
+Run it only against an isolated test SFU; it does not validate real microphones or production
+network quality. The application issues short-lived, meeting-scoped tokens after checking the
+meeting roster.
 
 ## Pilot walkthrough and export verification
 

@@ -1,9 +1,11 @@
 # Workspace and meeting backend
 
-Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), Socket.IO mesh WebRTC signaling, media/transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`). During online calls, per-participant audio tracks are captured in the browser (`useMeetingCapture`) and uploaded automatically when the meeting ends for per-speaker ASR and Gemini `deep` synthesis.
+Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), LiveKit SFU access tokens, media/transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`). Meeting audio/video flows through LiveKit rather than participant-to-participant mesh connections. Socket.IO continues to handle authorized room membership, chat, and application events. During online calls, browser-captured per-participant audio tracks are recorded and uploaded automatically when the meeting ends for per-speaker ASR and Gemini `deep` synthesis.
 
 The service reads repository-root `.env` regardless of the npm launch directory. Configure
-`MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN` and a local `SESSION_SECRET`.
+`MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN`, a local `SESSION_SECRET`, and a reachable
+LiveKit server using `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET`. Keep the LiveKit
+API credentials on the backend; the frontend receives only short-lived, room-scoped tokens.
 Redis at `REDIS_URL` is optional in development; without it, in-memory sessions reset on restart.
 
 ```powershell
@@ -43,8 +45,10 @@ Fixture meeting password: `123456`
 
 Default port: 8000 (serves SPA + REST + Socket.IO on one port; pair with `scripts/start_public_host.ps1` for a public HTTPS Cloudflare tunnel).
 `POST /meeting/join` verifies the password before claiming a participant slot (up to 6 participants).
-Socket room entry checks MongoDB membership; targeted `{ to, from }` mesh signaling and chat are scoped to the joined room, admitting up to six connected sockets. Account expiry clears frontend auth
-state before returning to login; disconnect/reconnect recreates room signaling.
+Socket room entry checks MongoDB membership and issues a short-lived token scoped to that meeting.
+The browser joins the LiveKit room for media; Socket.IO chat and meeting events remain scoped to
+the authorized application room. Account expiry clears frontend auth state before returning to
+login; reconnect restores application signaling and LiveKit handles media reconnection.
 
 Node tests use fixture repositories/sockets to exercise authorization, slot-claim failure and
 missing Redis. They do not require a real MongoDB server or physical audio/video devices.

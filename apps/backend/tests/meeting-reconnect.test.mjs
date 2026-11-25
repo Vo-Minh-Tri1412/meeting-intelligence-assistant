@@ -26,14 +26,14 @@ function fakeSocket(reloadImpl){
 
 test('session refresh passes packets through and touches the session when the store is healthy',()=>{
   const s=fakeSocket(cb=>cb());let passed=0;
-  createSessionRefresh(s,{log:silent})(['meeting:ice'],()=>passed++);
+  createSessionRefresh(s,{log:silent})(['meeting:chat'],()=>passed++);
   assert.equal(passed,1);assert.equal(s.saves,1);assert.equal(s.disconnected,false);
 });
 
 test('a temporary store error (Redis reconnecting) keeps the socket connected and the packet flowing',()=>{
   const s=fakeSocket(cb=>cb(new Error('The client is closed')));const warnings=[];let passed=0;
   const mw=createSessionRefresh(s,{log:{warn:m=>warnings.push(m)},logEveryMs:30000,now:()=>1000});
-  for(let i=0;i<50;i++)mw(['meeting:ice'],()=>passed++);
+  for(let i=0;i<50;i++)mw(['meeting:chat'],()=>passed++);
   assert.equal(passed,50);
   assert.equal(s.disconnected,false);
   assert.equal(warnings.length,1,'store errors are logged at most once per interval');
@@ -222,7 +222,7 @@ test('integration: a session store outage mid-call keeps everyone connected and 
     a.emit('meeting:join','room-a');await once(a,'meeting:joined');await peerJoined;
     let disconnected=false;a.on('disconnect',()=>{disconnected=true;});host.on('disconnect',()=>{disconnected=true;});
     srv.store.failing=true; // Redis connection dropped
-    for(let i=0;i<20;i++)a.emit('meeting:ice',{to:host.id,candidate:{candidate:`c${i}`}});
+    for(let i=0;i<20;i++)a.emit('meeting:chat',`message-${i}`);
     const chat=waitFor(host,'meeting:chat',m=>m.text==='still here?');
     a.emit('meeting:chat','still here?');
     assert.equal((await chat)[0].text,'still here?');
@@ -235,14 +235,14 @@ test('integration: a session store outage mid-call keeps everyone connected and 
   }finally{await srv.close();}
 });
 
-test('integration: after a server-side disconnect the client reconnects, rejoins and peers re-pair',async()=>{
+test('integration: after a server-side disconnect the client reconnects and restores room events',async()=>{
   const srv=await startServer();
   try{
     const host=(await connect(srv,'host@example.test')).c;
     const a=(await connect(srv,'a@example.test')).c;
     host.emit('meeting:join','room-a');await once(host,'meeting:joined');
     a.emit('meeting:join','room-a');await once(a,'meeting:joined');
-    // Mirror MeetingRoom.jsx: rejoin on every connect, follow the reconnect policy on disconnect.
+    // Mirror MeetingRoom.jsx: restore application-room membership on reconnect.
     const policy=createSocketReconnectPolicy({baseDelayMs:10});
     a.on('connect',()=>a.emit('meeting:join','room-a'));
     a.on('meeting:joined',()=>policy.onJoined());

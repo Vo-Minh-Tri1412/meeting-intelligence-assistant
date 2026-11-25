@@ -13,7 +13,7 @@ const origin=import.meta.env.VITE_API_BASE_URL||(['3000','5173'].includes(locati
 function Remote({stream,name}){const ref=useRef();useEffect(()=>{if(ref.current)ref.current.srcObject=stream;},[stream]);return <figure><video ref={ref} autoPlay playsInline style={{maxWidth:260}}/><figcaption>{name}</figcaption></figure>;}
 export default function MultiTrackRoom(){
   const {meetingId}=useParams(),navigate=useNavigate(),{loggedIn}=useAuth();
-  const socket=useRef(),media=useRef(),capture=useRef(),peers=useRef(new Map()),local=useRef(),rtc=useRef({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  const socket=useRef(),mediaRoom=useRef(),media=useRef(),capture=useRef(),peers=useRef(new Map()),local=useRef();
   const liveHeadRef=useRef(0),liveMapRef=useRef(new Map()),liveMinIdRef=useRef(null);
   const [enabled,setEnabled]=useState(false),[joined,setJoined]=useState(false),[status,setStatus]=useState(),[recording,setRecording]=useState({phase:'IDLE'}),[consent,setConsent]=useState(false),[error,setError]=useState(''),[remotes,setRemotes]=useState([]),[transcripts,setTranscripts]=useState();
   const [live,setLive]=useState(null);
@@ -45,31 +45,73 @@ export default function MultiTrackRoom(){
     setLiveTotal(next.totalSegments);
     if(data.mode==='LATEST'||isOlder)setLiveHasMore(next.hasMore);
   };
+  const connectMedia=async connection=>{
+    if(!connection?.serverUrl||!connection?.token)throw Error('The meeting media server did not provide a connection token.');
+    const {ConnectionState,Room,RoomEvent}=await import('livekit-client');
+    if(mediaRoom.current&&mediaRoom.current.state!==ConnectionState.Disconnected)return;
+    const room=new Room({adaptiveStream:true,dynacast:true});
+    mediaRoom.current=room;
+    const refresh=()=>setRemotes([...peers.current.values()].map(p=>({id:p.id,name:p.name,stream:p.stream})));
+    const attach=(track,participant)=>{
+      let p=peers.current.get(participant.identity);
+      if(!p){p={id:participant.identity,name:participant.identity,stream:new MediaStream()};peers.current.set(p.id,p);}
+      const source=track.mediaStreamTrack;
+      if(source&&!p.stream.getTracks().some(t=>t.id===source.id))p.stream.addTrack(source);
+      refresh();
+    };
+    const remove=(track,participant)=>{
+      const p=peers.current.get(participant.identity),source=track.mediaStreamTrack;
+      if(!p||!source)return;
+      p.stream.removeTrack(source);
+      if(!p.stream.getTracks().length)peers.current.delete(participant.identity);
+      refresh();
+    };
+    room.on(RoomEvent.TrackSubscribed,(track,_publication,participant)=>attach(track,participant));
+    room.on(RoomEvent.TrackUnsubscribed,(track,_publication,participant)=>remove(track,participant));
+    room.on(RoomEvent.ParticipantConnected,participant=>{
+      peers.current.set(participant.identity,{id:participant.identity,name:participant.identity,stream:new MediaStream()});
+      refresh();
+    });
+    room.on(RoomEvent.ParticipantDisconnected,participant=>{
+      peers.current.delete(participant.identity);
+      refresh();
+    });
+    room.on(RoomEvent.ConnectionStateChanged,state=>{
+      if(state===ConnectionState.Connected)setConnected(true);
+      else if(state===ConnectionState.Reconnecting||state===ConnectionState.Connecting)setConnected(false);
+    });
+    room.on(RoomEvent.Disconnected,()=>{peers.current.clear();refresh();setConnected(false);});
+    await room.connect(connection.serverUrl,connection.token);
+    if(!socket.current?.connected){await room.disconnect();return;}
+    for(const participant of room.remoteParticipants.values()){
+      peers.current.set(participant.identity,{id:participant.identity,name:participant.identity,stream:new MediaStream()});
+      for(const publication of participant.trackPublications.values())if(publication.track)attach(publication.track,participant);
+    }
+    if(media.current){
+      for(const track of media.current.getAudioTracks()){
+        if(track.readyState==='live')await room.localParticipant.publishTrack(track,{source:Track.Source.Microphone});
+      }
+    }
+    refresh();
+  };
   useEffect(()=>{
     if(!loggedIn){navigate('/login');return;}
     const s=io(origin,{withCredentials:true});socket.current=s;
     const refresh=()=>setRemotes([...peers.current.values()].map(p=>({id:p.id,name:p.name,stream:p.stream})));
-    const create=(id,name)=>{
-      if(peers.current.has(id))return peers.current.get(id);
-      const p={id,name,pending:[]};p.pc=new RTCPeerConnection(rtc.current);
-      p.sender=p.pc.addTransceiver('audio',{direction:'sendrecv'}).sender;
-      if(media.current) void p.sender.replaceTrack(media.current.getAudioTracks()[0]);
-      p.pc.ontrack=e=>{p.stream=e.streams[0]||new MediaStream([e.track]);refresh();};p.pc.onicecandidate=e=>{if(e.candidate)void request(s,'pilot:signal',{meeting_id:meetingId,to:id,signal:{candidate:e.candidate.toJSON()}}).catch(e=>setError(e.message));};
-      peers.current.set(id,p);refresh();return p;
-    };
-    const offer=async({id,name})=>{const p=create(id,name);const d=await p.pc.createOffer();await p.pc.setLocalDescription(d);await request(s,'pilot:signal',{meeting_id:meetingId,to:id,signal:{description:p.pc.localDescription.toJSON()}});};
     s.on('connect',()=>setConnected(true));
-    s.on('pilot:config',c=>{setEnabled(c.enabled);if(c.rtc)rtc.current=c.rtc;if(!c.enabled)setError('Multi-track capture is disabled on the server.');});
+    s.on('pilot:config',c=>{setEnabled(c.enabled);if(!c.enabled)setError('Multi-track capture is disabled on the server.');});
     s.on('pilot:status',nextStatus=>{if(!nextStatus?.operator)clearProtected();setStatus(nextStatus);});
-    // Existing members initiate toward the newcomer; newcomer receives answers/offers only.
-    s.on('pilot:peer-joined',p=>void offer(p).catch(e=>setError(e.message)));
-    s.on('pilot:signal',async({from,name,signal})=>{try{const p=create(from,name);if(signal.description){await p.pc.setRemoteDescription(signal.description);for(const c of p.pending.splice(0))await p.pc.addIceCandidate(c);if(signal.description.type==='offer'){await p.pc.setLocalDescription(await p.pc.createAnswer());await request(s,'pilot:signal',{meeting_id:meetingId,to:from,signal:{description:p.pc.localDescription.toJSON()}});}}else if(signal.candidate){if(p.pc.remoteDescription)await p.pc.addIceCandidate(signal.candidate);else if(p.pending.length<64)p.pending.push(signal.candidate);else throw Error('ICE queue limit');}}catch(e){setError(e.message);}});
-    s.on('pilot:peer-left',({id})=>{peers.current.get(id)?.pc.close();peers.current.delete(id);refresh();});
-    s.on('pilot:turn-ended',()=>{capture.current?.dispose();setRecording({phase:'STOPPED'});capture.current=new MultiTrackCapture(s,meetingId,setRecording);media.current?.getTracks().forEach(t=>t.stop());media.current=null;setConsent(false);});
-    s.on('pilot:flush-request',()=>void capture.current?.stop().catch(e=>setError(e.message)).finally(()=>{media.current?.getTracks().forEach(t=>t.stop());media.current=null;}));
-    s.on('disconnect',()=>{setConnected(false);clearProtected();media.current?.getTracks().forEach(t=>t.stop());media.current=null;setJoined(false);setConsent(false);capture.current?.fail('Connection lost; old epoch incomplete. Rejoin and authorize a new epoch.');capture.current?.dispose();for(const p of peers.current.values())p.pc.close();peers.current.clear();refresh();});
+    const stopLocalMedia=async()=>{
+      const current=media.current;if(!current)return;
+      const tracks=current.getTracks(),room=mediaRoom.current;
+      try{if(room?.state==='connected')await Promise.all(tracks.map(track=>room.localParticipant.unpublishTrack(track,false)));}
+      finally{tracks.forEach(track=>track.stop());media.current=null;}
+    };
+    s.on('pilot:turn-ended',()=>{capture.current?.dispose();setRecording({phase:'STOPPED'});capture.current=new MultiTrackCapture(s,meetingId,setRecording);void stopLocalMedia().catch(e=>setError(e.message));setConsent(false);});
+    s.on('pilot:flush-request',()=>void capture.current?.stop().catch(e=>setError(e.message)).then(()=>stopLocalMedia().catch(e=>setError(e.message))));
+    s.on('disconnect',()=>{setConnected(false);clearProtected();void mediaRoom.current?.disconnect();mediaRoom.current=null;media.current?.getTracks().forEach(t=>t.stop());media.current=null;setJoined(false);setConsent(false);capture.current?.fail('Connection lost; old epoch incomplete. Rejoin and authorize a new epoch.');capture.current?.dispose();peers.current.clear();refresh();});
     s.on('connect_error',e=>setError(e.message));
-    return ()=>{clearProtected();capture.current?.dispose();s.disconnect();media.current?.getTracks().forEach(t=>t.stop());for(const p of peers.current.values())p.pc.close();peers.current.clear();};
+    return ()=>{clearProtected();capture.current?.dispose();s.disconnect();void mediaRoom.current?.disconnect();mediaRoom.current=null;media.current?.getTracks().forEach(t=>t.stop());peers.current.clear();};
   },[meetingId,loggedIn,navigate]);
   useEffect(()=>{
     if(!enabled)return;
@@ -144,13 +186,14 @@ export default function MultiTrackRoom(){
     if(!evr.ok)throw Error('Unable to load evaluation telemetry');
     setEvaluation(await evr.json());
   });
-  const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);if(r.status?.operator)liveProposals.sync();});
+  const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});await connectMedia(r.media);setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);if(r.status?.operator)liveProposals.sync();});
   const start=act(async()=>{if(!consent)throw Error('Recording consent required');const turn=status.turns.find(t=>t.mine&&t.approvedAt);
     if(!turn)throw Error('Speaking approval required');
     media.current=await navigator.mediaDevices.getUserMedia({audio:true});
     try {
       await capture.current.start(media.current.getAudioTracks()[0],turn.turn_id);
-      await Promise.all([...peers.current.values()].map(p=>p.sender.replaceTrack(media.current.getAudioTracks()[0])));
+      const {Track}=await import('livekit-client');
+      await mediaRoom.current.localParticipant.publishTrack(media.current.getAudioTracks()[0],{source:Track.Source.Microphone});
     } catch(e){media.current.getTracks().forEach(t=>t.stop());media.current=null;throw e;}});
   return <main className="meeting-room multitrack-room" style={{padding:24}}>
     <h1>Multi-track meeting</h1><p>{meetingId} · Capture voice identity remains unverified.</p>
