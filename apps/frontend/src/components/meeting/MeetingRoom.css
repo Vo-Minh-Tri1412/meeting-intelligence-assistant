@@ -87,6 +87,45 @@
   animation: recPulse 1.4s infinite ease-in-out;
 }
 
+.talking-badge {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 5px;
+  background: rgb(34 160 107 / 0.18);
+  border: 1px solid rgb(34 160 107 / 0.55);
+  color: #9ef0c4 !important;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px !important;
+  font-weight: 600;
+  margin-top: 0 !important;
+}
+
+.meeting-room[data-mia-mode="light"] .talking-badge {
+  background: rgb(34 160 107 / 0.12);
+  color: #0f6f46 !important;
+}
+
+.video-tile {
+  transition: box-shadow 0.15s ease;
+}
+
+.video-tile.is-speaking {
+  box-shadow: 0 0 0 3px rgb(var(--mia-accent-300, 125 211 252));
+}
+
+.speaking-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #22a06b;
+  color: #ffffff;
+}
+
 @keyframes recPulse {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.85); }

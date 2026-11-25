@@ -7,7 +7,7 @@ import { initialsOf } from "../../comms/commsModel.mjs";
  * Who is in the call and whose microphone is open. The host can turn a microphone off and make
  * someone a moderator (moderators can also turn microphones off).
  */
-export default function CallParticipants({ people, status, canModerate, isHost, onRevoke, onModerator }) {
+export default function CallParticipants({ people, status, canModerate, isHost, speakingEmails, onRevoke, onModerator }) {
   const t = useT();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -23,8 +23,10 @@ export default function CallParticipants({ people, status, canModerate, isHost, 
       <p className="call-people-summary">
         {t("{used} / {capacity} microphones open", { used, capacity })}
       </p>
-      {people.map((p) => (
-        <div key={p.email} className={`call-person ${p.connected ? "" : "is-offline"}`}>
+      {people.map((p) => {
+        const isTalking = Boolean(p.connected && p.micOn && speakingEmails?.has(p.email));
+        return (
+        <div key={p.email} className={`call-person ${p.connected ? "" : "is-offline"} ${isTalking ? "is-speaking" : ""}`}>
           <span className="chat-avatar">{initialsOf(p.name)}</span>
           <span className="call-person-main">
             <strong>
@@ -35,7 +37,8 @@ export default function CallParticipants({ people, status, canModerate, isHost, 
             <small>
               {!p.connected ? t("Not in the call")
                 : p.waiting ? t("Waiting for a free microphone")
-                  : p.micOn ? t("Microphone on") : t("Microphone off")}
+                  : isTalking ? t("Talking")
+                    : p.micOn ? t("Microphone on") : t("Microphone off")}
             </small>
           </span>
           <span className={`call-mic-state ${p.micOn ? "is-on" : ""}`}>
@@ -55,7 +58,8 @@ export default function CallParticipants({ people, status, canModerate, isHost, 
             </button>
           )}
         </div>
-      ))}
+        );
+      })}
       {error && <p className="chat-error" role="alert">{error}</p>}
     </div>
   );

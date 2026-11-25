@@ -21,6 +21,23 @@ export function micPhase({ wanted, turn, capture }) {
 /** My open (not ended) turn in the status the server pushed. */
 export const myTurn = (status) => (status?.turns || []).find((t) => t.mine && !t.endedAt) || null;
 
+/** Shared recording elapsed seconds derived from server timestamps so all participants see the same clock. */
+export function sharedElapsedSec(status, nowMs = Date.now(), clockOffsetMs = 0) {
+  const anchorIso = status?.recording_started_at || status?.created_at;
+  if (!anchorIso) return 0;
+  const startedMs = Date.parse(anchorIso);
+  if (!Number.isFinite(startedMs)) return 0;
+  return Math.max(0, Math.floor((nowMs + clockOffsetMs - startedMs) / 1000));
+}
+
+/** Format a concise list of who is currently talking. */
+export function activeSpeakersSummary(names = [], maxNames = 2) {
+  const clean = [...new Set(names.map((n) => String(n || "").trim()).filter(Boolean))];
+  if (!clean.length) return "";
+  if (clean.length <= maxNames) return clean.join(", ");
+  return `${clean.slice(0, maxNames).join(", ")} +${clean.length - maxNames}`;
+}
+
 /** Display name for an email from the workspace member directory. */
 export function nameFor(email, directory = {}) {
   const key = String(email || "").toLowerCase();

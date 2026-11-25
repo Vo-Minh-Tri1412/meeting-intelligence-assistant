@@ -54,6 +54,7 @@ function stopRecorderAndWait(recorder) {
 export function useMeetingCapture({ onChunk, chunkIntervalMs = 2000 } = {}) {
   const activeRef = useRef(false);
   const startMsRef = useRef(0);
+  const displayStartMsRef = useRef(0);
   const startIsoRef = useRef(null);
   const selfSpeakerRef = useRef("");
   const seqRef = useRef(0);
@@ -80,16 +81,30 @@ export function useMeetingCapture({ onChunk, chunkIntervalMs = 2000 } = {}) {
   const onChunkRef = useRef(onChunk);
   onChunkRef.current = onChunk;
 
+  const syncClock = useCallback((startedAtMs, serverNowMs) => {
+    if (!Number.isFinite(startedAtMs)) return;
+    const now = Date.now();
+    const clockOffsetMs = Number.isFinite(serverNowMs) ? serverNowMs - now : 0;
+    const syncedStart = startedAtMs - clockOffsetMs;
+    displayStartMsRef.current = syncedStart;
+    if (activeRef.current) {
+      setElapsedSec(Math.max(0, Math.floor((now - syncedStart) / 1000)));
+    }
+  }, []);
+
   useEffect(() => {
     if (!isRecording) {
       setElapsedSec(0);
       return undefined;
     }
-    const timer = window.setInterval(() => {
-      if (activeRef.current && startMsRef.current > 0) {
-        setElapsedSec(Math.max(0, Math.floor((Date.now() - startMsRef.current) / 1000)));
+    const updateElapsed = () => {
+      const baseMs = displayStartMsRef.current || startMsRef.current;
+      if (activeRef.current && baseMs > 0) {
+        setElapsedSec(Math.max(0, Math.floor((Date.now() - baseMs) / 1000)));
       }
-    }, 1000);
+    };
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
     return () => window.clearInterval(timer);
   }, [isRecording]);
 
@@ -260,6 +275,7 @@ export function useMeetingCapture({ onChunk, chunkIntervalMs = 2000 } = {}) {
     try {
       const nowMs = Date.now();
       startMsRef.current = nowMs;
+      if (!displayStartMsRef.current) displayStartMsRef.current = nowMs;
       startIsoRef.current = localInputToIsoWithOffset(new Date(nowMs).toISOString());
       activeRef.current = true;
       setIsRecording(true);
@@ -440,6 +456,7 @@ export function useMeetingCapture({ onChunk, chunkIntervalMs = 2000 } = {}) {
     elapsedSec,
     startSession,
     startIfNeeded,
+    syncClock,
     attachLocalStream,
     setSelfSpeaker,
     attachRemoteStream,

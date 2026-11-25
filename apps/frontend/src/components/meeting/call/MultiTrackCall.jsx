@@ -8,6 +8,8 @@ import { useAuth } from "../../conextAPI/authContext";
 import { joinMeetApiCall, workspaceApiCall } from "../../../service/apiCalls";
 import { useLiveProposals } from "../../../hooks/useLiveProposals.js";
 import { useLiveMeetingInsights } from "../../../hooks/useLiveMeetingInsights.js";
+import { useSpeaking } from "../../../hooks/useSpeaking.js";
+import { formatClock } from "../../../lib/format";
 import { usePreferences } from "../../../preferences/PreferencesProvider";
 import { accentVars, TRANSCRIPT_PX } from "../../../preferences/prefsModel.js";
 import { useI18n } from "../../../i18n/I18nProvider";
@@ -22,7 +24,7 @@ import { CommsProvider } from "../../comms/CommsProvider";
 import ChatThread from "../../comms/ChatThread";
 import { initialsOf } from "../../comms/commsModel.mjs";
 import { useMultiTrackCall } from "./useMultiTrackCall.js";
-import { asrBlockedReason, micPhase, nameFor, participantsView } from "./callModel.mjs";
+import { activeSpeakersSummary, asrBlockedReason, micPhase, nameFor, participantsView, sharedElapsedSec } from "./callModel.mjs";
 import CallTranscript from "./CallTranscript.jsx";
 import CallParticipants from "./CallParticipants.jsx";
 import CallDiagnostics from "./CallDiagnostics.jsx";
@@ -39,33 +41,16 @@ const LAYOUT_BUTTONS = [
   { preset: "focus", label: "Video focus", Icon: Maximize2 },
 ];
 
-/** Is someone audible right now? (simple level meter on their audio track) */
-function useSpeaking(stream, enabled = true) {
-  const [speaking, setSpeaking] = useState(false);
-  useEffect(() => {
-    const track = stream?.getAudioTracks?.()[0];
-    if (!enabled || !track || typeof AudioContext === "undefined") { setSpeaking(false); return undefined; }
-    const ctx = new AudioContext();
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
-    ctx.createMediaStreamSource(new MediaStream([track])).connect(analyser);
-    const data = new Uint8Array(analyser.fftSize);
-    const timer = window.setInterval(() => {
-      analyser.getByteTimeDomainData(data);
-      let sum = 0;
-      for (const v of data) sum += ((v - 128) / 128) ** 2;
-      setSpeaking(Math.sqrt(sum / data.length) > 0.04);
-    }, 200);
-    return () => { window.clearInterval(timer); void ctx.close().catch(() => {}); };
-  }, [stream, enabled]);
-  return speaking;
-}
-
-function Tile({ stream, title, muted, micOn, waiting, self = false, t }) {
+function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted, micOn, waiting, self = false, t }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasVideo, setHasVideo] = useState(false);
-  const speaking = useSpeaking(stream, micOn && !self);
+  const speaking = useSpeaking(audioStream || stream, Boolean(micOn && !muted));
+  useEffect(() => {
+    if (!speakerKey || !onSpeakingChange) return undefined;
+    onSpeakingChange(speakerKey, speaking);
+    return () => onSpeakingChange(speakerKey, false);
+  }, [speakerKey, speaking, onSpeakingChange]);
   useEffect(() => {
     if (videoRef.current) videoRef.current.srcObject = stream || null;
     if (audioRef.current && !self) {
@@ -91,6 +76,7 @@ function Tile({ stream, title, muted, micOn, waiting, self = false, t }) {
           {waiting ? <Hourglass size={12} /> : micOn ? <Mic size={12} /> : <MicOff size={12} />}
         </span>
         {title}{self ? ` ${t("(You)")}` : ""}
+        {speaking && <span className="speaking-pill">{t("Talking")}</span>}
       </label>
     </div>
   );
@@ -118,7 +104,21 @@ export default function MultiTrackCall() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [speakingKeys, setSpeakingKeys] = useState(() => new Set());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const lobbyVideoRef = useRef(null);
+
+  const handleSpeakingChange = useCallback((key, isSpeaking) => {
+    setSpeakingKeys((prev) => {
+      const has = prev.has(key);
+      if (has === isSpeaking) return prev;
+      const next = new Set(prev);
+      if (isSpeaking) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   // Who am I, the member directory and this meeting's name / host.
   useEffect(() => {
@@ -211,14 +211,38 @@ export default function MultiTrackCall() {
   }, [call.ended, call.joined, navigate]);
 
   const status = call.status;
+  const phase = micPhase({ wanted: call.micWanted, turn: call.turn, capture: call.capturePhase });
+  useEffect(() => {
+    if (Number.isFinite(status?.server_time)) {
+      setClockOffsetMs(status.server_time - Date.now());
+    }
+  }, [status?.server_time]);
+  const isRecordingActive = phase === "live" || (status?.mic_on || []).length > 0;
+  useEffect(() => {
+    if (!call.joined || !isRecordingActive) return undefined;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [call.joined, isRecordingActive]);
+  const elapsedSec = sharedElapsedSec(status, nowMs, clockOffsetMs);
   const host = status?.owner || meeting?.owner?.emailId || "";
   const isHost = Boolean(status?.is_host);
   const people = useMemo(() => participantsView(status, call.peers, me, directory, host),
     [status, call.peers, me, directory, host]);
-  const phase = micPhase({ wanted: call.micWanted, turn: call.turn, capture: call.capturePhase });
   const title = meeting?.name || t("Meeting");
   const audible = new Set(status?.audible_sessions || []);
   const micOnEmails = new Set((status?.mic_on || []).map((e) => e.toLowerCase()));
+  const activeSpeakerNames = useMemo(() => {
+    const names = [];
+    const meKey = String(me || "").toLowerCase();
+    if (meKey && speakingKeys.has(meKey)) names.push(`${nameFor(me, directory)} ${t("(You)")}`);
+    for (const p of call.peers) {
+      const email = String(p.name || "").toLowerCase();
+      if (email && speakingKeys.has(email)) names.push(nameFor(email, directory));
+    }
+    return names;
+  }, [speakingKeys, me, directory, call.peers, t]);
+  const activeSpeakerLabel = activeSpeakersSummary(activeSpeakerNames);
 
   const roomProps = {
     "data-mia-mode": meetingMode,
@@ -357,7 +381,7 @@ export default function MultiTrackCall() {
       title: t("Participants ({count})", { count: people.filter((p) => p.connected).length }),
       body: (
         <CallParticipants people={people} status={status} canModerate={Boolean(status?.operator)} isHost={isHost}
-          onRevoke={call.revokeMic} onModerator={call.setModerator} />
+          speakingEmails={speakingKeys} onRevoke={call.revokeMic} onModerator={call.setModerator} />
       ),
     },
     diag: {
@@ -373,7 +397,16 @@ export default function MultiTrackCall() {
           <div>
             <div className="call-title">
               <strong>{title}</strong>
-              {phase === "live" && <span className="rec-badge"><i className="rec-dot" /> {t("REC")}</span>}
+              {isRecordingActive && (
+                <span className="rec-badge" title={t("Multi-track audio recording active")}>
+                  <i className="rec-dot" /> {t("REC")} {formatClock(elapsedSec)}
+                </span>
+              )}
+              {activeSpeakerLabel && (
+                <span className="talking-badge" role="status" aria-live="polite">
+                  <Mic size={12} /> {t("Talking: {names}", { names: activeSpeakerLabel })}
+                </span>
+              )}
             </div>
             <span>
               {t("{count} in the call", { count: 1 + call.peers.length })}
@@ -417,11 +450,14 @@ export default function MultiTrackCall() {
           panels={panels}
           stage={(
             <main className={`video-grid tiles-${tileCount}`}>
-              <Tile self stream={call.camStream} title={nameFor(me, directory)} micOn={phase === "live"} waiting={phase === "waiting"} t={t} />
+              <Tile self stream={call.camStream} audioStream={call.micStream} speakerKey={String(me || "").toLowerCase()}
+                onSpeakingChange={handleSpeakingChange} title={nameFor(me, directory)}
+                micOn={phase === "live"} waiting={phase === "waiting"} t={t} />
               {call.peers.slice(0, 5).map((peer) => {
                 const email = String(peer.name || "").toLowerCase();
                 return (
-                  <Tile key={peer.id} stream={peer.stream} title={nameFor(email, directory)} t={t}
+                  <Tile key={peer.id} stream={peer.stream} speakerKey={email} onSpeakingChange={handleSpeakingChange}
+                    title={nameFor(email, directory)} t={t}
                     muted={!audible.has(peer.id)} micOn={micOnEmails.has(email)}
                     waiting={(status?.waiting || []).includes(email)} />
                 );

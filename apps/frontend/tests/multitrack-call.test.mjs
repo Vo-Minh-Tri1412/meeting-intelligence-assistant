@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  micPhase, myTurn, nameFor, participantsView, processingState, transcriptRows,
+  activeSpeakersSummary, micPhase, myTurn, nameFor, participantsView, processingState, sharedElapsedSec, transcriptRows,
 } from "../src/components/meeting/call/callModel.mjs";
 
 test("mic button: off → waiting / starting → live → stopping, independent of the camera", () => {
@@ -84,4 +84,22 @@ test("blocked live transcription is explained instead of an empty panel", async 
   assert.equal(asrBlockedReason([{ status: "RUNNING" }]), "");
   assert.match(asrBlockedReason([{ status: "BLOCKED: S01 runtime/model unavailable (sherpa-onnx)" }]), /^S01 runtime/);
   assert.equal(asrBlockedReason([], { status: "FAILED", error: "worker died" }), "worker died");
+});
+
+test("sharedElapsedSec synchronizes recorded time across skewed client clocks", () => {
+  const started = "2026-11-25T10:00:00.000Z";
+  const nowA = Date.parse("2026-11-25T10:02:05.000Z");
+  const nowB = Date.parse("2026-11-25T10:05:05.000Z"); // client B clock is 3 min ahead
+  const serverNow = Date.parse("2026-11-25T10:02:05.000Z");
+  assert.equal(sharedElapsedSec({ recording_started_at: started }, nowA, serverNow - nowA), 125);
+  assert.equal(sharedElapsedSec({ recording_started_at: started }, nowB, serverNow - nowB), 125);
+  assert.equal(sharedElapsedSec({ created_at: started }, nowA, 0), 125);
+  assert.equal(sharedElapsedSec({}, nowA, 0), 0);
+});
+
+test("activeSpeakersSummary formats who is talking concisely", () => {
+  assert.equal(activeSpeakersSummary([]), "");
+  assert.equal(activeSpeakersSummary(["Alice"]), "Alice");
+  assert.equal(activeSpeakersSummary(["Alice", "Alice", "Bob"]), "Alice, Bob");
+  assert.equal(activeSpeakersSummary(["Alice", "Bob", "Carol"]), "Alice, Bob +1");
 });

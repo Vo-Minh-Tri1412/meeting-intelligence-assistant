@@ -50,6 +50,8 @@ export default {
     "Not in the call": "Không trong cuộc gọi",
     "Waiting for a free microphone": "Đang chờ có chỗ micro trống",
     "Microphone on": "Đang bật micro",
+    "Talking": "Đang nói",
+    "Talking: {names}": "Đang nói: {names}",
     "Microphone off": "Đã tắt micro",
     "Turn off microphone": "Tắt micro",
     "Remove moderator": "Bỏ quyền điều phối",

@@ -39,6 +39,7 @@ export function useMultiTrackCall(meetingId) {
   const [status, setStatus] = useState(null);
   const [peers, setPeers] = useState([]);
   const [micWanted, setMicWanted] = useState(false);
+  const [micStream, setMicStream] = useState(null);
   const [camOn, setCamOn] = useState(false);
   const [camStream, setCamStream] = useState(null);
   const [capturePhase, setCapturePhase] = useState("IDLE");
@@ -140,6 +141,7 @@ export function useMultiTrackCall(meetingId) {
         capture?.dispose();
         micStreamRef.current?.getTracks().forEach((t) => t.stop());
         micStreamRef.current = null;
+        setMicStream(null);
         setCapturePhase("IDLE");
       }
     })();
@@ -149,7 +151,10 @@ export function useMultiTrackCall(meetingId) {
 
   const openMic = useCallback(async () => {
     if (!joinedRef.current || !socketRef.current?.connected) return; // reopened after (re)join
-    if (!micStreamRef.current) micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
+    if (!micStreamRef.current) {
+      micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
+      setMicStream(micStreamRef.current);
+    }
     const reply = await request(socketRef.current, "pilot:open-mic", { meeting_id: meetingId });
     turnRef.current = reply.turn_id;
     if (reply.approved) await startCapture(reply.turn_id);
@@ -345,7 +350,7 @@ export function useMultiTrackCall(meetingId) {
 
   return {
     origin, socketRef, connected, rtcEnabled, joined, joinVersion, ended, status, peers, transcript, asrProgress, loadTranscriptSegment,
-    micWanted, camOn, camStream, capturePhase, error, setError, notice, setNotice,
+    micWanted, micStream, camOn, camStream, capturePhase, error, setError, notice, setNotice,
     join, toggleMic, toggleCam, leave, endForAll, revokeMic, setModerator,
     turn: myTurn(status),
   };

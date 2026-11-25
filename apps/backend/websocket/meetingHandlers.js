@@ -23,6 +23,17 @@ function graceTimersFor(io) {
   return timers;
 }
 
+// Shared room recording start time per io server: Map<room, epochMs>.
+const roomStartTimes = new WeakMap();
+function startTimesFor(io) {
+  let starts = roomStartTimes.get(io);
+  if (!starts) {
+    starts = new Map();
+    roomStartTimes.set(io, starts);
+  }
+  return starts;
+}
+
 function roomHasHost(io, room) {
   for (const id of io.sockets.adapter.rooms.get(room) || []) {
     if (io.sockets.sockets.get(id)?.data?.isMeetingHost) return true;
@@ -58,6 +69,7 @@ export function registerMeetingHandlers(
   } = {},
 ) {
   const graceTimers = graceTimersFor(io);
+  const startTimes = startTimesFor(io);
   const cancelHostGrace = (room) => {
     const timer = graceTimers.get(room);
     if (timer === undefined) return;
@@ -106,6 +118,9 @@ export function registerMeetingHandlers(
     socket.data.isMeetingHost = false;
     socket.leave(room);
     socket.leave(`protected:${room}`);
+    if (!(io.sockets.adapter.rooms.get(room)?.size > 0)) {
+      startTimes.delete(room);
+    }
     socket.to(room).emit("meeting:peer-left", {
       socketId: socket.id,
       name: socket.data.meetingName,
@@ -194,6 +209,8 @@ export function registerMeetingHandlers(
       const participants = peers.map((peer) => peer.name);
       const hostEmail = meeting.owner?.emailId || "";
       const normalizedHostEmail = normalizeMeetingEmail(hostEmail);
+      const serverNowMs = Date.now();
+      if (!startTimes.has(room)) startTimes.set(room, serverNowMs);
       const joinedPayload = {
         meetingId,
         participants,
@@ -207,6 +224,8 @@ export function registerMeetingHandlers(
         projectId: meeting.projectId || null,
         roster,
         directory,
+        recordingStartedAt: startTimes.get(room),
+        serverNowMs,
       };
       if (currentRoom() === room) {
         socket.data.displayName = resolvedSelfName;
