@@ -1526,9 +1526,9 @@ export default function MeetingRoomEntry() {
       credentials: "include", signal: controller.signal,
     }).then(async response => {
       if (!response.ok) throw Error("Sign in and check the meeting link.");
-      const {meeting_id, mode} = await response.json();
+      const {meeting_id, mode, media_transport} = await response.json();
       if (meeting_id !== meetingId || !["MULTITRACK", "LEGACY"].includes(mode)) throw Error("Unknown capture mode.");
-      setResolved({meetingId, mode});
+      setResolved({meetingId, mode, mediaTransport: media_transport});
     }).catch(error => { if (!controller.signal.aborted) setResolved({meetingId, error:error.message}); });
     return () => controller.abort();
   }, [meetingId,loggedIn,navigate]);
@@ -1537,5 +1537,7 @@ export default function MeetingRoomEntry() {
   // Multi-track meetings open the call screen; `?qa=1` keeps the ASR team's QA view (MultiTrackRoom).
   if (resolved.mode !== "MULTITRACK") return <MeetingRoom key={meetingId}/>;
   const qa = new URLSearchParams(window.location.search).get("qa") === "1";
-  return qa ? <MultiTrackRoom key={meetingId}/> : <MultiTrackCall key={meetingId}/>;
+  return qa && resolved.mediaTransport !== "daily"
+    ? <MultiTrackRoom key={meetingId}/>
+    : <MultiTrackCall key={meetingId} mediaTransport={resolved.mediaTransport} openDiagnostics={qa}/>;
 }

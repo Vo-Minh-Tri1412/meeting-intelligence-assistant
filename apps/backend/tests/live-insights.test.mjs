@@ -40,6 +40,17 @@ test("wake-only turns ask for clarification, and explicit direct requests retain
   assert.deepEqual(collectVoiceRequests(null, commit([final("bare", "Hãy gợi ý cho tôi.", 0, 890)], 3000)).requests[0].question, "");
 });
 
+test("spoken requests accept the Vietnamese wake phrases used in calls", () => {
+  const rows = [
+    final("ai", "Alo, AI AI ơi, nãy giờ tụi tôi nói gì vậy?", 0, 1000),
+    final("assistant", "Trợ lý hãy cho tôi biết những gì vừa nói", 3500, 5000),
+  ];
+  const result = collectVoiceRequests(null, commit(rows, 7500));
+  assert.deepEqual(result.requests.map(({ question }) => question), [
+    "nãy giờ tụi tôi nói gì vậy?", "hãy cho tôi biết những gì vừa nói",
+  ]);
+});
+
 test("an audio gap caps recorded coverage without holding later voice requests open", () => {
   const started = collectVoiceRequests(null, commit([final("before", "Trợ lý ơi, phân tích", 400, 1400)], 1450));
   const afterGap = collectVoiceRequests(started.current, {

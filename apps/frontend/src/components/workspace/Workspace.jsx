@@ -21,6 +21,8 @@ import {
   trashTasks, restoreTasks,
 } from "../../service/actionsApi";
 import { listProjects } from "../../service/projectsApi";
+import { decideLiveProposal, listCalendarDrafts } from "../../service/liveApi";
+import { applyPayloadFromCard } from "../meeting/live/liveState.js";
 import { formatClock, formatFileSize } from "../../lib/format";
 import {
   formatDirectoryEmailLabel,
@@ -99,6 +101,8 @@ function Workspace() {
   const [deletingTasks, setDeletingTasks] = useState(false);
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
+  const [calendarDrafts, setCalendarDrafts] = useState([]);
+  const [savingDraft, setSavingDraft] = useState(null);
   const [transcriptRuns, setTranscriptRuns] = useState([]);
   const [query, setQuery] = useState("");
 
@@ -117,6 +121,8 @@ function Workspace() {
   // Meeting modal state
   const [meetingName, setMeetingName] = useState("");
   const [meetingPurpose, setMeetingPurpose] = useState("");
+  const [meetingAgenda, setMeetingAgenda] = useState("");
+  const [durationMinutes, setDurationMinutes] = useState("");
   const [micCapacity,setMicCapacity]=useState("");
   const [password, setPassword] = useState("");
   const [meetingId, setMeetingId] = useState("");
@@ -398,6 +404,39 @@ function Workspace() {
     () => (selectedProjectId ? events.filter((e) => e.projectId === selectedProjectId) : events),
     [events, selectedProjectId],
   );
+  useEffect(() => {
+    if (!loggedIn || activeView !== "Schedule") return undefined;
+    let stale = false;
+    const refresh = () => listCalendarDrafts().then((drafts) => {
+      if (!stale) setCalendarDrafts(drafts);
+    }).catch(() => {});
+    void refresh();
+    const timer = window.setInterval(refresh, 8000);
+    return () => { stale = true; window.clearInterval(timer); };
+  }, [activeView, loggedIn]);
+
+  const scheduledDrafts = useMemo(() => calendarDrafts
+    .filter((draft) => (!selectedProjectId || draft.projectId === selectedProjectId)
+      && !events.some((event) => event.appliedProposalIds?.includes(draft.id)))
+    .map((draft) => ({ ...draft.proposal, id: draft.id, status: "draft", projectId: draft.projectId, draft })),
+  [calendarDrafts, events, selectedProjectId]);
+
+  async function approveCalendarDraft(entry) {
+    if (savingDraft) return;
+    setSavingDraft(entry.id);
+    setError("");
+    try {
+      const draft = entry.draft;
+      await applyProposal(applyPayloadFromCard(draft, draft.meetingId));
+      setCalendarDrafts((rows) => rows.filter(({ id }) => id !== draft.id));
+      await decideLiveProposal(draft.meetingId, draft.id, "applied");
+    } catch (error) {
+      setError(actionsError(error));
+    } finally {
+      await loadActions();
+      setSavingDraft(null);
+    }
+  }
   const scopedUploads = useMemo(
     () => (selectedProjectId ? uploads.filter((u) => u.projectId === selectedProjectId) : uploads),
     [uploads, selectedProjectId],
@@ -746,8 +785,11 @@ function Workspace() {
         password,
         projectId: modalProjectId || undefined,
         purpose: meetingPurpose.trim() || undefined,
+        agenda: meetingAgenda.split("\n").map((item) => item.trim()).filter(Boolean),
+        durationMinutes: durationMinutes ? Number(durationMinutes) : undefined,
       });
       setMeetingName("");setMicCapacity("");setMeetingPurpose("");
+      setMeetingAgenda("");setDurationMinutes("");
       setPassword("");
       setShowNewMeeting(false);
       notify(t("Meeting created successfully."));
@@ -1137,7 +1179,9 @@ function Workspace() {
           </>
         ) : activeView === "Schedule" ? (
           <ScheduleCalendar
-            events={scopedEvents}
+            events={[...scopedEvents, ...scheduledDrafts]}
+            onApproveDraft={approveCalendarDraft}
+            savingDraft={savingDraft}
             tasks={scopedTasks}
             projectsById={projectsById}
             query={query}
@@ -1490,6 +1534,23 @@ function Workspace() {
                 placeholder={t("e.g. Review last week's progress and agree on next steps")}
               />
             </label>
+            <label>
+              {t("Agenda")}
+              <textarea rows={3} maxLength={2160} value={meetingAgenda} onChange={(event) => setMeetingAgenda(event.target.value)}
+                placeholder={t("One discussion topic per line")} />
+            </label>
+            <button type="button" className="filter-button" disabled={Boolean(meetingAgenda.trim())}
+              onClick={() => {
+                const goal = meetingPurpose.trim() || meetingName.trim();
+                const open = tasks.filter((task) => modalProjectId && task.projectId === modalProjectId && task.status === "open");
+                setMeetingAgenda([
+                  goal && t("Discuss {goal}", { goal }),
+                  ...open.slice(0, 3).map(({ title }) => t("Review: {title}", { title })),
+                  t("Confirm decisions, owners, and next steps"),
+                ].filter(Boolean).join("\n"));
+              }}>{t("Suggest an agenda")}</button>
+            <label>{t("Planned duration (minutes)")}<input type="number" min="5" max="480" step="1"
+              value={durationMinutes} onChange={(event) => setDurationMinutes(event.target.value)} /></label>
             <label>{t("Max. open microphones")}<input type="number" min="1" step="1" value={micCapacity} onChange={e=>setMicCapacity(e.target.value)} placeholder={t("Server default")} /></label>
             <label>{t("Meeting password *")}<input required minLength="6" maxLength="6" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t("Exactly 6 characters")} /></label>
             <div className="modal-actions">

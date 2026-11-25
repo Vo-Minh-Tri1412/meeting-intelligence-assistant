@@ -12,6 +12,10 @@ export async function getMeetingLiveProposals(meetingId) {
   return (await api.get(`/live/meetings/${encodeURIComponent(meetingId)}/proposals`)).data;
 }
 
+export async function listCalendarDrafts() {
+  return (await api.get("/live/calendar-drafts")).data.drafts || [];
+}
+
 /** status: "applied" | "dismissed" | "pending". Host only. */
 export async function decideLiveProposal(meetingId, cardId, status) {
   const path = `/live/meetings/${encodeURIComponent(meetingId)}/proposals/${encodeURIComponent(cardId)}/decision`;

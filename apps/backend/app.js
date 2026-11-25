@@ -1,4 +1,5 @@
 import { installMultiTrack } from './multitrack/service.js';
+import { createDailyMedia } from './multitrack/dailyMedia.js';
 import express from "express";
 import { registerMeetingHandlers } from "./websocket/meetingHandlers.js";
 import { getStoredMeetId, updateStoredMeetInfo } from "./data/meets.js";
@@ -9,7 +10,7 @@ import { createServer } from "http";
 import authorizeUser from "./websocket/socketController.js";
 import { createSessionRefresh } from "./websocket/sessionRefresh.js";
 import sessionMiddleware from "./middleware/sessionMiddleware.js";
-import { corsConfig, liveAnalysisConfig, liveAudioConfig } from "./config/settings.js";
+import { httpCorsConfig, liveAnalysisConfig, liveAudioConfig } from "./config/settings.js";
 import { createAudioRelay } from "./websocket/audioHandlers.js";
 import "dotenv/config.js";
 import { multiTrackCaptureEnabled } from "./data/meets.js";
@@ -51,7 +52,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 let httpServer = createServer(app);
-let io = new Server(httpServer, { cors: corsConfig });
+let io = new Server(httpServer, { cors: httpCorsConfig });
 const notifier = createNotifier({ collection: notifications, io });
 app.locals.notifier = notifier;
 const chat = createChat({
@@ -145,7 +146,7 @@ const liveAudioRelay = createAudioRelay(io, liveAudioConfig, {
   onTranscript: (meetingId, event) => liveAnalyzer.onTranscript(meetingId, event),
 });
 
-app.use(cors(corsConfig));
+app.use(cors(httpCorsConfig));
 
 app.use(sessionMiddleware);
 
@@ -171,7 +172,7 @@ app.get(["/media/:id", "/projects"], (req, res, next) => {
   return next();
 });
 
-app.use("/projects", projectsRouter({
+app.use(["/api/projects", "/projects"], projectsRouter({
   projectsCollection: projects,
   usersCollection: users,
   trash: projectTrash,
@@ -214,6 +215,18 @@ app.use("/live", liveRouter({
   analyzer: liveAnalyzer,
   loadMeeting: getStoredMeetId,
   verifyApplied: verifyLiveApplied,
+  async listCalendarDrafts(email) {
+    const owned = await (await meets()).find({ "owner.emailId": email, deletedAt: null })
+      .sort({ createdAt: -1 }).limit(150).toArray();
+    const byId = new Map(owned.map((meeting) => [meeting.meetId, meeting]));
+    const cards = await (await liveProposals()).find({
+      meetingId: { $in: [...byId.keys()] },
+      status: "pending",
+      "proposal.operation": { $in: ["create_event", "update_event"] },
+    }).sort({ updatedAt: -1 }).limit(150).toArray();
+    return cards.filter(({ proposal }) => Date.parse(proposal.end) > Date.parse(proposal.start))
+      .map(({ id, meetingId, proposal }) => ({ id, meetingId, proposal, projectId: byId.get(meetingId)?.projectId || null }));
+  },
 }));
 app.use("/meeting", meetingTrashRouter({
   trash: meetingTrash,
@@ -239,7 +252,13 @@ app.get("/meeting/:id/brief", async (req, res) => {
     const context = await loadSharedMeetingContext(record);
     return res.set("Cache-Control", "no-store").json({
       purpose: record.purpose || "",
-      participants: (record.participants || []).map((email) => context.participant_directory?.[email]?.name || email),
+      agenda: record.agenda || [],
+      durationMinutes: record.durationMinutes || null,
+      projectNotes: context.project?.description || "",
+      participants: (record.participants || []).map((email) => {
+        const member = context.project?.members?.find((item) => item.email === email);
+        return { name: context.participant_directory?.[email]?.name || member?.name || email, role: member?.role || "" };
+      }),
       tasks: context.tasks.filter(({ status }) => status === "open").slice(0, 5).map(({ title, deadline }) => ({ title, deadline })),
       events: context.events.filter(({ end }) => Date.parse(end) > Date.now()).slice(0, 5)
         .map(({ title, start }) => ({ title, start })),
@@ -266,6 +285,7 @@ const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
   },
 } : null;
 const multiTrack = installMultiTrack(app, io, {
+  dailyMedia: createDailyMedia({ apiKey: process.env.DAILY_API_KEY?.trim() }),
   enabled: multiTrackCaptureEnabled(),
   groupingEnabled: !['false', '0'].includes(String(process.env.MULTITRACK_DISPLAY_GROUPING_ENABLED ?? 'true').toLowerCase()),
   liveDemoEnabled: !['false', '0'].includes(String(process.env.MULTITRACK_LIVE_DEMO_ENABLED ?? 'true').toLowerCase()),

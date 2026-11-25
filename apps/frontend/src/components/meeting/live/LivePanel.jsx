@@ -181,7 +181,7 @@ export function SoundToggle({ soundOn, onToggle }) {
 }
 
 /** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
-export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice }) {
+export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice, coaching, referenceNotes = [] }) {
   const t = useT();
   const { state } = live;
   const [tab, setTab] = useState(advice ? "advice" : "proposals");
@@ -192,7 +192,6 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
 
   useEffect(() => {
     if (insightsEnabled && advice?.id) setTab("advice");
-    if (!insightsEnabled) setTab((previous) => previous === "advice" ? "proposals" : previous);
   }, [insightsEnabled, advice?.id]);
 
   useLayoutEffect(() => {
@@ -222,6 +221,21 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
   return (
     <div className="live-panel">
       <StatusBar status={state.status} isHost={state.isHost} actions={live} asrRunning={asrRunning} microphoneStartsAsr={microphoneStartsAsr} />
+      {coaching && (
+        <aside className="meeting-insight">
+          <h3>{t("Suggested follow-up")}</h3>
+          <p>{coaching.text}</p>
+          <button type="button" className="live-btn" onClick={() => onSeekSegment?.(coaching.sourceId)}>
+            {t("Show in transcript")}
+          </button>
+        </aside>
+      )}
+      {referenceNotes.length > 0 && (
+        <aside className="meeting-insight">
+          <h3>{t("Relevant project notes")}</h3>
+          <ul>{referenceNotes.map((note) => <li key={note}>{note}</li>)}</ul>
+        </aside>
+      )}
       <div className="live-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "proposals"} onClick={() => setTab("proposals")}>
           {t("Proposals")} {pendingCount > 0 && <span className="live-count">{pendingCount}</span>}
@@ -229,7 +243,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
         <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")}>
           {t("History")}
         </button>
-        {insightsEnabled && (
+        {microphoneStartsAsr && (
           <button type="button" role="tab" aria-selected={tab === "advice"} onClick={() => setTab("advice")}>
             {t("Project advice")}
           </button>
@@ -264,7 +278,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
           <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
         {tab === "timeline" && <RunTimeline runs={state.runs} onSeekSegment={onSeekSegment} />}
-        {insightsEnabled && tab === "advice" && <ProjectAdvice advice={advice} />}
+        {tab === "advice" && <ProjectAdvice advice={advice} enabled={insightsEnabled} />}
       </div>
     </div>
   );

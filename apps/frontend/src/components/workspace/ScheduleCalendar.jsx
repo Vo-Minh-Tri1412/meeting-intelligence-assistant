@@ -52,6 +52,16 @@ function buildMonthGrid(year, monthIndex) {
   return cells;
 }
 
+function DraftApproval({ item, onApprove, saving }) {
+  const t = useT();
+  const proposal = item.raw.draft.proposal;
+  if (proposal.status !== "ready") {
+    return <span>{t("Needs clarification:")} {(proposal.missing_fields || []).join(", ")}</span>;
+  }
+  return <button type="button" onClick={() => onApprove?.(item.raw)} disabled={Boolean(saving)}
+    className="approve-button">{t("Approve and schedule")}</button>;
+}
+
 export default function ScheduleCalendar({
   events = [],
   tasks = [],
@@ -63,6 +73,8 @@ export default function ScheduleCalendar({
   onToggleEventStatus,
   onToggleTaskStatus,
   onOpenRecording,
+  onApproveDraft,
+  savingDraft,
 }) {
   const t = useT();
   const todayKey = useMemo(() => toLocalDateKey(new Date().toISOString()), []);
@@ -94,7 +106,7 @@ export default function ScheduleCalendar({
           dateKey,
           sortTime: Date.parse(ev.start) || 0,
           timeLabel: `${formatTimeShort(ev.start)}–${formatTimeShort(ev.end)}`,
-          title: ev.title,
+          title: ev.status === "draft" ? `${t("Calendar draft")} · ${ev.title}` : ev.title,
           status: ev.status || "scheduled",
           projectId: ev.projectId || null,
           projectName: projName,
@@ -170,7 +182,7 @@ export default function ScheduleCalendar({
 
     entries.sort((a, b) => a.sortTime - b.sortTime);
     return entries;
-  }, [events, tasks, projectsById, q, showEvents, showTasks, showApprovedMarkers]);
+  }, [events, tasks, projectsById, q, showEvents, showTasks, showApprovedMarkers, t]);
 
   const entriesByDate = useMemo(() => {
     const map = new Map();
@@ -391,7 +403,9 @@ export default function ScheduleCalendar({
                       {dayItems.slice(0, 3).map((item) => {
                         let pillStyle = "bg-sky-100 text-sky-900 border-sky-200";
                         let prefix = "";
-                        if (item.kind === "task_due") {
+                        if (item.status === "draft") {
+                          pillStyle = "border-dashed border-indigo-200 bg-indigo-50 text-indigo-800";
+                        } else if (item.kind === "task_due") {
                           pillStyle =
                             item.status === "completed"
                               ? "bg-emerald-100 text-emerald-900 border-emerald-200 line-through"
@@ -481,7 +495,7 @@ export default function ScheduleCalendar({
                         }`}
                       >
                         {item.kind === "event"
-                          ? i18nT("EVENT · {status}", { status: item.status })
+                          ? item.status === "draft" ? t("Calendar draft") : i18nT("EVENT · {status}", { status: item.status })
                           : item.kind === "task_due"
                             ? i18nT("TASK DUE · {status}", { status: item.status })
                             : item.deadline
@@ -542,7 +556,9 @@ export default function ScheduleCalendar({
                         </button>
                       )}
                       {item.kind === "event" ? (
-                        item.raw.canManage !== false && (
+                        item.status === "draft" ? (
+                          <DraftApproval item={item} onApprove={onApproveDraft} saving={savingDraft} />
+                        ) : item.raw.canManage !== false && (
                           item.status === "scheduled" ? (
                             <button
                               type="button"
@@ -599,10 +615,10 @@ export default function ScheduleCalendar({
         /* Agenda List View */
         <div className="proposal-grid">
           {calendarEntries.map((item) => (
-            <article key={item.uid} className="proposal-card approved">
+            <article key={item.uid} className={`proposal-card ${item.status === "draft" ? "" : "approved"}`}>
               <div className="proposal-topline">
                 <span className={`type-pill ${item.kind === "event" ? "blue" : "purple"}`}>
-                  {item.kind === "event" ? i18nT("SCHEDULED EVENT") : i18nT("TASK · {value}", { value: (item.status || "open").toUpperCase() })}
+                  {item.kind === "event" ? item.status === "draft" ? t("Calendar draft") : i18nT("SCHEDULED EVENT") : i18nT("TASK · {value}", { value: (item.status || "open").toUpperCase() })}
                 </span>
                 {item.projectName && (
                   <span className="type-pill orange">{item.projectName}</span>
@@ -615,7 +631,9 @@ export default function ScheduleCalendar({
                   : i18nT("Due: {value} · Assignee: {value2}", { value: item.deadline ? formatFullDateTime(item.deadline) : i18nT("No deadline"), value2: item.owner || i18nT("Unassigned") })}
               </p>
               <div className="proposal-meta">
-                <span>{t("Approved:")} {formatFullDateTime(item.approvedAt)}</span>
+                {item.status === "draft"
+                  ? <DraftApproval item={item} onApprove={onApproveDraft} saving={savingDraft} />
+                  : <span>{t("Approved:")} {formatFullDateTime(item.approvedAt)}</span>}
               </div>
             </article>
           ))}

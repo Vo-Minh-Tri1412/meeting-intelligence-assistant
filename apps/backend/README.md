@@ -55,6 +55,14 @@ New rooms use MultiTrack. A granted microphone can send live WebRTC audio if the
 recording fails. The room shows a warning and the transcript may have a gap.
 The technical capture screen is available at `/meet/:id?qa=1`.
 
+Set `DAILY_API_KEY` in the root `.env` and restart the backend to use Daily SFU
+for new MultiTrack meetings. Each app meeting keeps its chosen transport so
+opening the same link always selects the same room. The backend creates a
+private Daily room and gives admitted users a short-lived meeting token. Audio
+and video travel through Daily. The app continues to handle mic grants, local
+recording and transcription. Existing rooms retain their original transport.
+For Daily rooms, `?qa=1` opens diagnostics in the regular call screen.
+
 For calls across networks, set `MULTITRACK_TURN_URL` and
 `MULTITRACK_TURN_SHARED_SECRET` on the server for short-lived TURN credentials.
 Both meeting modes can also use the complete Legacy `TURN_URL`, `TURN_USERNAME`

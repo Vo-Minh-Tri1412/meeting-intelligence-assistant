@@ -12,7 +12,7 @@ const LoginForm = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const addingAccount = searchParams.get("add") === "1";
-  const { t, tServer } = useI18n();
+  const { t, tServer, lang } = useI18n();
   const [error, setError] = useState("");
   const [message, setMessage] = useState(location.state?.message || "");
   const [submitting, setSubmitting] = useState(false);
@@ -196,10 +196,20 @@ const LoginForm = () => {
               {t("Cancel")}
             </button>
           ) : (
-            <p className="auth-cta">
-              {t("Don't have an account?")} {" "}
-              <Link to="/signup" className="auth-link">{t("Create one")}</Link>
-            </p>
+            <>
+              <p className="auth-cta">
+                {t("Don't have an account?")} {" "}
+                <Link to="/signup" className="auth-link">{t("Create one")}</Link>
+              </p>
+              <details className="auth-tour">
+                <summary>{t("Watch the 12-second introduction")}</summary>
+                <video controls playsInline preload="none" aria-label={t("Watch the 12-second introduction")}>
+                  <source src="/intro/workspace-tour.webm" type="video/webm" />
+                  <track kind="captions" srcLang="en" src="/intro/workspace-tour.en.vtt" label="English" default={lang !== "vi"} />
+                  <track kind="captions" srcLang="vi" src="/intro/workspace-tour.vi.vtt" label="Tiếng Việt" default={lang === "vi"} />
+                </video>
+              </details>
+            </>
           )}
         </div>
 

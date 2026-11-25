@@ -5,8 +5,18 @@ import express from "express";
 import { normalizeMeetingEmail } from "../data/meets.js";
 import { isMeetingHost } from "./socketHandlers.js";
 
-export function liveRouter({ analyzer, loadMeeting, verifyApplied }) {
+export function liveRouter({ analyzer, loadMeeting, verifyApplied, listCalendarDrafts = async () => [] }) {
   const router = express.Router();
+
+  router.get("/calendar-drafts", async (req, res) => {
+    const email = req.session?.user?.emailId;
+    if (!email) return res.status(403).json({ msg: "Please sign in." });
+    try {
+      res.set("Cache-Control", "no-store").json({ drafts: await listCalendarDrafts(email) });
+    } catch {
+      res.status(503).json({ msg: "Unable to load the meeting's proposals." });
+    }
+  });
 
   const access = async (req, res) => {
     const email = req.session?.user?.emailId;

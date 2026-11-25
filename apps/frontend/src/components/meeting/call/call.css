@@ -18,7 +18,13 @@
 .meeting-controls .call-end-all { background: #8f2635; }
 
 /* Side sheets (chat, participants, diagnostics) */
-.multitrack-call .call-sheet { height: min(520px, calc(100% - 150px)); max-height: none; width: 340px; }
+.multitrack-call .call-sheet {
+  height: min(520px, calc(100% - 150px));
+  max-height: none;
+  width: min(340px, calc(100% - 24px));
+  left: 12px;
+  right: auto;
+}
 .call-sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .call-sheet-body > .chat-thread { min-height: 0; }
 .call-empty { color: var(--mt-text-muted, #94a3b8); font-size: 12.5px; padding: 12px; margin: 0; }

@@ -38,7 +38,7 @@ export const storeMeetId = async (
   emailId,
   password,
   name = "",
-  { projectId = null, initialParticipants = [], micCapacity, purpose = "", outputLanguage = "en" } = {},
+  { projectId = null, initialParticipants = [], micCapacity, purpose = "", outputLanguage = "en", agenda = [], durationMinutes } = {},
 ) => {
   emailId = validEmail(emailId);
   meetId = validUUID(meetId);
@@ -59,6 +59,12 @@ export const storeMeetId = async (
   }
 
   const participants = [emailId, ...extraEmails];
+  const agendaItems = Array.isArray(agenda)
+    ? [...new Set(agenda.filter((item) => typeof item === "string").map((item) => item.trim().slice(0, 180)).filter(Boolean))].slice(0, 12)
+    : [];
+  if (durationMinutes != null && (!Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 480)) {
+    throw Error("Meeting duration must be between 5 and 480 minutes.");
+  }
 
   const meetsCollection = await meets();
   const result = await meetsCollection.insertOne({
@@ -66,8 +72,11 @@ export const storeMeetId = async (
     name,
     projectId: projectId ? String(projectId).trim() : null,
     purpose: typeof purpose === "string" ? purpose.trim().slice(0, 1000) : "",
+    agenda: agendaItems.map((title, index) => ({ id: `agenda-${index + 1}`, title })),
+    durationMinutes: durationMinutes ?? null,
     outputLanguage: outputLanguage === "vi" ? "vi" : "en",
     ...capture,
+    ...(process.env.DAILY_API_KEY?.trim() ? { mediaTransport: "daily" } : {}),
     createdAt: new Date().toISOString(),
     password,
     owner: {

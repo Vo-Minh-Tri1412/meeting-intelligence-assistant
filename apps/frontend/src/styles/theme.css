@@ -40,15 +40,19 @@ textarea {
   font: inherit;
 }
 
-.workspace-shell {
-  background: var(--mia-gradient-soft);
+html .workspace-shell {
+  background: linear-gradient(135deg, rgb(var(--mia-accent-50)), #f5f9ff);
   color: var(--mia-ink);
 }
 
-.workspace-sidebar {
-  background: linear-gradient(160deg, #3f4b77 0%, #5e6196 55%, #6d8ca6 100%);
-  box-shadow: 14px 0 36px rgb(75 82 130 / 0.12);
+.workspace-shell .workspace-sidebar {
+  background: linear-gradient(160deg, #1b2540, color-mix(in srgb, #23304b, rgb(var(--mia-accent)) 30%));
+  box-shadow: 14px 0 36px rgb(var(--mia-accent) / 0.12);
 }
+
+.workspace-modal-backdrop.project-modal-backdrop { z-index: 60; padding: 12px; }
+.workspace-nav button:hover,
+.workspace-nav button:focus-visible { box-shadow: 0 8px 24px rgb(var(--mia-accent) / 0.24); }
 
 .brand-mark,
 .new-meeting-button,
@@ -105,6 +109,7 @@ html[data-motion="full"] :is(button, .btn, [role="button"]):not(:disabled):activ
 }
 html[data-motion="full"] :is(.new-meeting-button, .approve-button, .lobby-join-btn):not(:disabled):hover {
   transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgb(var(--mia-accent) / 0.15), 0 8px 24px rgb(var(--mia-accent) / 0.32);
 }
 html[data-motion="reduce"] *,
 html[data-motion="reduce"] *::before,
@@ -182,8 +187,13 @@ html[data-mia-mode="dark"] body :is(input, select, textarea):not([type="checkbox
 .meeting-room[data-mia-mode="light"] .live-edit :is(input, select, textarea) { background-color: #fff; color: #0f172a; }
 
 /* Workspace.css surfaces */
-html[data-mia-mode="dark"] .workspace-shell { background: #0f172a; color: #e2e8f0; }
-html[data-mia-mode="dark"] .workspace-sidebar { background: #0b1222; }
+html[data-mia-mode="dark"] .workspace-shell {
+  background: radial-gradient(ellipse at top right, rgb(var(--mia-accent) / 0.16), transparent 55%), #0f172a;
+  color: #e2e8f0;
+}
+html[data-mia-mode="dark"] .workspace-sidebar {
+  background: linear-gradient(160deg, #0b1222, color-mix(in srgb, #0b1222, rgb(var(--mia-accent)) 18%));
+}
 html[data-mia-mode="dark"] :is(.status-strip, .proposal-card, .transcript-preview, .empty-state-panel, .meeting-modal, .search-field, .filter-button, .view-toggle, .reject-button, .cancel-button) {
   background: #162032; border-color: #2a3954; color: #e2e8f0; box-shadow: none;
 }

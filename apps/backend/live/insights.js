@@ -40,10 +40,16 @@ function modelRecap(recap) {
   return {
     topics: recap.topics.map(({ title, summary, sources }) => ({ title, summary, source_ids: sources.map(({ id }) => id) })),
     current_topic: recap.currentTopic,
+    completed_agenda: (recap.agendaProgress || []).map(({ itemId, sourceIds }) => ({ item_id: itemId, source_ids: sourceIds })),
   };
 }
 
-function resolveRecap(output, byId) {
+function resolveRecap(output, byId, agenda, newSegments) {
+  const allowed = new Set(agenda.map(({ id }) => id));
+  const agendaProgress = (output.completed_agenda || []).flatMap(({ item_id, source_ids }) => {
+    const sourceIds = [...new Set(source_ids)].filter((id) => byId.has(id));
+    return allowed.has(item_id) && sourceIds.length ? [{ itemId: item_id, sourceIds }] : [];
+  });
   return {
     topics: output.topics.map((topic) => ({
       title: topic.title,
@@ -52,6 +58,9 @@ function resolveRecap(output, byId) {
         .map(({ id, start_ms }) => ({ id, startMs: start_ms })),
     })).filter(({ sources }) => sources.length),
     currentTopic: output.current_topic,
+    agendaProgress,
+    coaching: output.coaching?.text && newSegments.some(({ id }) => id === output.coaching.source_id)
+      ? { text: output.coaching.text, sourceId: output.coaching.source_id } : null,
   };
 }
 
@@ -110,6 +119,7 @@ export function createMeetingInsights({
       if (closed || !isActive(meetingId)) return;
       const source = readTranscript(meetingId);
       const { segments, partial } = source;
+      const agenda = source.agenda || [];
       if (!segments.length && !room.recap) {
         room.nextRecapAt = now() + tickMs;
         return;
@@ -126,13 +136,16 @@ export function createMeetingInsights({
       for (const batch of recapBatches(changes)) {
         if (closed || !isOpen(meetingId)) return;
         const output = await infer("live_recap", {
-          previousRecap: modelRecap(recap), segments: batch, partial, outputLanguage: source.outputLanguage,
+          previousRecap: modelRecap(recap), segments: batch, partial, outputLanguage: source.outputLanguage, agenda,
         });
         const knownSources = new Map(batch.map((segment) => [segment.id, segment]));
         for (const { sources } of recap?.topics || []) {
           for (const { id } of sources) if (byId.has(id)) knownSources.set(id, byId.get(id));
         }
-        recap = resolveRecap(output, knownSources);
+        for (const { sourceIds } of recap?.agendaProgress || []) {
+          for (const id of sourceIds) if (byId.has(id)) knownSources.set(id, byId.get(id));
+        }
+        recap = resolveRecap(output, knownSources, agenda, batch);
         if (output.topics.length && !recap.topics.length) throw Error("Recap evidence unavailable");
       }
 
@@ -141,7 +154,8 @@ export function createMeetingInsights({
       const inputs = segments.map(({ id, revision }) => [id, revision]);
       if (inputs.some(([id, revision]) => latest.get(id) !== revision)) return;
       const saved = {
-        topics: recap?.topics || [], currentTopic: recap?.currentTopic ?? null,
+        topics: recap?.topics || [], currentTopic: recap?.currentTopic ?? null, agendaProgress: recap?.agendaProgress ?? [],
+        coaching: recap?.coaching ?? null,
         version: (room.recap?.version ?? 0) + 1, inputs, partial,
         firstSpeechAt: source.firstSpeechAt,
         coveredThroughMs: source.coveredThroughMs,

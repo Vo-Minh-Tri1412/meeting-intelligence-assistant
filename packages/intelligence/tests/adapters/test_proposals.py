@@ -123,12 +123,38 @@ def test_live_recap_has_its_own_schema_and_rejects_invalid_output(monkeypatch):
     ], "current_topic": None}
     payload = {"analysisMode": "live_recap", "segments": [{"id": "s1", "text": "Nhóm so sánh hai cách hiển thị."}]}
     analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response(recap))])
-    assert analyze_insights_payload(payload, agent_factory=lambda _: analyzer) == {"status": "completed", "output": recap}
-    assert "topics" in requests[0]["generationConfig"]["responseSchema"]["properties"]
+    assert analyze_insights_payload(payload, agent_factory=lambda _: analyzer) == {
+        "status": "completed",
+        "output": {**recap, "completed_agenda": [], "coaching": None},
+    }
+    assert {"topics", "completed_agenda", "coaching"} <= set(
+        requests[0]["generationConfig"]["responseSchema"]["properties"]
+    )
 
     monkeypatch.undo()
     analyzer, _ = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response({"topics": [{}]}))])
     assert analyze_insights_payload(payload, agent_factory=lambda _: analyzer) == {"status": "failed"}
+
+
+def test_live_recap_preserves_agenda_and_coaching_evidence(monkeypatch):
+    agenda = [{"id": "agenda-1", "title": "Subtitle latency"}]
+    recap = {
+        "topics": [{"title": "Subtitles", "summary": "Agreed to measure latency.", "source_ids": ["s1"]}],
+        "current_topic": "Latency measurement",
+        "completed_agenda": [{"item_id": "agenda-1", "source_ids": ["s1"]}],
+        "coaching": {"text": "Who will measure latency?", "source_id": "s1"},
+    }
+    payload = {
+        "analysisMode": "live_recap",
+        "agenda": agenda,
+        "segments": [{"id": "s1", "text": "Agreed to measure latency."}],
+    }
+    analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=structured_http_response(recap))])
+    assert analyze_insights_payload(payload, agent_factory=lambda _: analyzer) == {
+        "status": "completed", "output": recap,
+    }
+    prompt = json.loads(requests[0]["contents"][0]["parts"][0]["text"])
+    assert prompt["agenda"] == agenda
 
 
 def test_live_prompt_converts_transport_timestamps_to_meeting_timezone(monkeypatch):

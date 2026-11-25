@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { gsap } from "gsap";
 import {
   Edit3, FolderKanban, LogOut, Plus, Trash2, Users, Video, CheckCircle2, Calendar, Film, MessageCircle,
@@ -52,10 +53,11 @@ export default function ProjectsPanel({
   const [membersOf, setMembersOf] = useState("");
   const [leavingId, setLeavingId] = useState("");
   const [answering, setAnswering] = useState("");
+  const backdropRef = useRef(null);
 
   const closeProjectModal = () => {
     if (saving || closingModal) return;
-    const backdrop = document.querySelector(".workspace-modal-backdrop");
+    const backdrop = backdropRef.current;
     const modal = backdrop?.querySelector("form");
     if (!backdrop || !modal || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setModalOpen(false);
@@ -73,7 +75,7 @@ export default function ProjectsPanel({
   };
 
   useLayoutEffect(() => {
-    const backdrop = document.querySelector(".workspace-modal-backdrop");
+    const backdrop = backdropRef.current;
     const modal = backdrop?.querySelector("form");
     if (!modalOpen || !backdrop || !modal || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
     const context = gsap.context(() => {
@@ -482,17 +484,21 @@ export default function ProjectsPanel({
         />
       )}
 
-      {(modalOpen || closingModal) && (
+      {(modalOpen || closingModal) && createPortal(
         <div
-          className={`workspace-modal-backdrop ${closingModal ? "is-closing" : ""}`}
+          ref={backdropRef}
+          className={`workspace-modal-backdrop project-modal-backdrop ${closingModal ? "is-closing" : ""}`}
           onMouseDown={(e) => e.target === e.currentTarget && closeProjectModal()}
         >
           <form
             onSubmit={handleSave}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="project-modal-title"
             className="relative max-h-[90vh] w-[min(760px,calc(100%-28px))] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
-              <h2 className="text-xl font-bold text-slate-900">
+              <h2 id="project-modal-title" className="text-xl font-bold text-slate-900">
                 {editingId ? i18nT("Edit project") : i18nT("New project")}
               </h2>
               <button
@@ -616,7 +622,8 @@ export default function ProjectsPanel({
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

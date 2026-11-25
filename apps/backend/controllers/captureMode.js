@@ -5,6 +5,7 @@ export const captureModeHandler=loadMeeting=>async(req,res)=>{
     if(!meeting||meeting.deletedAt)return res.sendStatus(404);
     const mode=meeting.captureMode??'LEGACY';
     if(!['LEGACY','MULTITRACK'].includes(mode))return res.sendStatus(409);
-    return res.set('Cache-Control','no-store').json({meeting_id:meeting.meetId,mode});
+    return res.set('Cache-Control','no-store').json({meeting_id:meeting.meetId,mode,
+      ...(mode==='MULTITRACK'&&meeting.mediaTransport==='daily'?{media_transport:'daily'}:{})});
   }catch{return res.sendStatus(404);}
 };

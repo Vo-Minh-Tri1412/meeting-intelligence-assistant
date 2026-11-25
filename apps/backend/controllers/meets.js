@@ -61,6 +61,8 @@ export const createMeet = async(req, res)=>{
                 initialParticipants,
                 micCapacity: req.body.micCapacity,
                 purpose: cleanMeetingPurpose(req.body.purpose),
+                agenda: req.body.agenda,
+                durationMinutes: req.body.durationMinutes,
                 outputLanguage: prefs.language,
             },
         );

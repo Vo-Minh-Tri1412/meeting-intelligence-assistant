@@ -1,19 +1,25 @@
 const WAKE = ["tro", "ly", "oi"];
 const WAKE_ALTERNATE = ["tro", "li", "oi"];
 const DIRECT = ["hay", "goi", "y", "cho", "toi"];
+const wakePhrases = [
+  { words: WAKE }, { words: WAKE_ALTERNATE }, { words: ["ai", "oi"] }, { words: ["ai", "ai", "oi"] },
+  { words: ["tro", "ly", "hay"], keepLast: true }, { words: ["tro", "li", "hay"], keepLast: true },
+  { words: ["hey", "assistant"] }, { words: DIRECT, keepAll: true },
+];
 const SILENCE_SECONDS = 2;
 
 function matchCall(text) {
   const words = [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)];
+  while (words.length && /^alo$/i.test(words[0][0])) words.shift();
   const normalized = words.map(([word]) => word.toLowerCase().normalize("NFD").replace(/\p{M}/gu, ""));
-  for (const call of [WAKE, WAKE_ALTERNATE, DIRECT]) {
+  for (const { words: call, keepLast, keepAll } of wakePhrases) {
     if (!normalized.length || !normalized.slice(0, call.length).every((word, index) => word === call[index])) continue;
     if (normalized.length < call.length) return { complete: false };
     const lastWord = words[call.length - 1];
     const remainder = text.slice(lastWord.index + lastWord[0].length).replace(/^[\s,.:;!?…–—-]+/u, "");
     return {
       complete: true,
-      question: remainder ? (call === DIRECT ? text : remainder) : "",
+      question: remainder ? (keepAll ? text : keepLast ? text.slice(lastWord.index) : remainder) : "",
     };
   }
   return null;
