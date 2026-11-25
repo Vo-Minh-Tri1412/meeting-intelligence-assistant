@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   BookOpen, Captions, Check, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelBottom, PanelRight,
-  PhoneOff, Settings, Sparkles, Stethoscope, TriangleAlert, Users, Video, VideoOff, X,
+  PhoneOff, Settings, Sparkles, Stethoscope, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { useAuth } from "../../conextAPI/authContext";
 import { joinMeetApiCall, workspaceApiCall } from "../../../service/apiCalls";
@@ -13,6 +13,7 @@ import { formatClock } from "../../../lib/format";
 import { usePreferences } from "../../../preferences/PreferencesProvider";
 import { accentVars, TRANSCRIPT_PX } from "../../../preferences/prefsModel.js";
 import { useI18n } from "../../../i18n/I18nProvider";
+import { uiLocale } from "../../../i18n/locale.js";
 import MeetingLayout from "../layout/MeetingLayout.jsx";
 import { isPanelVisible, revealPanel, togglePanel } from "../layout/layoutActions.js";
 import LivePanel, { SoundToggle } from "../live/LivePanel.jsx";
@@ -45,6 +46,7 @@ function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted,
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasVideo, setHasVideo] = useState(false);
+  const [playBlocked, setPlayBlocked] = useState(false);
   const speaking = useSpeaking(audioStream || stream, Boolean(micOn && !muted));
   useEffect(() => {
     if (!speakerKey || !onSpeakingChange) return undefined;
@@ -55,13 +57,22 @@ function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted,
     if (videoRef.current) videoRef.current.srcObject = stream || null;
     if (audioRef.current && !self) {
       audioRef.current.srcObject = stream || null;
-      audioRef.current.play?.().catch(() => {});
     }
     const check = () => setHasVideo(Boolean(stream?.getVideoTracks().some((v) => v.readyState === "live" && !v.muted)));
     check();
     const timer = window.setInterval(check, 1000);
     return () => window.clearInterval(timer);
   }, [stream, self]);
+  useEffect(() => {
+    if (self || muted || !stream?.getAudioTracks().length) return undefined;
+    let current = true;
+    audioRef.current?.play().then(() => {
+      if (current) setPlayBlocked(false);
+    }).catch((error) => {
+      if (current && error.name === "NotAllowedError") setPlayBlocked(true);
+    });
+    return () => { current = false; };
+  }, [stream, self, muted]);
   return (
     <div className={`video-tile ${speaking ? "is-speaking" : ""}`}>
       <video ref={videoRef} autoPlay muted playsInline className={hasVideo ? "" : "video-hidden"} />
@@ -77,6 +88,11 @@ function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted,
         </span>
         {title}{self ? ` ${t("(You)")}` : ""}
         {speaking && <span className="speaking-pill">{t("Talking")}</span>}
+        {!self && !muted && playBlocked && (
+          <button type="button" onClick={() => audioRef.current.play().then(() => setPlayBlocked(false)).catch(() => {})}>
+            {t("Enable audio")}
+          </button>
+        )}
       </label>
     </div>
   );
@@ -94,6 +110,7 @@ export default function MultiTrackCall() {
   const [directory, setDirectory] = useState({});
   const [meeting, setMeeting] = useState(null);
   const [pre, setPre] = useState({ loading: true, status: null });
+  const [brief, setBrief] = useState(null);
   const [consent, setConsent] = useState(false);
   const [password, setPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
@@ -108,6 +125,15 @@ export default function MultiTrackCall() {
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const lobbyVideoRef = useRef(null);
+
+  useEffect(() => {
+    if (!loggedIn || call.joined) return undefined;
+    const controller = new AbortController();
+    fetch(`${call.origin}/meeting/${meetingId}/brief`, { credentials: "include", signal: controller.signal })
+      .then((res) => res.ok ? res.json() : null)
+      .then(setBrief).catch(() => {});
+    return () => controller.abort();
+  }, [call.origin, call.joined, loggedIn, meetingId]);
 
   const handleSpeakingChange = useCallback((key, isSpeaking) => {
     setSpeakingKeys((prev) => {
@@ -217,7 +243,7 @@ export default function MultiTrackCall() {
       setClockOffsetMs(status.server_time - Date.now());
     }
   }, [status?.server_time]);
-  const isRecordingActive = phase === "live" || (status?.mic_on || []).length > 0;
+  const isRecordingActive = Boolean(status?.audible_sessions?.length);
   useEffect(() => {
     if (!call.joined || !isRecordingActive) return undefined;
     setNowMs(Date.now());
@@ -230,7 +256,8 @@ export default function MultiTrackCall() {
   const people = useMemo(() => participantsView(status, call.peers, me, directory, host),
     [status, call.peers, me, directory, host]);
   const title = meeting?.name || t("Meeting");
-  const audible = new Set(status?.audible_sessions || []);
+  const audible = new Set(status?.voice_sessions || []);
+  const recordingFailed = ["FAILED", "INCOMPLETE"].includes(call.capturePhase) || Boolean(status?.recording_failures?.length);
   const micOnEmails = new Set((status?.mic_on || []).map((e) => e.toLowerCase()));
   const activeSpeakerNames = useMemo(() => {
     const names = [];
@@ -299,6 +326,32 @@ export default function MultiTrackCall() {
       <div className="meeting-room meeting-lobby-screen multitrack-lobby" {...roomProps}>
         <form className="meeting-lobby-card" onSubmit={doJoin}>
           <h2>{title}</h2>
+          {brief && (brief.purpose || brief.tasks.length > 0 || brief.events?.length > 0 || brief.history.length > 0) && (
+            <details>
+              <summary>{t("Before you join")}</summary>
+              {brief.purpose && <p>{brief.purpose}</p>}
+              {brief.participants.length > 0 && <p>{t("Participants")}{": "}{brief.participants.join(", ")}</p>}
+              {brief.tasks.length > 0 && <>
+                <strong>{t("Open tasks")}</strong>
+                <ul>{brief.tasks.map(({ title, deadline }, index) => (
+                  <li key={index}>{title}{deadline && ` · ${new Date(deadline).toLocaleDateString(uiLocale())}`}</li>
+                ))}</ul>
+              </>}
+              {brief.events?.length > 0 && <>
+                <strong>{t("Upcoming events")}</strong>
+                <ul>{brief.events.map(({ title, start }, index) => (
+                  <li key={index}>{title}{start && ` · ${new Date(start).toLocaleString(uiLocale())}`}</li>
+                ))}</ul>
+              </>}
+              {brief.history.map(({ title, summary, partial }, index) => (
+                <section key={index}>
+                  <strong>{title || t("Meeting summary")}</strong>
+                  {partial && <p>{t("Some parts of the transcript are missing.")}</p>}
+                  <p>{summary}</p>
+                </section>
+              ))}
+            </details>
+          )}
           {call.error && (
             <div className="meeting-room-error" role="alert"><span>{t(call.error)}</span></div>
           )}
@@ -346,21 +399,22 @@ export default function MultiTrackCall() {
   const tileCount = Math.min(6, 1 + call.peers.length);
   const panels = {
     llm: {
-      title: "LLM assistant",
+      title: t("LLM assistant"),
       icon: <Sparkles size={15} />,
       badge: aiUnread ? <span className="live-badge">{aiUnread}</span> : null,
       actions: <SoundToggle soundOn={prefs.notifications.sound} onToggle={() => updatePrefs({ notifications: { sound: !prefs.notifications.sound } })} />,
-      content: <LivePanel live={live} meetingId={meetingId} onSeekSegment={seekSegment} focusCardId={focusCardId}
+      content: <LivePanel live={live} meetingId={meetingId} onSeekSegment={seekSegment} focusCardId={focusCardId} microphoneStartsAsr
         asrRunning={(status?.mic_on || []).length > 0} insightsEnabled={insights.enabled} advice={insights.advice} />,
     },
     script: {
-      title: "Transcript",
+      title: t("Transcript"),
       icon: <Captions size={15} />,
       badge: null,
       actions: null,
       content: (
         <CallTranscript segments={call.transcript} directory={directory} subtitles={layout.preset === "bottom"}
-          blockedReason={asrBlockedReason(call.asrProgress, status?.streaming_startup)} showReason={Boolean(status?.operator)} />
+          blockedReason={asrBlockedReason(call.asrProgress, status?.streaming_startup)}
+          showReason={Boolean(status?.operator)} recordingFailed={recordingFailed} />
       ),
     },
   };
@@ -370,7 +424,6 @@ export default function MultiTrackCall() {
     waiting: { Icon: Hourglass, cls: "is-waiting", label: t("Waiting for a free microphone") },
     starting: { Icon: Loader2, cls: "is-waiting", label: t("Starting microphone…") },
     stopping: { Icon: Loader2, cls: "is-waiting", label: t("Saving your audio…") },
-    failed: { Icon: TriangleAlert, cls: "off", label: t("Recording stopped — turn the mic off and on again") },
     live: { Icon: Mic, cls: "", label: t("Mute microphone") },
   }[phase];
 
@@ -434,6 +487,11 @@ export default function MultiTrackCall() {
 
         {!call.connected && (
           <div className="meeting-room-error" role="status"><span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span></div>
+        )}
+        {recordingFailed && (
+          <div className="meeting-room-error" role="status">
+            {t("Part of this call could not be recorded. The transcript may be incomplete.")}
+          </div>
         )}
         {(call.error || call.notice) && (
           <div className="meeting-room-error" role="alert">

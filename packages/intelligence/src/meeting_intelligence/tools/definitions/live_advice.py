@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-LIVE_PROMPT_VERSION = "live-proposals-v2"
+LIVE_PROMPT_VERSION = "live-proposals-v3"
 
 RUNBOOK = {
     "https-microphone": {

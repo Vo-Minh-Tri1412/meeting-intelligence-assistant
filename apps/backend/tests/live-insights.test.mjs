@@ -181,6 +181,26 @@ test("two microphones stay separate and the complete advice prompt is submitted 
   assert.equal(f.events.at(-1).payload.advice.status, "needs_request");
 });
 
+test("a second finalized voice request is saved while inference is busy and answered once", async (t) => {
+  const f = fixture(t);
+  let finishFirst;
+  f.setRun(() => f.calls.length === 1 ? new Promise((resolve) => { finishFirst = resolve; })
+    : { status: "completed", output: { kind: "answer", answer: "Second", directions: [] } });
+  const first = commit([final("first", "Trợ lý ơi, câu đầu tiên", 0, 500)], 3000);
+  const second = commit([final("second", "Trợ lý ơi, câu thứ hai", 3500, 4000)], 6500);
+  f.insight.onCommitted("m1", first);
+  await settled();
+  f.insight.onCommitted("m1", second);
+  f.insight.onCommitted("m1", second);
+  await settled();
+  assert.deepEqual(f.saved.adviceQueue.pending.map(({ id }) => id), ["mic-a:first", "mic-a:second"]);
+  finishFirst({ status: "completed", output: { kind: "answer", answer: "First", directions: [] } });
+  await settled();
+  assert.deepEqual(f.calls.map(({ question }) => question), ["câu đầu tiên", "câu thứ hai"]);
+  assert.equal(f.saved.advice.answer, "Second");
+  assert.deepEqual(f.saved.adviceQueue.pending, []);
+});
+
 test("insight sync requires an admitted MultiTrack participant and leaves legacy rooms disabled", async () => {
   const member = "member@example.test";
   function attach(room, email, pilotMeeting, captureMode = "MULTITRACK") {

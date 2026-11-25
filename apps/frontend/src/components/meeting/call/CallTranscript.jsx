@@ -3,7 +3,7 @@ import { useT } from "../../../i18n/I18nProvider";
 import { transcriptRows } from "./callModel.mjs";
 
 /** Live (S01) transcript: everyone in the call sees it; updates every couple of seconds. */
-export default function CallTranscript({ segments, directory, subtitles = false, blockedReason = "", showReason = false }) {
+export default function CallTranscript({ segments, directory, subtitles = false, blockedReason = "", showReason = false, recordingFailed = false }) {
   const t = useT();
   const listRef = useRef(null);
   const rows = transcriptRows(segments, directory);
@@ -16,7 +16,9 @@ export default function CallTranscript({ segments, directory, subtitles = false,
 
   const blocked = blockedReason && (
     <p className="call-asr-blocked" role="status" title={blockedReason}>
-      {t("Live transcription is not available on this server right now. Your audio is still recorded.")}
+      {recordingFailed
+        ? t("Live transcription is not available right now.")
+        : t("Live transcription is not available on this server right now. Your audio is still recorded.")}
       {showReason && <><br /><small>{blockedReason}</small></>}
     </p>
   );

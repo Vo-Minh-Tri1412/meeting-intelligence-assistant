@@ -244,8 +244,8 @@ export function assertAssignableOwner(ownerText, allowedEmails, hasProject) {
 export function meetingContextFor(meeting) {
   const title = String(meeting?.name || "").trim();
   const purpose = String(meeting?.purpose || "").trim();
-  if (!purpose) return null;
-  return { title: title || null, purpose };
+  if (!purpose && !meeting?.outputLanguage) return null;
+  return { title: title || null, purpose, ...(meeting?.outputLanguage ? { output_language: meeting.outputLanguage } : {}) };
 }
 
 /** An earlier online-meeting recording may feed the AI only for people who were in that meeting. */
@@ -269,6 +269,7 @@ export async function buildWorkspaceContext(
     mediaCollection = null,
     mediaJobs = null,
     meeting = null,
+    sharedParticipants = null,
   } = {},
 ) {
   const emailLower = String(ownerEmail || "").trim().toLowerCase();
@@ -295,21 +296,12 @@ export async function buildWorkspaceContext(
   const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
 
   const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
+  const loadRows = (db, sort) => activeProject
+    ? db.find({ projectId: activeProject.id, deletedAt: null }).sort(sort).limit(100).toArray()
+    : queryScopedRows(db, ownerEmail, { accessibleProjectIds, accessibleMediaIds, enableSharedLookup }, sort, 100);
   const [rawTaskRows, rawEventRows] = await Promise.all([
-    queryScopedRows(
-      tasksDb,
-      ownerEmail,
-      { accessibleProjectIds, accessibleMediaIds, enableSharedLookup },
-      { updatedAt: -1 },
-      100,
-    ),
-    queryScopedRows(
-      eventsDb,
-      ownerEmail,
-      { accessibleProjectIds, accessibleMediaIds, enableSharedLookup },
-      { start: 1 },
-      100,
-    ),
+    loadRows(tasksDb, { updatedAt: -1 }),
+    loadRows(eventsDb, { start: 1 }),
   ]);
 
   const taskRows = activeProject
@@ -324,7 +316,7 @@ export async function buildWorkspaceContext(
     try {
       const mediaDb = await mediaCollection();
       const recentMedia = await mediaDb
-        .find({ projectId: activeProject.id })
+        .find({ projectId: activeProject.id, deletedAt: null })
         .sort({ uploadedAt: -1 })
         .limit(6)
         .toArray();
@@ -332,6 +324,7 @@ export async function buildWorkspaceContext(
         if (doc.meetId && meeting?.meetId && doc.meetId === meeting.meetId) continue; // this meeting itself
         // Online-meeting recordings: only when the viewer took part in that meeting.
         if (doc.meetId && !canUseMeetingSummary(doc, emailLower)) continue;
+        if (sharedParticipants && (!doc.meetId || !sharedParticipants.every((email) => canUseMeetingSummary(doc, email)))) continue;
         const resJson = mediaJobs.read(doc.id, "result.json");
         const summary = resJson?.proposal_batch?.summary;
         if (summary) {

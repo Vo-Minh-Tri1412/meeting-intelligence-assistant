@@ -41,7 +41,7 @@ function useNow(active) {
   return now;
 }
 
-function StatusBar({ status, isHost, actions, asrRunning }) {
+function StatusBar({ status, isHost, actions, asrRunning, microphoneStartsAsr }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -81,7 +81,9 @@ function StatusBar({ status, isHost, actions, asrRunning }) {
       </div>
       {status.state === "error" && status.lastError && <p className="live-error" role="alert">{t(status.lastError)}</p>}
       {!asrRunning && status.segmentCount === 0 && (
-        <p className="live-note">{t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
+        <p className="live-note">{microphoneStartsAsr
+          ? t("Turn on your microphone to start the transcript.")
+          : t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
       )}
       {isHost && (
         <div className="live-controls">
@@ -179,7 +181,7 @@ export function SoundToggle({ soundOn, onToggle }) {
 }
 
 /** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
-export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning, insightsEnabled = false, advice }) {
+export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice }) {
   const t = useT();
   const { state } = live;
   const [tab, setTab] = useState(advice ? "advice" : "proposals");
@@ -219,7 +221,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
 
   return (
     <div className="live-panel">
-      <StatusBar status={state.status} isHost={state.isHost} actions={live} asrRunning={asrRunning} />
+      <StatusBar status={state.status} isHost={state.isHost} actions={live} asrRunning={asrRunning} microphoneStartsAsr={microphoneStartsAsr} />
       <div className="live-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "proposals"} onClick={() => setTab("proposals")}>
           {t("Proposals")} {pendingCount > 0 && <span className="live-count">{pendingCount}</span>}

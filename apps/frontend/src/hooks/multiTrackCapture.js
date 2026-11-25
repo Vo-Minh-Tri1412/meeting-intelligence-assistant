@@ -11,7 +11,9 @@ export class MultiTrackCapture {
       if(![1,2].includes(channels))throw Error('Only1–2 capture channels supported');
       this.context=new this.env.AudioContext(settings.sampleRate?{sampleRate:settings.sampleRate}:{});await this.context.resume();
       await this.context.audioWorklet.addModule('/audio/multitrack-capture-worklet.js');
+      if(this.disposed)return;
       const response=await request(this.socket,'pilot:start',{meeting_id:this.meetingId,consent:true,turn_id:turnId,sample_rate:this.context.sampleRate,channels,format:'f32le-interleaved',source_settings:{...settings,deviceId:undefined,groupId:undefined,capture_source:'LOCAL_MIC_ONLY',graph_sample_rate:this.context.sampleRate,graph_channels:channels}});
+      if(this.disposed)return;
       this.trackId=response.track_id;this.source=this.context.createMediaStreamSource(new this.env.MediaStream([track]));
       this.node=new this.env.AudioWorkletNode(this.context,'multitrack-capture',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{channels,backlogChunks:64}});
       this.node.port.onmessage=({data})=>{
@@ -52,5 +54,5 @@ export class MultiTrackCapture {
       await request(this.socket,'pilot:flush',{meeting_id:this.meetingId,track_id:this.trackId,final_sample:this.finalSample,final_sequence:this.sequence,failure:this.failure},4000);this.state(this.failure?'INCOMPLETE':'STOPPED',this.failure);
     }catch(e){this.state('INCOMPLETE',e.message);throw e;}finally{this.track?.removeEventListener('ended',this.ended);if(this.context?.state!=='closed')await this.context?.close();}
   }
-  dispose(){clearInterval(this.clockTimer);this.source?.disconnect();this.node?.port.postMessage({type:'stop'});this.node?.disconnect();this.track?.removeEventListener('ended',this.ended);if(this.context?.state!=='closed')void this.context?.close().catch(()=>{});}
+  dispose(){this.disposed=true;clearInterval(this.clockTimer);this.source?.disconnect();this.node?.port.postMessage({type:'stop'});this.node?.disconnect();this.track?.removeEventListener('ended',this.ended);if(this.context?.state!=='closed')void this.context?.close().catch(()=>{});}
 }

@@ -20,7 +20,8 @@ function smartMemoryCollection(seed = []) {
         if (!value.$in.includes(row[key])) return false;
         continue;
       }
-      if (row[key] !== value) return false;
+      // A MongoDB null equality also matches documents with the field absent.
+      if (row[key] !== value && !(value === null && row[key] === undefined)) return false;
     }
     return true;
   };

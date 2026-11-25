@@ -29,6 +29,7 @@ export function useMultiTrackCall(meetingId) {
   const wantMicRef = useRef(false);
   const joinedRef = useRef(false);
   const closingMicRef = useRef(null);
+  const micAttemptRef = useRef(0);
   const liveRef = useRef({ map: new Map(), head: 0, minId: null });
 
   const [connected, setConnected] = useState(false);
@@ -51,7 +52,7 @@ export function useMultiTrackCall(meetingId) {
   // ---- WebRTC -----------------------------------------------------------------------------------
   const refreshPeers = () => setPeers([...peersRef.current.values()].map((p) => ({ id: p.id, name: p.name, stream: p.stream })));
 
-  // Push the current local tracks into one peer connection (audio only while recording).
+  // Audio follows the speaking grant. Recording uses the same local mic independently.
   const syncSenders = (p) => {
     for (const tr of p.pc.getTransceivers()) {
       const kind = tr.receiver?.track?.kind;
@@ -62,14 +63,23 @@ export function useMultiTrackCall(meetingId) {
   };
   const syncAll = () => { for (const p of peersRef.current.values()) syncSenders(p); };
 
-  const signal = (to, payload) => request(socketRef.current, "pilot:signal", { meeting_id: meetingId, to, signal: payload })
-    .catch((e) => setError(e.message));
+  const signal = async (to, payload) => {
+    const socket = socketRef.current;
+    const peer = peersRef.current.get(to);
+    if (!socket?.connected || !peer) return;
+    try {
+      await request(socket, "pilot:signal", { meeting_id: meetingId, to, signal: payload });
+    } catch (error) {
+      if (socket.connected && peersRef.current.get(to) === peer
+        && error.message !== "Unauthorized signaling recipient") setError(error.message);
+    }
+  };
 
   const createPeer = (id, name, initiator) => {
     const existing = peersRef.current.get(id);
     if (existing) return existing;
     const pc = new RTCPeerConnection(rtcRef.current);
-    const p = { id, name, pc, pending: [], stream: new MediaStream() };
+    const p = { id, name, pc, pending: [], incoming: Promise.resolve(), stream: new MediaStream() };
     // The side that sends the offer declares one audio + one video line; the answerer adopts them.
     if (initiator) {
       pc.addTransceiver("audio", { direction: "sendrecv" });
@@ -82,48 +92,64 @@ export function useMultiTrackCall(meetingId) {
     };
     pc.onicecandidate = (event) => { if (event.candidate) void signal(id, { candidate: event.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed" && initiator) {
-        pc.restartIce?.();
-        void sendOffer(p).catch(() => {});
-      }
+      window.clearTimeout(p.restartTimer);
+      if (!initiator || !["failed", "disconnected"].includes(pc.connectionState)) return;
+      p.restartTimer = window.setTimeout(() => {
+        if (peersRef.current.get(id) !== p || pc.signalingState !== "stable") return;
+        void sendOffer(p, { iceRestart: true }).catch((error) => {
+          if (peersRef.current.get(id) === p) setError(error.message);
+        });
+      }, pc.connectionState === "failed" ? 0 : 2500);
     };
     peersRef.current.set(id, p);
     refreshPeers();
     return p;
   };
 
-  const sendOffer = async (p) => {
+  const sendOffer = async (p, options) => {
     syncSenders(p);
-    await p.pc.setLocalDescription(await p.pc.createOffer());
+    await p.pc.setLocalDescription(await p.pc.createOffer(options));
     await signal(p.id, { description: p.pc.localDescription.toJSON() });
   };
 
   const dropPeer = (id) => {
-    peersRef.current.get(id)?.pc.close();
+    const peer = peersRef.current.get(id);
+    window.clearTimeout(peer?.restartTimer);
     peersRef.current.delete(id);
+    peer?.pc.close();
     refreshPeers();
   };
   const dropAllPeers = () => { for (const id of [...peersRef.current.keys()]) dropPeer(id); };
 
   // ---- Microphone (speaking grant + recording) --------------------------------------------------
-  const startCapture = useCallback(async (turnId) => {
+  const startSpeaking = useCallback(async (turnId) => {
     if (!wantMicRef.current || startedTurnRef.current === turnId || !micStreamRef.current) return;
     startedTurnRef.current = turnId;
-    const capture = new MultiTrackCapture(socketRef.current, meetingId, (s) => {
-      setCapturePhase(s.phase);
-      if (s.phase === "FAILED") setError(s.error || "Recording stopped unexpectedly.");
-    });
-    captureRef.current = capture;
+    const socket = socketRef.current;
     const track = micStreamRef.current.getAudioTracks()[0];
-    await capture.start(track, turnId);
     sendAudioRef.current = track;
     syncAll();
+    const capture = new MultiTrackCapture(socket, meetingId, (s) => {
+      if (captureRef.current !== capture) return;
+      setCapturePhase(s.phase);
+    });
+    captureRef.current = capture;
+    try {
+      await capture.start(track, turnId);
+    } catch {
+      if (captureRef.current !== capture) return;
+      if (!capture.trackId && socket.connected) {
+        void request(socket, "pilot:capture-start-failed", { meeting_id: meetingId, turn_id: turnId })
+          .catch(() => {});
+      }
+    }
   }, [meetingId]);
 
   const closeMic = useCallback(async ({ keepWanted = false } = {}) => {
     if (closingMicRef.current) return closingMicRef.current;
     const run = (async () => {
       if (!keepWanted) { wantMicRef.current = false; setMicWanted(false); }
+      micAttemptRef.current++;
       sendAudioRef.current = null;
       syncAll();
       const capture = captureRef.current;
@@ -132,11 +158,19 @@ export function useMultiTrackCall(meetingId) {
       turnRef.current = null;
       startedTurnRef.current = null;
       try {
-        if (capture?.trackId) await capture.stop();
+        if (capture?.trackId && capture.node) {
+          setCapturePhase("FLUSHING");
+          await capture.stop();
+        }
         else if (turnId && socketRef.current?.connected) {
           await request(socketRef.current, "pilot:end-turn", { meeting_id: meetingId, turn_id: turnId });
         }
-      } catch { /* the server ends the turn on flush failure / disconnect anyway */ }
+      } catch {
+        // A failed flush must not keep the speaking slot occupied.
+        if (turnId && socketRef.current?.connected) {
+          await request(socketRef.current, "pilot:end-turn", { meeting_id: meetingId, turn_id: turnId }).catch(() => {});
+        }
+      }
       finally {
         capture?.dispose();
         micStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -149,20 +183,50 @@ export function useMultiTrackCall(meetingId) {
     try { await run; } finally { closingMicRef.current = null; }
   }, [meetingId]);
 
+  useEffect(() => {
+    const track = micStream?.getAudioTracks()[0];
+    if (!track) return undefined;
+    const onEnded = () => {
+      setError("The microphone disconnected. Turn it on again after reconnecting the device.");
+      void closeMic();
+    };
+    track.addEventListener("ended", onEnded);
+    return () => track.removeEventListener("ended", onEnded);
+  }, [micStream, closeMic]);
+
   const openMic = useCallback(async () => {
-    if (!joinedRef.current || !socketRef.current?.connected) return; // reopened after (re)join
-    if (!micStreamRef.current) {
-      micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
-      setMicStream(micStreamRef.current);
+    const socket = socketRef.current;
+    if (!joinedRef.current || !socket?.connected) return; // reopened after (re)join
+    const socketId = socket.id;
+    const attempt = ++micAttemptRef.current;
+    const current = () => attempt === micAttemptRef.current && wantMicRef.current && socket.id === socketId;
+    let reply;
+    try {
+      if (!micStreamRef.current) {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
+        if (!current()) { stream.getTracks().forEach((track) => track.stop()); return; }
+        micStreamRef.current = stream;
+        setMicStream(stream);
+      }
+      reply = await request(socket, "pilot:open-mic", { meeting_id: meetingId });
+    } catch (error) {
+      if (current()) throw error;
+      return;
     }
-    const reply = await request(socketRef.current, "pilot:open-mic", { meeting_id: meetingId });
+    if (!current()) {
+      if (socket.id === socketId && !wantMicRef.current) {
+        await request(socket, "pilot:end-turn", { meeting_id: meetingId, turn_id: reply.turn_id }).catch(() => {});
+      }
+      return;
+    }
     turnRef.current = reply.turn_id;
-    if (reply.approved) await startCapture(reply.turn_id);
-  }, [meetingId, startCapture]);
+    if (reply.approved) void startSpeaking(reply.turn_id);
+  }, [meetingId, startSpeaking]);
 
   const toggleMic = useCallback(async () => {
     setError("");
     if (wantMicRef.current) { await closeMic(); return; }
+    if (closingMicRef.current) return;
     wantMicRef.current = true;
     setMicWanted(true);
     try { await openMic(); }
@@ -173,9 +237,9 @@ export function useMultiTrackCall(meetingId) {
   useEffect(() => {
     const turn = myTurn(status);
     if (turn?.approvedAt && wantMicRef.current && turnRef.current === turn.turn_id && !startedTurnRef.current) {
-      void startCapture(turn.turn_id).catch((e) => { setError(e.message); void closeMic(); });
+      void startSpeaking(turn.turn_id);
     }
-  }, [status, startCapture, closeMic]);
+  }, [status, startSpeaking]);
 
   // ---- Camera -----------------------------------------------------------------------------------
   const toggleCam = useCallback(async () => {
@@ -202,11 +266,14 @@ export function useMultiTrackCall(meetingId) {
   const join = useCallback(async () => {
     const socket = socketRef.current;
     if (!socket?.connected) throw new Error("Not connected to the server yet.");
+    const socketId = socket.id;
     const reply = await request(socket, "pilot:join", { meeting_id: meetingId });
+    if (socket.id !== socketId) return;
     joinedRef.current = true;
     setJoined(true);
     setJoinVersion((version) => version + 1);
     setStatus(reply.status);
+    setError("");
     if (ENDED.includes(reply.status?.phase)) { setEnded(true); return reply.status; }
     if (wantMicRef.current) void openMic().catch((e) => { setError(e.message); void closeMic(); });
     return reply.status;
@@ -215,25 +282,52 @@ export function useMultiTrackCall(meetingId) {
   useEffect(() => {
     const socket = io(origin, { withCredentials: true });
     socketRef.current = socket;
-    socket.on("connect", () => {
-      setConnected(true);
-      // Rejoin after a network drop or a server-side refresh (e.g. role change).
-      if (joinedRef.current) void join().catch((e) => setError(e.message));
-    });
+    const departed = new Set();
+    let retryTimer;
     socket.on("pilot:config", (config) => {
       setRtcEnabled(Boolean(config?.enabled));
       if (config?.rtc) rtcRef.current = config.rtc;
+      if (!config?.enabled) return;
+      if (!joinedRef.current) { setConnected(true); return; }
+      const socketId = socket.id;
+      const deadline = Date.now() + 30_000;
+      const rejoin = async () => {
+        if (!joinedRef.current || socket.id !== socketId) return;
+        try {
+          await join();
+          if (socket.id === socketId) setConnected(true);
+        } catch (error) {
+          if (socket.id !== socketId) return;
+          if (Date.now() < deadline && /already has a connected session|acknowledgement timeout/.test(error.message)) {
+            retryTimer = window.setTimeout(rejoin, 1500);
+          } else {
+            setError(error.message);
+          }
+        }
+      };
+      void rejoin();
     });
     socket.on("pilot:status", (next) => {
       setStatus(next);
       if (joinedRef.current && ENDED.includes(next?.phase)) setEnded(true);
     });
     // Existing members call the newcomer.
-    socket.on("pilot:peer-joined", ({ id, name }) => { void sendOffer(createPeer(id, name, true)).catch((e) => setError(e.message)); });
-    socket.on("pilot:peer-left", ({ id }) => dropPeer(id));
-    socket.on("pilot:signal", async ({ from, name, signal: sig }) => {
-      try {
-        const p = createPeer(from, name, false);
+    socket.on("pilot:peer-joined", ({ id, name }) => {
+      if (departed.has(id) || peersRef.current.has(id)) return;
+      const peer = createPeer(id, name, true);
+      void sendOffer(peer).catch((error) => {
+        if (peersRef.current.get(id) === peer) setError(error.message);
+      });
+    });
+    socket.on("pilot:peer-left", ({ id }) => {
+      departed.add(id);
+      dropPeer(id);
+    });
+    socket.on("pilot:signal", ({ from, name, signal: sig }) => {
+      if (departed.has(from)) return;
+      const p = createPeer(from, name, false);
+      p.incoming = p.incoming.then(async () => {
+        if (peersRef.current.get(from) !== p) return;
         if (sig.description) {
           await p.pc.setRemoteDescription(sig.description);
           for (const c of p.pending.splice(0)) await p.pc.addIceCandidate(c);
@@ -247,7 +341,9 @@ export function useMultiTrackCall(meetingId) {
           if (p.pc.remoteDescription) await p.pc.addIceCandidate(sig.candidate);
           else if (p.pending.length < 64) p.pending.push(sig.candidate);
         }
-      } catch (e) { setError(e.message); }
+      }).catch((error) => {
+        if (peersRef.current.get(from) === p) setError(error.message);
+      });
     });
     // The host (or a moderator) turned my microphone off.
     socket.on("pilot:turn-ended", ({ turn_id }) => {
@@ -259,7 +355,10 @@ export function useMultiTrackCall(meetingId) {
     // The host ended the meeting: save the last audio, then leave.
     socket.on("pilot:flush-request", () => { void closeMic().finally(() => setEnded(true)); });
     socket.on("disconnect", (reason) => {
+      window.clearTimeout(retryTimer);
+      departed.clear();
       setConnected(false);
+      micAttemptRef.current++;
       captureRef.current?.dispose();
       captureRef.current = null;
       sendAudioRef.current = null;
@@ -271,8 +370,12 @@ export function useMultiTrackCall(meetingId) {
     });
     socket.on("connect_error", (e) => setError(e.message));
     return () => {
+      window.clearTimeout(retryTimer);
       joinedRef.current = false;
-      captureRef.current?.dispose();
+      micAttemptRef.current++;
+      const capture = captureRef.current;
+      captureRef.current = null;
+      capture?.dispose();
       socket.disconnect();
       dropAllPeers();
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -326,8 +429,8 @@ export function useMultiTrackCall(meetingId) {
 
   // ---- Leaving ----------------------------------------------------------------------------------
   const leave = useCallback(async () => {
-    await closeMic();
     joinedRef.current = false;
+    await closeMic();
     camStreamRef.current?.getTracks().forEach((t) => t.stop());
     camStreamRef.current = null;
     socketRef.current?.disconnect();

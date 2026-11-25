@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from meeting_contracts.models.proposals import ProposalBatch
 from meeting_contracts.models.transcript import TranscriptSegment
+from meeting_intelligence.application.context import select_workspace_context
 from meeting_intelligence.ports.chat import AgentError
 from meeting_intelligence.settings import AgentSettings, ProfileName
 from meeting_intelligence.tools.definitions.live_advice import (
@@ -152,10 +153,18 @@ class GeminiProposalAnalyzer:
             schema, instruction = LiveRecap, RECAP_INSTRUCTION
         elif mode == "project_advice":
             schema, instruction = ProjectAdvice, PROJECT_ADVICE_INSTRUCTION
+            workspace = {**(context.get("workspace") or {})}
+            if context.get("project"):
+                workspace["project"] = context["project"]
+            selected = select_workspace_context(workspace, context.get("question") or "", budget=12_000)
+            context = {**context, "workspace": {key: selected[key] for key in ("tasks", "events")}}
+            if "project" in selected:
+                context["project"] = selected["project"]
         else:
             raise ValueError(f"Unsupported live insight mode: {mode}")
         config = self._config.model_copy(update={
-            "system_instruction": instruction,
+            "system_instruction": f"{instruction}\nWrite the user-facing answer in "
+                                  f"{'English' if context.get('outputLanguage') == 'en' else 'Vietnamese'}.",
             "response_schema": schema,
             "thinking_config": self._config.thinking_config.model_copy(update={"include_thoughts": False}),
         })
@@ -200,15 +209,25 @@ class GeminiProposalAnalyzer:
         }
         if isinstance(transcript_coverage, dict):
             payload["transcript_coverage"] = transcript_coverage
-        config = self._config
+        meeting = clean_ctx.get("meeting") or {}
+        language = "Vietnamese" if meeting.get("output_language") == "vi" else "English"
+        instruction = proposal_system_instruction(
+            str(self._meeting_timezone), language, live=include_technical_suggestions
+        )
+        config = self._config.model_copy(update={"system_instruction": instruction})
         if include_technical_suggestions:
             payload["deployment_runbook"] = RUNBOOK
             config = self._config.model_copy(
                 update={
                     "response_schema": LlmLiveProposalEnvelope,
-                    "system_instruction": f"{self._instruction}\n{LIVE_ADVICE_INSTRUCTION}",
+                    "system_instruction": f"{instruction}\n{LIVE_ADVICE_INSTRUCTION}",
                 }
             )
+        available = self._limit - len(config.system_instruction or "") - 1000
+        evidence_chars = len(json.dumps({**payload, "workspace_context": {}}, ensure_ascii=False))
+        query = " ".join([str(meeting.get("purpose") or ""), *(str(turn.get("text") or "") for turn in dialogue)])
+        selected = select_workspace_context(clean_ctx, query, budget=min(18_000, available - evidence_chars))
+        payload["workspace_context"] = selected
         coverage_notice = ""
         if isinstance(transcript_coverage, dict) and not transcript_coverage.get(
             "is_complete", True
@@ -253,7 +272,7 @@ class GeminiProposalAnalyzer:
             envelope,
             meeting_id=meeting_id,
             transcripts=transcripts,
-            workspace_context=workspace_context,
+            workspace_context={**selected, **({"transcript_coverage": transcript_coverage} if transcript_coverage is not None else {})},
             meeting_started_at=meeting_started_at,
         )
         return StructuredAnalysisOutput(
@@ -277,12 +296,24 @@ class GeminiProposalAnalyzer:
         return render_batch_markdown(batch)
 
     def _call_model(self, model_name: str, user: types.Content, config: types.GenerateContentConfig):
+        started = time.monotonic()
         response = self._client.models.generate_content(
             model=model_name,
             contents=[user],
             config=config,
         )
         self.last_response_id = getattr(response, "response_id", None)
+        usage = getattr(response, "usage_metadata", None)
+        if usage:
+            logger.info(
+                "Gemini model=%s elapsed_ms=%d input_tokens=%s output_tokens=%s thinking_tokens=%s cached_tokens=%s",
+                model_name,
+                round((time.monotonic() - started) * 1000),
+                usage.prompt_token_count,
+                usage.candidates_token_count,
+                usage.thoughts_token_count,
+                usage.cached_content_token_count,
+            )
         return response
 
     def _generate(

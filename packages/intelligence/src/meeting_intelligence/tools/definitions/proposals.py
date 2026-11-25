@@ -36,10 +36,10 @@ class LlmProposalItem(BaseModel):
         default=None,
         description="Version integer of the existing workspace item when modifying or cancelling.",
     )
-    title: str = Field(description="Clear, concise English title of the task or calendar event.")
+    title: str = Field(description="Clear, concise title of the task or calendar event.")
     description: str | None = Field(
         default=None,
-        description="Concise English context or acceptance criteria grounded in the dialogue.",
+        description="Concise context or acceptance criteria grounded in the dialogue.",
     )
     owner: str | None = Field(
         default=None,
@@ -90,14 +90,14 @@ class LlmProposalEnvelope(BaseModel):
     result: Literal["proposals", "needs_clarification", "no_change"]
     summary: str = Field(
         description=(
-            "Concise English post-meeting synthesis covering the agreed plan, key decisions, "
+            "Concise synthesis covering the agreed plan, key decisions, "
             "deliverables, and any unresolved ambiguities."
         )
     )
     proposals: list[LlmProposalItem] = Field(default_factory=list)
     questions: list[str] = Field(
         default_factory=list,
-        description="Explicit English clarification questions for unresolved owners, dates, or targets.",
+        description="Explicit clarification questions for unresolved owners, dates, or targets.",
     )
 
 
@@ -105,12 +105,17 @@ class LlmLiveProposalEnvelope(LlmProposalEnvelope):
     technical_suggestions: list[LlmTechnicalSuggestion] = Field(default_factory=list, max_length=3)
 
 
-def proposal_system_instruction(timezone: str) -> str:
+def proposal_system_instruction(timezone: str, output_language: str = "English", *, live: bool = False) -> str:
+    task = (
+        "Identify actionable changes from this live transcript window. Prioritize new finalized evidence."
+        if live
+        else "Synthesize the agreed post-meeting plan and extract structured action proposals."
+    )
     return f"""You are the Meeting Intelligence Assistant (Module 2).
-Analyze the supplied canonical meeting transcript (Vietnamese, English, or bilingual) and produce a post-meeting plan synthesis plus structured action proposals.
+{task}
 
 Rules you MUST follow:
-1. Language: Write `summary`, `title`, `description`, and `questions` in clear, professional English. Preserve proper names of people/projects accurately, and keep `source_refs.quote` verbatim in the original transcript language. Note that Vietnamese ASR may phonetically transcribe English technical terms into Vietnamese syllables (e.g., "LAI"/"LIFE" -> slides, "RESPORT"/"RESORT" -> report, "CLAUFA" -> Cloudflare); infer the intended technical meaning from context.
+1. Language: Write `summary`, `title`, `description`, and `questions` in clear {output_language}. Preserve names and keep `source_refs.quote` verbatim. ASR can render code-switching phonetically; infer a term only when supported by context and ask for clarification when it affects an action.
 2. Allowed operations (exact 6 operations):
    - `create_task`: New action item / deliverable / deadline assigned or agreed upon.
    - `update_task`: Modify an EXISTING saved task from `workspace_context.tasks` (must set `target_id` to that task's exact `id`).

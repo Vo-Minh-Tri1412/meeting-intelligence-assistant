@@ -793,16 +793,25 @@ def test_mixed_snapshot_references_require_all_evidence_to_be_current_and_final(
         ]
     ]
     segments = parse_transcript_input("m", segments_data=rows)
-    for key, rev, missing in [("a", 2, None), ("a", 1, "source_revision"),
-                              ("b", 2, "final_transcript"), ("c", 2, "source_refs")]:
+    for key, rev, quote, missing in [
+        ("a", 2, "a", None),
+        ("a", 1, None, "source_revision"),
+        ("a", 2, "hallucinated quotation", "source_quote"),
+        ("b", 2, None, "final_transcript"),
+        ("c", 2, None, "source_refs"),
+    ]:
         envelope = LlmProposalEnvelope.model_validate({
             "result": "proposals", "summary": "Test", "proposals": [{
                 "proposal_id": "p", "title": "Review", "operation": "create_task",
-                "source_refs": [{"segment_id": "a", "revision": 2}, {"segment_id": key, "revision": rev}],
+                "source_refs": [
+                    {"segment_id": "a", "revision": 2},
+                    {"segment_id": key, "revision": rev, "quote": quote},
+                ],
             }],
         })
         proposal = normalize_proposal_batch(envelope, meeting_id="m", transcripts=segments).proposals[0]
         if missing:
             assert proposal.status == "needs_clarification" and missing in proposal.missing_fields
+            assert not any(ref.quote == "hallucinated quotation" for ref in proposal.source_refs)
         else:
             assert proposal.status == "ready"

@@ -11,3 +11,10 @@ test('clock refuses mismatched hashes, missing consented verification, poor resi
 test('TURN credentials are ephemeral per account and do not disclose shared secret',()=>{const env={MULTITRACK_TURN_URL:'turns:turn.example.test:5349?transport=tcp',MULTITRACK_TURN_SHARED_SECRET:'x'.repeat(32)},a=rtcConfig('a',env,0),b=rtcConfig('b',env,0);assert.notEqual(a.iceServers[1].credential,b.iceServers[1].credential);assert.ok(!JSON.stringify(a).includes(env.MULTITRACK_TURN_SHARED_SECRET));assert.equal(a.iceServers[1].username.split(':')[0],'3600');});
 test('audible clock fit preserves nonzero device drift and declared validation range',()=>{const e=evidence();for(const r of e.events)r.reference_sample=Math.round(r.source_sample*1.0001)+160;e.maximum_error_ms=10;const c=validateEvidence(source,ref,e);assert.ok(Math.abs(c.rate_error_ppm+100)<1);assert.equal(c.valid_source_end_sample,1590000);assert.equal(c.valid_source_start_sample,0);});
 test('forced relay without TURN fails configuration',()=>assert.throws(()=>rtcConfig('x',{MULTITRACK_FORCE_RELAY:'true'}),/TURN/));
+test('MultiTrack can relay with existing Legacy TURN settings',()=>{
+  const env={TURN_URL:'turn:turn.example.test',TURN_USERNAME:'user',TURN_CREDENTIAL:'pass',MULTITRACK_FORCE_RELAY:'true'};
+  assert.equal(rtcConfig('x',env).iceTransportPolicy,'relay');
+  assert.deepEqual(rtcConfig('x',env).iceServers[1],{urls:[env.TURN_URL],username:'user',credential:'pass'});
+  assert.equal(rtcConfig('x',env,0,{legacy:true}).iceTransportPolicy,'all');
+  assert.throws(()=>rtcConfig('x',{...env,TURN_CREDENTIAL:''}),/TURN/);
+});
