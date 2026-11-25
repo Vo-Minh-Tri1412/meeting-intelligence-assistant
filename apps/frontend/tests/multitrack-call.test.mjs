@@ -8,10 +8,11 @@ import {
 test("mic button: off → waiting / starting → live → stopping, independent of the camera", () => {
   assert.equal(micPhase({ wanted: false, turn: null, capture: "IDLE" }), "off");
   assert.equal(micPhase({ wanted: true, turn: { turn_id: "t" }, capture: "IDLE" }), "waiting", "no free slot yet");
-  assert.equal(micPhase({ wanted: true, turn: { turn_id: "t", approvedAt: 1 }, capture: "STARTING" }), "starting");
+  assert.equal(micPhase({ wanted: true, turn: { turn_id: "t", approvedAt: 1 }, capture: "STARTING" }), "live");
   assert.equal(micPhase({ wanted: true, turn: { approvedAt: 1 }, capture: "PCM_SAVED" }), "live");
   assert.equal(micPhase({ wanted: false, turn: null, capture: "FLUSHING" }), "stopping");
-  assert.equal(micPhase({ wanted: true, turn: null, capture: "FAILED" }), "failed");
+  assert.equal(micPhase({ wanted: true, turn: { approvedAt: 1 }, capture: "FAILED" }), "live");
+  assert.equal(micPhase({ wanted: true, turn: null, capture: "FAILED" }), "starting");
   assert.deepEqual(myTurn({ turns: [{ turn_id: "a" }, { turn_id: "b", mine: true }] }), { turn_id: "b", mine: true });
 });
 

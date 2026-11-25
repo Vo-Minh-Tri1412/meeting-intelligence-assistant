@@ -51,6 +51,25 @@ missing Redis. They do not require a real MongoDB server or physical audio/video
 
 ## MultiTrack meeting summaries and spoken project advice
 
+New rooms use MultiTrack. A granted microphone can send live WebRTC audio if the
+recording fails. The room shows a warning and the transcript may have a gap.
+The technical capture screen is available at `/meet/:id?qa=1`.
+
+For calls across networks, set `MULTITRACK_TURN_URL` and
+`MULTITRACK_TURN_SHARED_SECRET` on the server for short-lived TURN credentials.
+Both meeting modes can also use the complete Legacy `TURN_URL`, `TURN_USERNAME`
+and `TURN_CREDENTIAL` configuration. Use `MULTITRACK_FORCE_RELAY=true` to
+verify relay connectivity, then unset it to allow direct connections.
+
+Set `MULTITRACK_MEETING_BYTES` and `MULTITRACK_TOTAL_BYTES` for the expected
+recording load. Each 48 kHz mono Float32 microphone uses about 691 MB per hour,
+plus space for indexes and exports. The host's Diagnostics panel shows the
+remaining recording time at the current input rate.
+
+Use HTTPS and a unique `SESSION_SECRET` in production. Fixture mode binds to
+loopback and is disabled in production. The public tunnel launcher rejects a
+backend that exposes fixture accounts.
+
 Set `LIVE_MEETING_INSIGHTS_ENABLED=true` in the root `.env` and restart the backend. Use a
 MultiTrack room with live ASR configured and set `FAST_LLM_API_KEY` or `GEMINI_API_KEY`.
 The call toolbar opens the meeting summary. To request advice, turn on the mic, say

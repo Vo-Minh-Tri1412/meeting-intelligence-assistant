@@ -1515,6 +1515,7 @@ function MeetingRoom() {
 
 export default function MeetingRoomEntry() {
   const {meetingId} = useParams();
+  const t = useT();
   const [resolved, setResolved] = useState(null);
   const {loggedIn}=useAuth();
   const navigate=useNavigate();
@@ -1531,8 +1532,8 @@ export default function MeetingRoomEntry() {
     }).catch(error => { if (!controller.signal.aborted) setResolved({meetingId, error:error.message}); });
     return () => controller.abort();
   }, [meetingId,loggedIn,navigate]);
-  if (resolved?.meetingId !== meetingId) return <p>Loading meeting…</p>;
-  if (resolved.error) return <p role="alert">{resolved.error}</p>;
+  if (resolved?.meetingId !== meetingId) return <p>{t("Loading meeting…")}</p>;
+  if (resolved.error) return <p role="alert">{t(resolved.error)}</p>;
   // Multi-track meetings open the call screen; `?qa=1` keeps the ASR team's QA view (MultiTrackRoom).
   if (resolved.mode !== "MULTITRACK") return <MeetingRoom key={meetingId}/>;
   const qa = new URLSearchParams(window.location.search).get("qa") === "1";

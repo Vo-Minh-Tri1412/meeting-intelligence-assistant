@@ -20,15 +20,14 @@
 A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC meetings (up to 6 participants) or upload recorded media, turn speech into versioned transcript evidence via local ONNX Zipformer ASR, synthesize post-meeting plans and structured action proposals with Gemini, and approve tasks/events into a persistent workspace while preparing reviewed data for the GPU-backed PyTorch ML router.
 
 > [!IMPORTANT]
-> The web interface and API surface operate in **100% English**, while local ASR transcribes Vietnamese speech and preserves verbatim transcript quotes as grounding evidence. In MVP, AI runs **post-meeting** (and on uploaded media); live mid-meeting ML routing (on the isolated PyTorch/CUDA worker), historical RAG, and full neural single-file speaker diarization remain post-MVP milestones.
+> The web interface supports English and Vietnamese. New meetings use MultiTrack, with live transcription and optional AI proposals, recaps and project advice. In-room AI output for new meetings uses the host's saved language at creation. Local ASR preserves the original speech text for citations.
 
 ## Product flows
 
-1. **Online Meeting (`/meet/:meetingId`) — Direct Per-Participant Speaker Capture:**
-   - Supports **up to 6 simultaneous participants** in a WebRTC Mesh room with password/membership checks and chat.
-   - **Automatic background capture:** Whenever a participant's microphone is active, `useMeetingCapture` silently records isolated per-participant audio streams tagged with each user's account identity — with zero extra Record/Stop buttons in the call UI.
-   - **MVP mode (implemented):** Hanging up automatically uploads the isolated tracks, runs per-speaker ASR (`merge_isolated_track_segments`) + Gemini `deep` synthesis, and opens `/media/:id?tab=analysis` to review the plan and approve tasks/events.
-   - **Full-product seam (planned post-MVP):** `useMeetingCapture` emits `1000ms` audio chunks (`onAudioChunk`) and `TranscriptSegment` carries `revision` / `is_final` so streaming ASR + the trained PyTorch ML router can surface live mid-meeting suggestions later without changing room UI or shared contracts.
+1. **Online meeting (`/meet/:meetingId`)**
+   - Up to six people can join a WebRTC mesh room with password or project admission and in-call chat.
+   - MultiTrack records each granted local mic after consent. Live speech continues through WebRTC if recording fails, and the room reports a possible gap in the transcript.
+   - The host can end the call for everyone and review the MultiTrack results. Existing Legacy rooms retain their upload and post-meeting analysis flow.
 2. **Media Upload (`/workspace` → `/media/:mediaId`) — Pre-Recorded File Analysis:**
    - Streams authenticated video/audio files (`mp4`, `webm`, `mov`, `mp3`, `wav`, `m4a`, `ogg`, `flac` up to 2 GiB) through FFmpeg 16 kHz normalization, VAD/S01/S02 ASR, and Gemini structured synthesis.
    - **ASR-owned speaker attribution:** Speaker differentiation belongs strictly to Module 1 (ASR) before passing canonical `TranscriptSegment[]` to Module 2 (LLM). Single-file uploads support an optional `expectedSpeakers` hint with baseline acoustic voice clustering (`cluster_speakers_from_wav`); full neural speaker diarization remains post-MVP ASR work.
@@ -39,7 +38,7 @@ A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC me
 
 | Capability | Status | Entry point |
 |---|---|---|
-| Online WebRTC rooms (up to 6 peers) | Implemented; password claim, mesh signaling, automatic per-speaker capture and post-meeting AI synthesis | `/workspace?view=meetings`, `/meet/:id` |
+| Online WebRTC rooms (up to 6 peers) | MultiTrack for new rooms, with speaking grants and local mic capture; Legacy for existing rooms | `/workspace?view=meetings`, `/meet/:id` |
 | Video/audio upload and media analysis | Implemented; FFmpeg (including headerless browser WebM), ASR, synced player, AI retry and proposal review | `/workspace?view=uploads`, `/media/:id` |
 | Structured Gemini plan & 6 workspace actions | Implemented; `ProposalBatch` v0.1 JSON Schema, thought summary, `503`/`504` fallback, and human-approved MongoDB `tasks`/`events` | `/workspace?view=tasks`, `/workspace?view=schedule`, `/actions/*` |
 | Self-hosted HTTPS deployment | Implemented; single-port Express (`:8000`) + 1-command Cloudflare HTTPS tunnel | `scripts/start_public_host.ps1` |
@@ -47,7 +46,7 @@ A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC me
 | Gemini CLI chat & transcript lab | Implemented; manually selected `fast`/`deep` profiles | `meeting-agent`, `/workspace?view=lab` |
 | Human/AI conversation annotation | Implemented; `non / fast / deep`, provenance and immutable exports | [Annotation Studio](apps/labeler/README.md) |
 | ML router baseline | Local CPU model trained and integrated with the live backend in observe mode. Active routing requires a qualified live-window bundle. | [ML workflow](packages/intelligence/docs/ml/README.md) |
-| Live in-meeting AI, RAG & neural diarization | Designed with chunk/contract seams ready; execution/training pending | [Implementation status](docs/architecture/IMPLEMENTATION_STATUS.md) |
+| Live AI and project history | Optional live proposals, recap and project advice. Shared context includes earlier meeting summaries when every participant can read them. | [Backend setup](apps/backend/README.md) |
 
 The 21-minute Vietnamese fixture has completed file processing. Its recognition output
 remains fragmented; no WER or task-extraction accuracy is claimed without reviewed references.
@@ -72,7 +71,7 @@ See the [verification record](packages/audio/docs/FULL_MEETING_TEST.md).
 | Intelligence (Module 2) | Google `google-genai` SDK + Pydantic v2 | Structured `ProposalBatch` v0.1 synthesis, thought summaries, CLI chat and annotation suggestions |
 | ML | PyTorch, scikit-learn, TF-IDF/two-head MLP | Isolated ML environment with CPU baseline training and worker inference |
 | Python API & workers | FastAPI, Uvicorn, Pydantic (`media_job`, `transcript_job`) | Background media/transcript workers, HTTP WAV analysis and shared contract validation |
-| Web UI | React **JavaScript/JSX**, Vite, Tailwind CSS, DaisyUI | Unified 100% English Workspace, 6-peer WebRTC `MeetingRoom` and `MediaPlayerPage` |
+| Web UI | React **JavaScript/JSX**, Vite, Tailwind CSS, DaisyUI | English and Vietnamese workspace, WebRTC rooms and media player |
 | Web backend (Module 3) | Node.js, Express, Socket.IO, MongoDB | Single-port hosting (`:8000`), auth, 6-peer signaling, media queue and approved action execution |
 | Storage | MongoDB for web workspace; SQLite WAL for annotation; optional Redis | Owner-isolated tasks, events, media, meetings and label history |
 | Data & quality | uv, DVC/Google Drive, Pytest, Node test runner, Ruff, GitHub Actions | Locked dependencies, reproducible artifacts and checks |

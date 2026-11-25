@@ -4,6 +4,7 @@ import { createMeet, joinMeet, getWorkspace } from "../controllers/meets.js";
 
 import { meets } from '../config/mongoCollections.js';
 import { getStoredMeetId } from "../data/meets.js";
+import { rtcConfig } from "../multitrack/rtcConfig.js";
 const router = Router();
 router.post('/:id/moderators',async(req,res)=>{
   const email=req.session?.user?.emailId, member=req.body?.participant_id;
@@ -27,18 +28,8 @@ router.route("/ice-config").get((req, res) => {
   if (!req.session?.user?.emailId) {
     return res.status(403).json({ msg: "Please sign in" });
   }
-  const iceServers = [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-  ];
-  if (process.env.TURN_URL) {
-    iceServers.push({
-      urls: process.env.TURN_URL.split(",").map((u) => u.trim()).filter(Boolean),
-      username: process.env.TURN_USERNAME || undefined,
-      credential: process.env.TURN_CREDENTIAL || undefined,
-    });
-  }
-  return res.json({ iceServers });
+  return res.set("Cache-Control", "no-store")
+    .json(rtcConfig(req.session.user.emailId, process.env, Date.now(), { legacy: true }));
 });
 router.route("/ping").get(async (req, res) => {
   if (req.session?.user?.meetId) {

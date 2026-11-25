@@ -75,7 +75,7 @@ export async function snapshot(store,journal,id,query,service){
       if(!turn.approvedAt||(end!==null&&turn.approvedAt-epoch>=end)||(start>0&&turn.endedAt&&turn.endedAt-epoch<=start))continue;
       const sources=state.tracks.filter(t=>t.turn_id===turn.turn_id);
       const targetStart=Math.max(start,turn.approvedAt-epoch), targetEnd=Math.min(end??observedEnd,(turn.endedAt??(epoch+observedEnd))-epoch);
-      if(!sources.length)coverage.push({turn_id:turn.turn_id,status:turn.endedAt?'MISSING_AUDIO':'PENDING_CAPTURE',start_ms:targetStart,end_ms:targetEnd,covered:false});
+      if(!sources.length)coverage.push({turn_id:turn.turn_id,status:turn.endedAt||turn.capture_start_failed?'MISSING_AUDIO':'PENDING_CAPTURE',start_ms:targetStart,end_ms:targetEnd,covered:false});
       for(const t of sources){
         const mark=journal.mark(t.track_id);
         const saved=t.bytes/(4*t.channels);

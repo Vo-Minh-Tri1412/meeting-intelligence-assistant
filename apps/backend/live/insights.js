@@ -4,6 +4,8 @@ const RECAP_INTERVAL_MS = 60_000;
 const LATE_JOIN_MS = 120_000;
 const RECAP_BATCH_CHARS = 12_000;
 const RECENT_TURN_LIMIT = 24;
+const ADVICE_HISTORY_LIMIT = 256;
+const ADVICE_RESTART_ATTEMPTS = 2;
 
 function* recapBatches(segments) {
   let batch = [];
@@ -29,7 +31,7 @@ function publicRecap(recap) {
 
 function publicAdvice(advice) {
   if (!advice) return null;
-  const { projectId, ...visible } = advice;
+  const { projectId, audience, ...visible } = advice;
   return visible;
 }
 
@@ -64,7 +66,7 @@ export function createMeetingInsights({
   function open(meetingId) {
     let room = rooms.get(meetingId);
     if (!room) {
-      room = { meetingId, nextRecapAt: 0, microphones: new Map(), seen: new Set() };
+      room = { meetingId, nextRecapAt: 0, microphones: new Map(), inbox: new Map() };
       rooms.set(meetingId, room);
     }
     return room;
@@ -75,6 +77,7 @@ export function createMeetingInsights({
     room.ready = store.load(room.meetingId).then((saved) => {
       room.recap = saved?.recap ?? null;
       const advice = saved?.advice ?? null;
+      room.adviceQueue = saved?.adviceQueue ?? { pending: [], completed: [] };
       room.advice = advice?.status === "processing"
         ? { ...advice, version: advice.version + 1, status: "interrupted" }
         : advice;
@@ -122,7 +125,9 @@ export function createMeetingInsights({
       let recap = needsRebuild ? null : room.recap;
       for (const batch of recapBatches(changes)) {
         if (closed || !isOpen(meetingId)) return;
-        const output = await infer("live_recap", { previousRecap: modelRecap(recap), segments: batch, partial });
+        const output = await infer("live_recap", {
+          previousRecap: modelRecap(recap), segments: batch, partial, outputLanguage: source.outputLanguage,
+        });
         const knownSources = new Map(batch.map((segment) => [segment.id, segment]));
         for (const { sources } of recap?.topics || []) {
           for (const { id } of sources) if (byId.has(id)) knownSources.set(id, byId.get(id));
@@ -158,16 +163,15 @@ export function createMeetingInsights({
     if (closed || !isOpen(room.meetingId)) return false;
     await store.save(room.meetingId, "advice", advice);
     room.advice = advice;
-    await emit(room.meetingId, "live:project-advice", { advice: publicAdvice(advice) }, advice.projectId).catch(() => {});
+    await emit(room.meetingId, "live:project-advice", { advice: publicAdvice(advice) }, advice.projectId, advice.audience)
+      .catch(() => {});
     return true;
   }
 
   async function answer(room, request) {
-    room.adviceRunning = true;
     let record;
     try {
       const frozen = request.question ? readTranscript(room.meetingId) : null;
-      await hydrate(room);
       const recap = modelRecap(room.recap);
       record = {
         id: request.id, version: (room.advice?.version ?? 0) + 1,
@@ -184,15 +188,82 @@ export function createMeetingInsights({
         segments: frozen.segments.filter(({ id }) => !excluded.has(id)).slice(-RECENT_TURN_LIMIT),
         meeting: context.meeting,
         project: context.project,
+        workspace: context.workspace,
+        outputLanguage: frozen.outputLanguage,
+        partial: frozen.partial,
       });
       await publishAdvice(room, {
         ...record, version: record.version + 1, status: output.kind,
-        answer: output.answer, directions: output.directions, projectId: context.projectId,
+        answer: output.answer, directions: output.directions, projectId: context.projectId, audience: context.audience,
       });
-    } catch {
+    } catch (error) {
+      if (error.status === 503 && record) return;
       if (record) {
         await publishAdvice(room, { ...record, version: record.version + 1, status: "failed" }).catch(() => {});
       }
+    }
+  }
+
+  async function persistInbox(room) {
+    await hydrate(room);
+    const queued = new Set([
+      ...room.adviceQueue.completed, ...room.adviceQueue.pending.map(({ id }) => id),
+    ]);
+    const received = [...room.inbox.values()];
+    const added = received.filter(({ id }) => !queued.has(id));
+    if (added.length && !closed && await canPersist(room.meetingId) && isOpen(room.meetingId)) {
+      const queue = { ...room.adviceQueue, pending: [...room.adviceQueue.pending, ...added] };
+      await store.save(room.meetingId, "adviceQueue", queue);
+      room.adviceQueue = queue;
+    }
+    for (const { id } of received) room.inbox.delete(id);
+  }
+
+  function changeQueue(room, update) {
+    // Serialize the queue writes while letting new submissions persist during inference.
+    const next = (room.queueWrite ?? Promise.resolve()).then(update);
+    room.queueWrite = next.catch(() => {});
+    return next;
+  }
+
+  async function drainAdvice(room) {
+    if (room.adviceRunning || closed || !isActive(room.meetingId)) return;
+    room.adviceRunning = true;
+    try {
+      await changeQueue(room, () => persistInbox(room));
+      while (!closed && isActive(room.meetingId) && room.adviceQueue.pending.length) {
+        const [request] = room.adviceQueue.pending;
+        const alreadyAnswered = room.advice?.id === request.id
+          && !["processing", "interrupted"].includes(room.advice.status);
+        if (!alreadyAnswered) {
+          const attempts = (request.attempts ?? 0) + 1;
+          if (attempts <= ADVICE_RESTART_ATTEMPTS) {
+            await changeQueue(room, async () => {
+              const queue = { ...room.adviceQueue, pending: [{ ...request, attempts }, ...room.adviceQueue.pending.slice(1)] };
+              await store.save(room.meetingId, "adviceQueue", queue);
+              room.adviceQueue = queue;
+            });
+            await answer(room, request);
+          } else {
+            await publishAdvice(room, {
+              id: request.id, question: request.question, status: "failed", version: (room.advice?.version ?? 0) + 1,
+            });
+          }
+        }
+        if (closed || !isOpen(room.meetingId)) break;
+        // Keep the request pending if writing the visible result failed.
+        if (room.advice?.id !== request.id || ["processing", "interrupted"].includes(room.advice.status)) break;
+        await changeQueue(room, async () => {
+          const queue = {
+            pending: room.adviceQueue.pending.slice(1),
+            completed: [...room.adviceQueue.completed, request.id].slice(-ADVICE_HISTORY_LIMIT),
+          };
+          await store.save(room.meetingId, "adviceQueue", queue);
+          room.adviceQueue = queue;
+        });
+      }
+    } catch {
+      // Leave unsaved submissions in the inbox and retry on the next tick.
     } finally {
       room.adviceRunning = false;
     }
@@ -206,10 +277,10 @@ export function createMeetingInsights({
     if (current) room.microphones.set(trackId, current);
     else room.microphones.delete(trackId);
     for (const request of requests) {
-      if (room.seen.has(request.id)) continue;
-      room.seen.add(request.id);
-      if (room.seen.size > 64) room.seen.delete(room.seen.values().next().value);
-      if (!room.adviceRunning) void answer(room, request);
+      room.inbox.set(request.id, request);
+    }
+    if (requests.length) {
+      void changeQueue(room, () => persistInbox(room)).then(() => drainAdvice(room)).catch(() => {});
     }
   }
 
@@ -217,9 +288,10 @@ export function createMeetingInsights({
     for (const [meetingId, room] of rooms) {
       if (!isActive(meetingId)) {
         room.microphones.clear();
-        if (!room.recapRunning && !room.adviceRunning) rooms.delete(meetingId);
-      } else if (!room.recapRunning && now() >= room.nextRecapAt) {
-        void updateRecap(room);
+        if (!room.recapRunning && !room.adviceRunning && !room.inbox.size) rooms.delete(meetingId);
+      } else {
+        if (room.inbox.size || !room.adviceQueue || room.adviceQueue.pending.length) void drainAdvice(room);
+        if (!room.recapRunning && now() >= room.nextRecapAt) void updateRecap(room);
       }
     }
   }
@@ -232,7 +304,8 @@ export function createMeetingInsights({
       const room = open(meetingId);
       await hydrate(room);
       const advice = room.advice;
-      const allowed = !advice?.projectId || await canReadProject(advice.projectId, email).catch(() => false);
+      const allowed = (!advice?.audience || advice.audience.includes(email))
+        && (!advice?.projectId || await canReadProject(advice.projectId, email).catch(() => false));
       return {
         enabled: true, recap: publicRecap(room.recap), advice: allowed ? publicAdvice(advice) : null,
         adviceVersion: advice?.version ?? 0,

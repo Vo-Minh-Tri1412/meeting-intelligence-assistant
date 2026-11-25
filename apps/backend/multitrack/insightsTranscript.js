@@ -1,7 +1,9 @@
 import { project } from "./timeline.js";
 
 export function readInsightsTranscript(state, journal) {
-  if (!journal) return { segments: [], partial: false, approximateTime: false, firstSpeechAt: null, coveredThroughMs: 0 };
+  const outputLanguage = state.outputLanguage ?? "vi";
+  const missingCapture = Boolean(state.turns?.some((turn) => turn.capture_start_failed));
+  if (!journal) return { segments: [], partial: missingCapture, approximateTime: false, firstSpeechAt: null, coveredThroughMs: 0, outputLanguage };
   const origin = Date.parse(state.created_at);
   const tracks = new Map(state.tracks.map((track) => [track.track_id, track]));
   const segments = [];
@@ -18,13 +20,16 @@ export function readInsightsTranscript(state, journal) {
     segments.push({
       id: row.segment_id, revision: row.revision, text: row.text,
       start_ms: Math.max(0, Math.round(start)), end_ms: Math.max(0, Math.round(end)),
+      track_owner_participant_id: track.participant_id,
+      speaker_attribution: "UNVERIFIED_TRACK_OWNER_ONLY",
+      clock_status: clock.clock_status,
     });
   }
   segments.sort((a, b) => a.start_ms - b.start_ms || a.id.localeCompare(b.id));
-  const partial = state.tracks.some((track) => track.failure || track.capture_error
+  const partial = missingCapture || state.tracks.some((track) => track.failure || track.capture_error
     || /BLOCKED|INCOMPLETE/.test(journal.mark(track.track_id)?.status || ""));
   return {
-    segments, partial, approximateTime,
+    segments, partial, approximateTime, outputLanguage,
     firstSpeechAt: segments.length ? origin + segments[0].start_ms : null,
     coveredThroughMs: segments.reduce((last, segment) => Math.max(last, segment.end_ms), 0),
   };

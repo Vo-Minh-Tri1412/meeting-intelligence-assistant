@@ -4,17 +4,14 @@
  * What the user sees on the mic button.
  *   off      – mic off
  *   waiting  – mic on, but every microphone slot is taken (granted automatically when one frees up)
- *   starting – slot granted, recording is starting
- *   live     – recording + audible to the room
+ *   starting – waiting for microphone access or a server reply
+ *   live     – approved to speak, independent of recording
  *   stopping – saving the last audio after turning the mic off
- *   failed   – recording broke; turning the mic on again starts a new recording
  */
 export function micPhase({ wanted, turn, capture }) {
   if (capture === "FLUSHING") return "stopping";
   if (!wanted) return "off";
-  if (capture === "FAILED" || capture === "INCOMPLETE") return "failed";
-  if (["CAPTURING", "PCM_SAVED"].includes(capture)) return "live";
-  if (turn?.approvedAt) return "starting";
+  if (turn?.approvedAt) return "live";
   return turn ? "waiting" : "starting";
 }
 
