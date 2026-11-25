@@ -19,15 +19,26 @@ class CDP{
     ws.addEventListener('message',e=>{
       const r=JSON.parse(e.data);
       if(r.id){
-        const p=this.pending.get(r.id);this.pending.delete(r.id);
+        const p=this.pending.get(r.id);this.pending.delete(r.id);clearTimeout(p?.timer);
         if(r.error)p?.reject(Error(r.error.message));else p?.resolve(r.result);
       }
+    });
+    ws.addEventListener('close',()=>{
+      for(const pending of this.pending.values()){
+        clearTimeout(pending.timer);
+        pending.reject(Error('Browser debugging connection closed'));
+      }
+      this.pending.clear();
     });
   }
   call(method,params={},sessionId){
     const id=++this.n;
     return new Promise((resolve,reject)=>{
-      this.pending.set(id,{resolve,reject});
+      const timer=setTimeout(()=>{
+        this.pending.delete(id);
+        reject(Error('Browser command timed out: '+method));
+      },20000);
+      this.pending.set(id,{resolve,reject,timer});
       this.ws.send(JSON.stringify({id,method,params,sessionId}));
     });
   }

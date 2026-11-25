@@ -30,6 +30,7 @@ import CallTranscript from "./CallTranscript.jsx";
 import CallParticipants from "./CallParticipants.jsx";
 import CallDiagnostics from "./CallDiagnostics.jsx";
 import CallResults from "./CallResults.jsx";
+import S02ShadowPanel from "../S02ShadowPanel.jsx";
 import "../MeetingRoom.css";
 import "../live/LivePanel.css";
 import "../TranscriptPanel.css";
@@ -439,7 +440,12 @@ export default function MultiTrackCall() {
     },
     diag: {
       title: t("Diagnostics"),
-      body: <CallDiagnostics status={status} origin={call.origin} meetingId={meetingId} />,
+      body: <>
+        <CallDiagnostics status={status} origin={call.origin} meetingId={meetingId} />
+        {isHost && status?.s02_shadow_enabled && (
+          <S02ShadowPanel key={meetingId} origin={call.origin} meetingId={meetingId} />
+        )}
+      </>,
     },
   };
 
