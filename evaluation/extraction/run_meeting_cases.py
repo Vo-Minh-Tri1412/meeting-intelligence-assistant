@@ -3,11 +3,13 @@
 import argparse
 import hashlib
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from time import perf_counter
 
 from meeting_api.transcript_job import analyze_transcript_payload
+from meeting_intelligence.adapters.llm.providers.proposals import GeminiProposalAnalyzer
 from meeting_intelligence.settings import AgentSettings
 from meeting_intelligence.tools.definitions.live_advice import LIVE_PROMPT_VERSION
 
@@ -116,8 +118,27 @@ def evaluate(manifest, analyze=analyze_transcript_payload):
             row.update(status="pending_review", reasons=["Live participant replay requires review and Gemini approval."])
             continue
         payload = worker_payload(case)
+        usage = Counter()
+
+        class MeasuredAnalyzer(GeminiProposalAnalyzer):
+            def _call_model(self, *args, **kwargs):
+                response = super()._call_model(*args, **kwargs)
+                metadata = getattr(response, "usage_metadata", None)
+                if metadata is not None:
+                    for field in ("prompt_token_count", "candidates_token_count",
+                                  "thoughts_token_count", "cached_content_token_count"):
+                        count = getattr(metadata, field, None)
+                        if count is not None:
+                            usage[field] += count
+                return response
+
         start = perf_counter()
-        result = analyze(payload).model_dump(mode="json")
+        evaluated = (
+            analyze(payload, agent_factory=lambda profile: MeasuredAnalyzer(settings, profile))
+            if analyze is analyze_transcript_payload
+            else analyze(payload)
+        )
+        result = evaluated.model_dump(mode="json")
         reasons = score(case, payload, result)
         row.update(
             status="failed" if reasons else "passed",
@@ -127,6 +148,9 @@ def evaluate(manifest, analyze=analyze_transcript_payload):
             prompt_version=LIVE_PROMPT_VERSION,
             meeting_started_at=payload["meetingStartedAt"],
             elapsed_ms=round((perf_counter() - start) * 1000),
+            token_usage=dict(usage) or None,
+            grounded_references=grounded_references(payload, result),
+            extraction_counts=extraction_counts(case, result) if result["assistant_status"] == "completed" else None,
             transcript_segments=len(payload["segments"]),
             duration_ms=payload["segments"][-1]["end_ms"] - payload["segments"][0]["start_ms"],
             critical_failures=critical_failures(case, payload, result),
@@ -136,6 +160,37 @@ def evaluate(manifest, analyze=analyze_transcript_payload):
             )},
         )
     return rows
+
+
+def grounded_references(payload, result):
+    segments = {segment["segment_id"]: segment["text"] for segment in payload["segments"]}
+    refs = [ref for proposal in (result.get("proposal_batch") or {}).get("proposals", [])
+            for ref in proposal["source_refs"]]
+    supported = sum(
+        ref["segment_id"] in segments and
+        (not ref.get("quote") or ref["quote"] in segments[ref["segment_id"]])
+        for ref in refs
+    )
+    return {"supported": supported, "total": len(refs)}
+
+
+def extraction_counts(case, result):
+    expected = case["expected"]["proposals"]
+    actual = (result.get("proposal_batch") or {}).get("proposals", [])
+    remaining = list(actual)
+    matched = 0
+    for spec in expected:
+        match = next((proposal for proposal in remaining if proposal_matches(proposal, spec)), None)
+        if match:
+            remaining.remove(match)
+            matched += 1
+    precision = matched / len(actual) if actual else None
+    recall = matched / len(expected) if expected else None
+    return {
+        "true_positive": matched, "false_positive": len(actual) - matched, "false_negative": len(expected) - matched,
+        "precision": precision, "recall": recall,
+        "f1": (2 * matched / (len(actual) + len(expected))) if actual or expected else None,
+    }
 
 
 def critical_failures(case, payload, result):

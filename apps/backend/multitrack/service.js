@@ -43,7 +43,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       const state=store.required(id);
       return readInsightsTranscript(state,state.tracks.length?streaming.journal(id):null);
     },
-    emit:async(id,event,payload,projectId)=>{
+    emit:async(id,event,payload,projectId,audience)=>{
       const sockets=io.sockets.adapter.rooms.get(`pilot:${id}`);
       if(!sockets?.size)return;
       const record=await getMeeting(id);
@@ -52,7 +52,8 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         const client=io.sockets.sockets.get(socketId);
         const email=client?.request.session?.user?.emailId;
         if(!record.participants?.includes(email))continue;
-        const allowed=!projectId||await meetingInsights.canReadProject(projectId,email).catch(()=>false);
+        const allowed=(!audience||audience.includes(email))
+          &&(!projectId||await meetingInsights.canReadProject(projectId,email).catch(()=>false));
         if(client?.connected&&client.data.pilotMeeting===id&&client.rooms.has(`pilot:${id}`)){
           const visible=allowed?payload:{advice:null,adviceVersion:payload.advice.version};
           client.emit(event,{meetingId:id,...visible});
@@ -75,6 +76,11 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       .map(({socketId:bound,...turn})=>({...turn, mine:turn.participant_id===email}));
     const speaking=new Set((state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).map(t=>t.turn_id));
     const audible_sessions=state.tracks.filter(t=>speaking.has(t.turn_id)&&!t.closed&&!t.failure&&!t.capture_error).map(t=>t.socket_id);
+    const voice_sessions=state.phase==='OPEN'
+      ? (state.turns||[]).filter(t=>speaking.has(t.turn_id)).map(t=>t.socketId)
+      : [];
+    const recording_failures=[...(state.turns||[]).filter(t=>t.capture_start_failed).map(t=>t.participant_id),
+      ...state.tracks.filter(t=>t.capture_error||t.failure).map(t=>t.participant_id)];
     const previous=(state.turns||[]).findLast(t=>t.participant_id===email&&t.endedAt);
     const tracks=operator?status.tracks.map(t=>{
       const rawTrack=state.tracks.find(x=>x.track_id===t.track_id);
@@ -84,7 +90,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     const micOn=[...new Set((state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).map(t=>t.participant_id))];
     const waiting=[...new Set((state.turns||[]).filter(t=>t.auto&&!t.approvedAt&&!t.endedAt).map(t=>t.participant_id))];
     return {...status,mic_on:micOn,waiting,moderators:state.moderators||[],demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
-      roster:status.roster,tracks};
+      roster:status.roster,tracks,voice_sessions,recording_failures:[...new Set(recording_failures)]};
   }
   const publish=id=>{
     for(const client of io.sockets.sockets.values()) {
@@ -285,11 +291,22 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         state.primaryCapture=true;state.roster=record.participants;state.expected_participants=state.roster.length;
         state.moderators=record.moderators || [];
         state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
+        state.outputLanguage=record.outputLanguage||'vi';
         store.save(state);
       }
-      const authedState=store.authorize(r.meeting_id,e);if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');const room=`pilot:${r.meeting_id}`;const ids=[...(io.sockets.adapter.rooms.get(room)||[])].filter(id=>id!==socket.id);if(ids.some(id=>io.sockets.sockets.get(id)?.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;await socket.join(room);await socket.join(`protected:meeting:${r.meeting_id}`);socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});
+      const authedState=store.authorize(r.meeting_id,e);
+      if(socket.data.pilotMeeting&&socket.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Leave previous pilot first');
+      const room=`pilot:${r.meeting_id}`;
+      const peers=[...(io.sockets.adapter.rooms.get(room)||[])]
+        .filter(id=>id!==socket.id).map(id=>io.sockets.sockets.get(id)).filter(peer=>peer?.connected);
+      if(peers.some(peer=>peer.request.session?.user?.emailId===e))throw new CaptureError('This participant already has a connected session');
+      if(!socket.connected)throw new CaptureError('Authenticated session required',403);
+      const alreadyJoined=socket.rooms.has(room);
+      socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;
+      await socket.join(room);await socket.join(`protected:meeting:${r.meeting_id}`);
+      if(!alreadyJoined)socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});
       if(authedState.phase==='OPEN')insights?.open(r.meeting_id);
-      return {peers:ids.map(id=>({id,name:io.sockets.sockets.get(id).request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
+      return {peers:peers.map(peer=>({id:peer.id,name:peer.request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
     handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
     function changeTurn(r,action){
       const state=member(r.meeting_id);
@@ -327,6 +344,16 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         if(gap&&[gap.source_start,gap.expected_frame,gap.observed_frame].every(n=>Number.isSafeInteger(n)&&n>=0))
           t.graph_gap={source_start:gap.source_start,expected_frame:gap.expected_frame,observed_frame:gap.observed_frame,authority:'CLIENT_AUDIO_GRAPH'};
         t.capture_error=String(r.reason||'CAPTURE_FAILED').slice(0,180);store.save(state);publish(r.meeting_id);}return {};});
+    handle('pilot:capture-start-failed',r=>{
+      const state=member(r.meeting_id);
+      const turn=requireGrant(state,account(),socket.id,r.turn_id);
+      turn.capture_start_failed=true;
+      // The start may have committed on the server before its acknowledgement was lost.
+      const track=state.tracks.find(t=>t.track_id===turn.track_id);
+      if(track&&!track.closed&&!track.failure)track.capture_error||='CAPTURE_START_FAILED';
+      store.save(state);streaming.wake();publish(r.meeting_id);
+      return {};
+    });
     let probe;
     handle('pilot:clock-probe',r=>{
       member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);

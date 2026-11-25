@@ -46,6 +46,7 @@ def normalize_proposal_batch(
     segment_revisions = {
         seg.segment_id: seg.revision for seg in (transcripts or [])
     }
+    segment_texts = {seg.segment_id: seg.text for seg in (transcripts or [])}
     provisional_segment_ids = {
         seg.segment_id for seg in (transcripts or []) if not seg.is_final
     }
@@ -62,6 +63,7 @@ def normalize_proposal_batch(
             segment_id = str(item.get("segment_id") or "").strip()
             if segment_id:
                 unmapped_revisions[segment_id] = max(1, int(item.get("revision") or 1))
+                segment_texts.setdefault(segment_id, str(item.get("text") or ""))
                 if item.get("status") == "PARTIAL" or item.get("is_final") is False:
                     provisional_segment_ids.add(segment_id)
     known_task_ids = {
@@ -107,6 +109,10 @@ def normalize_proposal_batch(
             if ref.revision is not None and ref.revision != revision:
                 missing.append("source_revision")
             quote = ref.quote.strip() if ref.quote and ref.quote.strip() else None
+            if quote and seg_id in segment_texts and quote not in segment_texts[seg_id]:
+                missing.append("source_quote")
+                status = "needs_clarification"
+                continue
             refs.append(SourceRef(segment_id=seg_id, revision=revision, quote=quote))
 
         if not refs:

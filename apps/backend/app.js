@@ -21,7 +21,7 @@ import { createSoftDelete } from "./data/softDelete.js";
 import { savedAccountsRouter } from "./accounts/savedAccounts.js";
 import { accountTokens } from "./accounts/defaultTokens.js";
 import { getUser } from "./data/users.js";
-import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps } from "./actions/routes.js";
+import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps, meetingContextFor } from "./actions/routes.js";
 import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
@@ -33,6 +33,8 @@ import { chatRouter, createChat } from "./chat/service.js";
 import { createLiveAnalyzer } from "./live/analyzer.js";
 import { createRouterWorker } from "./live/routerWorker.js";
 import { createLiveStore } from "./live/store.js";
+import { createInferenceQueue } from "./live/inferenceQueue.js";
+import { fixtureModeEnabled } from "./config/fixtureMode.js";
 import { createInsightsStore } from "./live/insightsStore.js";
 import { registerLiveHandlers } from "./live/socketHandlers.js";
 import { liveRouter } from "./live/routes.js";
@@ -40,6 +42,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (fixtureModeEnabled() && process.env.NODE_ENV === "production") {
+  throw new Error("Fixture mode is unavailable in production.");
+}
 const app = express();
 app.set("trust proxy", 1);
 app.use(express.json());
@@ -58,7 +63,45 @@ const chat = createChat({
   loadMeeting: getStoredMeetId,
 });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
+const runInference = createInferenceQueue(defaultPythonRunner({ projectRoot }));
 const mediaJobs = new MediaJobs({ root: projectRoot });
+async function loadSharedMeetingContext(record, { history: includeHistory = true } = {}) {
+  const participants = record?.participants || [];
+  const meeting = meetingContextFor(record) || { title: record?.name || null };
+  const base = { meeting, tasks: [], events: [] };
+  if (participants.length) base.participant_directory = await buildMemberDirectory(participants, [], users);
+  if (!record?.projectId || !participants.length) return base;
+  const project = await (await projects()).findOne({ id: record.projectId, deletedAt: null });
+  if (!project || !participants.every((email) => canAccessProject(project, email))) return base;
+  const context = await buildWorkspaceContext(record.owner.emailId, tasks, events, {
+    projectId: project.id, meeting: record, participants, sharedParticipants: participants,
+    projectsCollection: projects, usersCollection: users, mediaCollection: media, mediaJobs,
+  });
+  if (!context.project) return base;
+  if (!includeHistory) {
+    context.project.recent_meeting_summaries = [];
+    return context;
+  }
+  const earlier = await (await meets()).find({ projectId: project.id, deletedAt: null })
+    .sort({ createdAt: -1 }).limit(12).toArray();
+  const eligible = earlier.filter((row) => row.meetId !== record.meetId
+    && participants.every((email) => row.participants?.includes(email)));
+  if (eligible.length) {
+    const recaps = await (await liveInsights()).find({ _id: { $in: eligible.map((row) => row.meetId) } }).toArray();
+    const recapById = new Map(recaps.map(({ meetingId, recap }) => [meetingId, recap]));
+    const history = eligible.flatMap((row) => {
+      const recap = recapById.get(row.meetId);
+      const summary = recap?.topics?.filter(({ sources }) => sources?.length)
+        .map(({ title, summary }) => `${title}: ${summary}`).join("\n");
+      return summary ? [{
+        media_id: `meeting:${row.meetId}`, title: row.name, meeting_started_at: row.createdAt,
+        summary: summary.slice(0, 2500), partial: recap.partial,
+      }] : [];
+    });
+    context.project.recent_meeting_summaries.push(...history);
+  }
+  return context;
+}
 const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
   linkedCollections: { tasks, events, meetings: meets } });
 mediaTrash.sweep().catch(() => { /* MongoDB not ready yet; the next start retries */ });
@@ -80,17 +123,9 @@ if (routerWorker) process.once("exit", routerWorker.close);
 const liveAnalyzer = createLiveAnalyzer({
   io,
   store: createLiveStore({ proposalsCollection: liveProposals, runsCollection: liveRuns }),
-  runJob: defaultPythonRunner({ projectRoot }),
+  runJob: runInference,
   loadMeeting: getStoredMeetId,
-  loadContext: (hostEmail, meeting) => buildWorkspaceContext(hostEmail, tasks, events, {
-    projectId: meeting?.projectId || null,
-    participants: Array.isArray(meeting?.participants) ? meeting.participants : [],
-    projectsCollection: projects,
-    usersCollection: users,
-    mediaCollection: media,
-    mediaJobs,
-    meeting,
-  }),
+  loadContext: (_hostEmail, meeting) => loadSharedMeetingContext(meeting, { history: false }),
   findOverlaps,
   profile: liveAnalysisConfig.profile,
   geminiConfigured: Boolean(process.env[liveAnalysisConfig.profile==="deep"?"DEEP_LLM_API_KEY":"FAST_LLM_API_KEY"]?.trim() || process.env.GEMINI_API_KEY?.trim()),
@@ -162,6 +197,7 @@ app.use("/media", mediaRouter({
     }),
 }));
 app.use("/actions", actionsRouter({
+  runTranscriptJob: runInference,
   taskTrash,
   tasksCollection: tasks,
   eventsCollection: events,
@@ -193,19 +229,40 @@ async function claimProjectParticipant(meeting,email){
   if(!project||!canAccessProject(project,email))return false;
   await updateStoredMeetInfo(meeting.meetId,email);return true;
 }
-const loadProject = async (id) => (await projects()).findOne({ id });
+const loadProject = async (id) => (await projects()).findOne({ id, deletedAt: null });
+app.get("/meeting/:id/brief", async (req, res) => {
+  const email = req.session?.user?.emailId;
+  if (!email) return res.sendStatus(401);
+  try {
+    const record = await getStoredMeetId(req.params.id);
+    if (!record || record.deletedAt || !record.participants?.includes(email)) return res.sendStatus(404);
+    const context = await loadSharedMeetingContext(record);
+    return res.set("Cache-Control", "no-store").json({
+      purpose: record.purpose || "",
+      participants: (record.participants || []).map((email) => context.participant_directory?.[email]?.name || email),
+      tasks: context.tasks.filter(({ status }) => status === "open").slice(0, 5).map(({ title, deadline }) => ({ title, deadline })),
+      events: context.events.filter(({ end }) => Date.parse(end) > Date.now()).slice(0, 5)
+        .map(({ title, start }) => ({ title, start })),
+      history: (context.project?.recent_meeting_summaries ?? []).slice(0, 3).map(({ title, summary, partial }) => ({ title, summary, partial })),
+    });
+  } catch {
+    return res.sendStatus(503);
+  }
+});
 const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
   store: createInsightsStore(liveInsights),
-  runJob: defaultPythonRunner({ projectRoot }),
+  runJob: runInference,
   canReadProject: async (id, email) => canAccessProject(await loadProject(id), email),
   async loadContext(meetingId) {
     const record = await getStoredMeetId(meetingId);
-    const meeting = { title: record.name || "", purpose: record.purpose || "" };
-    const project = record.projectId ? await loadProject(record.projectId).catch(() => null) : null;
-    if (!project || !record.participants?.length || !record.participants.every((email) => canAccessProject(project, email))) {
-      return { meeting };
-    }
-    return { meeting, projectId: project.id, project: { name: project.name, description: project.description || "" } };
+    const context = await loadSharedMeetingContext(record);
+    return {
+      meeting: context.meeting,
+      projectId: context.project?.id,
+      project: context.project,
+      workspace: { tasks: context.tasks, events: context.events },
+      audience: context.project ? record.participants : undefined,
+    };
   },
 } : null;
 const multiTrack = installMultiTrack(app, io, {
@@ -265,6 +322,6 @@ io.on("connect", (socket) => {
 });
 
 const port = Number(process.env.PORT || 8000);
-httpServer.listen(port, () => {
+httpServer.listen(port, fixtureModeEnabled() ? "127.0.0.1" : undefined, () => {
   console.log(`Server is listening on port ${port} localhost`);
 });

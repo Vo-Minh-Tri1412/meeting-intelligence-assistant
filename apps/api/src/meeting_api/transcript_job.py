@@ -469,9 +469,9 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
 def analyze_insights_payload(payload: dict, *, agent_factory=gemini_agent) -> dict:
     mode = payload["analysisMode"]
     if mode == "live_recap":
-        fields = ("previousRecap", "segments", "partial")
+        fields = ("previousRecap", "segments", "partial", "outputLanguage")
     elif mode == "project_advice":
-        fields = ("question", "recap", "segments", "meeting", "project")
+        fields = ("question", "recap", "segments", "meeting", "project", "workspace", "partial", "outputLanguage")
     else:
         raise ValueError(f"Unsupported live insight mode: {mode}")
     context = {key: payload[key] for key in fields if key in payload}

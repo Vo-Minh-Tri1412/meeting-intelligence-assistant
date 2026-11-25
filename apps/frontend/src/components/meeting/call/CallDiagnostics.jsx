@@ -10,6 +10,14 @@ export default function CallDiagnostics({ status, origin, meetingId, onRefresh }
   const t = useT();
   const [message, setMessage] = useState("");
   if (!status) return <p className="call-empty">{t("No data yet.")}</p>;
+  const capacity = status.storage_capacity;
+  const phase = {
+    OPEN: t("In progress"), FINALIZING: t("Saving your audio…"), FINALIZED: t("Meeting ended"),
+  }[status.phase];
+  const job = {
+    NOT_STARTED: t("Not started"), QUEUED: t("Queued"), RUNNING: t("Processing"),
+    COMPLETE: t("Complete"), FAILED: t("Failed"),
+  }[status.job?.status];
 
   const importEvidence = async (event) => {
     setMessage("");
@@ -33,11 +41,18 @@ export default function CallDiagnostics({ status, origin, meetingId, onRefresh }
   return (
     <div className="call-diag">
       <dl>
-        <dt>{t("Meeting phase")}</dt><dd>{status.phase}</dd>
-        <dt>{t("ASR job")}</dt><dd>{status.job?.status || "—"}</dd>
+        <dt>{t("Meeting phase")}</dt><dd>{phase || status.phase}</dd>
+        <dt>{t("ASR job")}</dt><dd>{job || status.job?.status || "—"}</dd>
         <dt>{t("Microphones")}</dt><dd>{status.active_microphones} / {status.mic_capacity}</dd>
         {status.streaming_startup?.status && <><dt>S01</dt><dd>{status.streaming_startup.status}</dd></>}
-        {status.storage_capacity && <><dt>{t("Storage")}</dt><dd>{JSON.stringify(status.storage_capacity)}</dd></>}
+        {capacity && <>
+          <dt>{t("Storage")}</dt>
+          <dd>{capacity.level === "EXHAUSTED"
+            ? t("Recording storage is full.")
+            : capacity.remaining_seconds == null
+              ? t("{size} MiB available for recording", { size: Math.floor(capacity.source_remaining_bytes / 1048576) })
+              : t("{minutes} min left at the current microphone rate", { minutes: Math.floor(capacity.remaining_seconds / 60) })}</dd>
+        </>}
       </dl>
       {status.job?.error && <p className="chat-error">{status.job.error}</p>}
       {status.streaming_startup?.error && <p className="chat-error">{status.streaming_startup.error}</p>}

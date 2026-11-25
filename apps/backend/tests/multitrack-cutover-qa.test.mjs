@@ -1083,10 +1083,8 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
       listRuns: async () => [],
     },
     runJob: async (payload) => {
-      const segId =
-        payload.segments?.[0]?.segment_id ||
-        payload.unmapped_segments?.[0]?.segment_id ||
-        "seg-0";
+      const source = payload.segments?.[0] || payload.unmapped_segments?.[0];
+      assert.ok(source?.text?.trim(), "The native S01 run should supply verbatim evidence.");
       return runRealPythonTranscriptPipeline(payload, {
         mockEnvelope: {
           reasoning_steps: ["Analyzed real S01 Vietnamese speech output from two independent tracks."],
@@ -1101,7 +1099,7 @@ test("Scenarios C, D, F with Native S01 Sherpa-ONNX & Missing Model Guard: Real 
               owner: "Minh Trí",
               deadline: "2026-11-28T17:00:00+07:00",
               participants: [],
-              source_refs: [{ segment_id: segId, revision: 1, quote: "Real S01 quote" }],
+            source_refs: [{ segment_id: source.segment_id, revision: source.revision, quote: source.text.trim().slice(0, 80) }],
               missing_fields: [],
               status: "ready",
             },

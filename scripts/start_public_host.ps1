@@ -128,6 +128,15 @@ if ($LanOnly) {
 }
 
 # 4. Ensure cloudflared binary and launch HTTPS tunnel (required for remote WebRTC Camera/Mic)
+$fixtureStatus = try {
+    (Invoke-WebRequest -Uri "http://127.0.0.1:$Port/user/fixture-accounts" -UseBasicParsing -TimeoutSec 5).StatusCode
+} catch {
+    if (-not $_.Exception.Response) { throw }
+    [int]$_.Exception.Response.StatusCode
+}
+if ($fixtureStatus -ne 404) {
+    throw "The backend did not confirm fixture accounts are disabled. Start the normal backend before exposing a public tunnel."
+}
 New-Item -ItemType Directory -Path $cloudflaredDir -Force | Out-Null
 if (-not (Test-Path -LiteralPath $cloudflaredExe)) {
     Write-Host "[4/4] Downloading Cloudflare Tunnel binary (cloudflared.exe)..."
