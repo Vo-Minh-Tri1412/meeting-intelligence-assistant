@@ -64,6 +64,14 @@ export const corsConfig = {
   credentials: true,
 };
 
+export function httpCorsConfig(req, callback) {
+  // Production serves the SPA and API together, including on custom ports.
+  const origin = req.headers.origin;
+  const protocol = req.protocol || (req.socket?.encrypted ? "https" : "http");
+  const self = `${protocol}://${req.headers.host}`;
+  callback(null, origin === self ? { credentials: true, origin: true } : corsConfig);
+}
+
 const routerBundle = process.env.LIVE_ROUTER_BUNDLE || "";
 const routerMode = process.env.LIVE_ROUTER_MODE;
 

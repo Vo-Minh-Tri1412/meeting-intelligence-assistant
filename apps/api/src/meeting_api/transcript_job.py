@@ -469,7 +469,7 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
 def analyze_insights_payload(payload: dict, *, agent_factory=gemini_agent) -> dict:
     mode = payload["analysisMode"]
     if mode == "live_recap":
-        fields = ("previousRecap", "segments", "partial", "outputLanguage")
+        fields = ("previousRecap", "segments", "partial", "outputLanguage", "agenda")
     elif mode == "project_advice":
         fields = ("question", "recap", "segments", "meeting", "project", "workspace", "partial", "outputLanguage")
     else:

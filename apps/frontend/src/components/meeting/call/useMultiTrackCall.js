@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { MultiTrackCapture, request } from "../../../hooks/multiTrackCapture.js";
 import { resolveBackendOrigin } from "../../../service/backendOrigin";
 import { applyLiveStreamingEvents } from "../liveAsrDemoState.mjs";
 import { mediaErrorKey, myTurn } from "./callModel.mjs";
+import { createDailyTransport, DAILY_BILLING_REQUIRED } from "./dailyTransport.js";
 
 const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 const VIDEO = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -15,9 +16,11 @@ const ENDED = ["FINALIZING", "FINALIZED"];
  *  - microphone on: asks for a speaking grant (`pilot:open-mic`, automatic while a mic slot is free),
  *    records the local mic for the ASR and sends it to the room; mic off flushes and ends the turn.
  */
-export function useMultiTrackCall(meetingId) {
+export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
+  const usesDaily = mediaTransport === "daily";
   const origin = resolveBackendOrigin();
   const socketRef = useRef(null);
+  const dailyRef = useRef(null);
   const peersRef = useRef(new Map());
   const rtcRef = useRef({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
   const micStreamRef = useRef(null);
@@ -39,6 +42,7 @@ export function useMultiTrackCall(meetingId) {
   const [ended, setEnded] = useState(false);
   const [status, setStatus] = useState(null);
   const [peers, setPeers] = useState([]);
+  const [dailyParticipants, setDailyParticipants] = useState([]);
   const [micWanted, setMicWanted] = useState(false);
   const [micStream, setMicStream] = useState(null);
   const [camOn, setCamOn] = useState(false);
@@ -61,7 +65,16 @@ export function useMultiTrackCall(meetingId) {
       if (tr.sender.track !== track) void tr.sender.replaceTrack(track).catch(() => {});
     }
   };
-  const syncAll = () => { for (const p of peersRef.current.values()) syncSenders(p); };
+  const syncAll = () => {
+    if (usesDaily) dailyRef.current?.sync(sendAudioRef.current, camStreamRef.current?.getVideoTracks()[0] || null);
+    else for (const p of peersRef.current.values()) syncSenders(p);
+  };
+  const stopDaily = () => {
+    const transport = dailyRef.current;
+    dailyRef.current = null;
+    setDailyParticipants([]);
+    return transport?.destroy();
+  };
 
   const signal = async (to, payload) => {
     const socket = socketRef.current;
@@ -267,17 +280,49 @@ export function useMultiTrackCall(meetingId) {
     const socket = socketRef.current;
     if (!socket?.connected) throw new Error("Not connected to the server yet.");
     const socketId = socket.id;
-    const reply = await request(socket, "pilot:join", { meeting_id: meetingId });
+    const reply = await request(socket, "pilot:join", { meeting_id: meetingId, daily_media: usesDaily });
     if (socket.id !== socketId) return;
+    if ((reply.media_transport === "daily") !== usesDaily) throw Error("Reload the meeting to use Daily media.");
+    if (usesDaily && !ENDED.includes(reply.status?.phase)) {
+      const credential = await request(socket, "pilot:media-token", { meeting_id: meetingId }, 18_000);
+      const { default: Daily } = await import("@daily-co/daily-js");
+      if (socket.id !== socketId) return;
+      await stopDaily();
+      if (socket.id !== socketId) return;
+      const transport = createDailyTransport(Daily.createCallObject({ allowMultipleCallInstances: true }), {
+        onParticipants: setDailyParticipants,
+        onLost: (reason) => {
+          if (reason === DAILY_BILLING_REQUIRED) {
+            setError(reason);
+            void closeMic();
+            return;
+          }
+          setError("Daily disconnected. Reconnecting to the meeting…");
+          if (joinedRef.current && socket.connected) socket.disconnect().connect();
+        },
+        onError: () => setError("Daily could not send audio or video. Toggle the device to retry."),
+      });
+      dailyRef.current = transport;
+      try {
+        await transport.join(credential);
+      } catch (error) {
+        if (dailyRef.current === transport) await stopDaily();
+        if (socket.id === socketId) throw Error(error.message === DAILY_BILLING_REQUIRED
+          ? error.message : "Could not connect to Daily. Try joining again.");
+        return;
+      }
+      if (socket.id !== socketId || dailyRef.current !== transport) return;
+      transport.sync(sendAudioRef.current, camStreamRef.current?.getVideoTracks()[0] || null);
+    }
     joinedRef.current = true;
     setJoined(true);
     setJoinVersion((version) => version + 1);
-    setStatus(reply.status);
+    if (!usesDaily) setStatus(reply.status);
     setError("");
     if (ENDED.includes(reply.status?.phase)) { setEnded(true); return reply.status; }
     if (wantMicRef.current) void openMic().catch((e) => { setError(e.message); void closeMic(); });
     return reply.status;
-  }, [meetingId, openMic, closeMic]);
+  }, [meetingId, openMic, closeMic, usesDaily]);
 
   useEffect(() => {
     const socket = io(origin, { withCredentials: true });
@@ -298,7 +343,8 @@ export function useMultiTrackCall(meetingId) {
           if (socket.id === socketId) setConnected(true);
         } catch (error) {
           if (socket.id !== socketId) return;
-          if (Date.now() < deadline && /already has a connected session|acknowledgement timeout/.test(error.message)) {
+          setError(error.message);
+          if (Date.now() < deadline && /already has a connected session|acknowledgement timeout|Could not connect to Daily/.test(error.message)) {
             retryTimer = window.setTimeout(rejoin, 1500);
           } else {
             setError(error.message);
@@ -313,6 +359,7 @@ export function useMultiTrackCall(meetingId) {
     });
     // Existing members call the newcomer.
     socket.on("pilot:peer-joined", ({ id, name }) => {
+      if (usesDaily) return;
       if (departed.has(id) || peersRef.current.has(id)) return;
       const peer = createPeer(id, name, true);
       void sendOffer(peer).catch((error) => {
@@ -320,10 +367,12 @@ export function useMultiTrackCall(meetingId) {
       });
     });
     socket.on("pilot:peer-left", ({ id }) => {
+      if (usesDaily) return;
       departed.add(id);
       dropPeer(id);
     });
     socket.on("pilot:signal", ({ from, name, signal: sig }) => {
+      if (usesDaily) return;
       if (departed.has(from)) return;
       const p = createPeer(from, name, false);
       p.incoming = p.incoming.then(async () => {
@@ -365,6 +414,7 @@ export function useMultiTrackCall(meetingId) {
       turnRef.current = null;
       startedTurnRef.current = null;
       setCapturePhase("IDLE");
+      void stopDaily();
       dropAllPeers();
       if (reason === "io server disconnect" && joinedRef.current) socket.connect();
     });
@@ -376,13 +426,14 @@ export function useMultiTrackCall(meetingId) {
       const capture = captureRef.current;
       captureRef.current = null;
       capture?.dispose();
+      void stopDaily();
       socket.disconnect();
       dropAllPeers();
       micStreamRef.current?.getTracks().forEach((t) => t.stop());
       camStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meetingId]);
+  }, [meetingId, usesDaily]);
 
   // Backup status refresh + live transcript (everyone in the call may read it).
   const mergeTranscript = useCallback((data) => {
@@ -431,10 +482,19 @@ export function useMultiTrackCall(meetingId) {
   const leave = useCallback(async () => {
     joinedRef.current = false;
     await closeMic();
+    await stopDaily();
     camStreamRef.current?.getTracks().forEach((t) => t.stop());
     camStreamRef.current = null;
     socketRef.current?.disconnect();
   }, [closeMic]);
+
+  const dailyPeers = useMemo(() => {
+    const admitted = new Map((status?.media_peers || []).map((peer) => [peer.userId, peer]));
+    return dailyParticipants.flatMap((participant) => {
+      const peer = admitted.get(participant.userId);
+      return peer ? [{ id: peer.id, name: peer.name, stream: participant.stream }] : [];
+    });
+  }, [dailyParticipants, status?.media_peers]);
 
   /** Host: end the meeting for everyone (each client saves its last audio first). */
   const endForAll = useCallback(async () => {
@@ -442,6 +502,7 @@ export function useMultiTrackCall(meetingId) {
   }, [meetingId]);
 
   const revokeMic = useCallback((turnId) => request(socketRef.current, "pilot:end-turn", { meeting_id: meetingId, turn_id: turnId }), [meetingId]);
+  const bookmark = useCallback(() => request(socketRef.current, "pilot:highlight", { meeting_id: meetingId }), [meetingId]);
 
   const setModerator = useCallback(async (email, enabled) => {
     const res = await fetch(`${origin}/meeting/${meetingId}/moderators`, {
@@ -452,9 +513,9 @@ export function useMultiTrackCall(meetingId) {
   }, [meetingId, origin]);
 
   return {
-    origin, socketRef, connected, rtcEnabled, joined, joinVersion, ended, status, peers, transcript, asrProgress, loadTranscriptSegment,
+    origin, socketRef, connected, rtcEnabled, joined, joinVersion, ended, status, peers: usesDaily ? dailyPeers : peers, transcript, asrProgress, loadTranscriptSegment,
     micWanted, micStream, camOn, camStream, capturePhase, error, setError, notice, setNotice,
-    join, toggleMic, toggleCam, leave, endForAll, revokeMic, setModerator,
+    join, toggleMic, toggleCam, leave, endForAll, revokeMic, setModerator, bookmark,
     turn: myTurn(status),
   };
 }

@@ -1,12 +1,13 @@
 import { useT } from "../../../i18n/I18nProvider";
 
-export default function ProjectAdvice({ advice }) {
+export default function ProjectAdvice({ advice, enabled }) {
   const t = useT();
-  const hint = t("Say “Trợ lý ơi” followed by your project question.");
-  if (!advice) return <p className="live-empty">{hint}</p>;
 
   return (
     <div className="meeting-insight project-advice" aria-live="polite">
+      {!enabled && <p>{t("The meeting assistant is disabled on this server.")}</p>}
+      {enabled && <p>{t("Say “Trợ lý ơi” or “AI ơi”, ask your question, then pause briefly.")}</p>}
+      {advice && <>
       {advice.question && <section><h3>{t("Question heard")}</h3><p>{advice.question}</p></section>}
       {advice.status === "processing" && <p>{t("Analyzing the question…")}</p>}
       {advice.status === "needs_request" && <p>{t("What would you like me to analyze or suggest?")}</p>}
@@ -19,6 +20,7 @@ export default function ProjectAdvice({ advice }) {
           <p><strong>{t("First step")}</strong> {direction.first_step}</p>
         </section>
       ))}
+      </>}
     </div>
   );
 }

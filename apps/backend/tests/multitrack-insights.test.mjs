@@ -127,7 +127,7 @@ test("join, late recap sync, transcript evidence and spoken advice work across M
     journal.commit(mic, result, seq, through, "RUNNING");
     capture.streaming.onCommitted(meetingId, { track: mic, result, eof: false });
   };
-  commit(track, 2, [utterance("request", "Trợ lý ơi, phân tích giúp", 20000, 40000)], 40000);
+  commit(track, 2, [utterance("request", "AI AI ơi, phân tích giúp", 20000, 40000)], 40000);
   commit(secondMic, 1, [utterance("guest", "Đội đang cân nhắc chi phí triển khai.", 33000, 43000)], 46000);
   commit(track, 3, [utterance("suffix", "nên cải thiện phụ đề hay thêm hỏi đáp?", 42000, 64000)], 96000);
   const [hostAnswer, guestAnswer] = await Promise.all(awaiting);

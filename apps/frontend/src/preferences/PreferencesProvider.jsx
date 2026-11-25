@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { useAuth } from "../components/conextAPI/authContext";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -40,18 +40,24 @@ export function PreferencesProvider({ children }) {
   const systemReduce = useMediaQuery("(prefers-reduced-motion: reduce)");
   const saveTimer = useRef(null);
   const pending = useRef(null);
-  const remoteLoaded = useRef(false);
+  const changedLocally = useRef(false);
+  const saving = useRef(false);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async function flushLatest() {
+    if (saving.current) return;
     const value = pending.current;
     pending.current = null;
     if (!value) return;
+    saving.current = true;
     setSaveState("saving");
     try {
       await savePreferences(value);
       setSaveState("saved");
     } catch {
       setSaveState("error");
+    } finally {
+      saving.current = false;
+      if (pending.current) void flushLatest();
     }
   }, []);
 
@@ -66,14 +72,13 @@ export function PreferencesProvider({ children }) {
   // but always starts in English (the language is a per-account choice).
   useEffect(() => {
     if (!loggedIn) {
-      remoteLoaded.current = false;
+      changedLocally.current = false;
       return undefined;
     }
     let cancelled = false;
     fetchPreferences()
       .then((remote) => {
-        if (cancelled) return;
-        remoteLoaded.current = true;
+        if (cancelled || changedLocally.current) return;
         if (Object.keys(remote).length) {
           const next = normalizePrefs(remote);
           setPrefs(next);
@@ -92,6 +97,7 @@ export function PreferencesProvider({ children }) {
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
 
   const update = useCallback((patch) => {
+    changedLocally.current = true;
     setPrefs((prev) => {
       const next = mergePrefs(prev, patch);
       writeCache(next);
@@ -101,6 +107,7 @@ export function PreferencesProvider({ children }) {
   }, [scheduleSave]);
 
   const reset = useCallback(() => {
+    changedLocally.current = true;
     const next = normalizePrefs(DEFAULT_PREFS);
     setPrefs(next);
     writeCache(next);
@@ -112,7 +119,7 @@ export function PreferencesProvider({ children }) {
   const reducedMotion = resolveReducedMotion(prefs.motion, systemReduce);
 
   // Apply the web theme to <html> so daisyUI, Tailwind and plain CSS all follow it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = webMode === "dark" ? "meeting-dark" : "meeting";
     root.dataset.miaMode = webMode;

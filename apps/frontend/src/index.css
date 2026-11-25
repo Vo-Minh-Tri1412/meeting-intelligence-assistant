@@ -145,6 +145,13 @@
     @apply mt-5 text-center text-sm text-slate-300;
   }
 
+  .auth-tour {
+    @apply mt-3 rounded-2xl border border-cyan-200/20 bg-slate-950/30 px-3 py-2 text-sm text-cyan-100;
+  }
+
+  .auth-tour summary { @apply cursor-pointer rounded p-1 hover:text-white focus-visible:outline-cyan-300; }
+  .auth-tour video { @apply mt-2 w-full rounded-xl bg-slate-950; }
+
   .auth-link {
     @apply font-semibold text-cyan-300 underline decoration-cyan-400/40 underline-offset-4 transition hover:text-cyan-200;
   }

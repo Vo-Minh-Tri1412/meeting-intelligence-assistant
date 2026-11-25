@@ -21,7 +21,8 @@ import {rtcConfig} from './rtcConfig.js';
 import {displayGroups} from './displayGroups.js';
 import {createMeetingInsights} from '../live/insights.js';
 import {readInsightsTranscript} from './insightsTranscript.js';
-export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,meetingInsights=null,mlConsumerOptions={},onJobStatus=null}={}){
+import {dailyUserId} from './dailyMedia.js';
+export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,meetingInsights=null,mlConsumerOptions={},onJobStatus=null,dailyMedia=null}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
   if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
   rtcConfig('configuration-validation');
@@ -41,7 +42,10 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     isActive:id=>Boolean(io.sockets.adapter.rooms.get(`pilot:${id}`)?.size)&&isOpen(id),
     readTranscript:id=>{
       const state=store.required(id);
-      return readInsightsTranscript(state,state.tracks.length?streaming.journal(id):null);
+      return {
+        ...readInsightsTranscript(state,state.tracks.length?streaming.journal(id):null),
+        agenda: state.agenda || [],
+      };
     },
     emit:async(id,event,payload,projectId,audience)=>{
       const sockets=io.sockets.adapter.rooms.get(`pilot:${id}`);
@@ -61,9 +65,35 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       }
     },
   });
-  const streaming=new StreamingWorker(store,root,2*serverMicCapacity,{onCommitted:insights?(id,update)=>{
-    if(store.load(id)?.roster.includes(update.track.participant_id))insights.onCommitted(id,update);
-  }:undefined});
+  function addHighlight(state, { id, segmentId = null, author, timeMs }) {
+    const highlights = state.highlights ??= [];
+    const existing = highlights.find((row) => row.id === id);
+    if (existing) return existing;
+    if (highlights.length >= 100) throw new CaptureError("This meeting has reached its highlight limit.");
+    const highlight = { id, segmentId, author, timeMs, createdAt: new Date().toISOString() };
+    highlights.push(highlight);
+    store.save(state);
+    return highlight;
+  }
+  const streaming=new StreamingWorker(store,root,2*serverMicCapacity,{onCommitted:(id,update)=>{
+    const state = store.load(id);
+    if (state?.phase !== 'OPEN' || !state.roster.includes(update.track.participant_id)) return;
+    const { track, result } = update;
+    let changed = false;
+    for (const row of result.rows) {
+      const spoken = row.text?.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d").trim();
+      if (row.status !== "FINAL" || row.disposition === "RETRACTED"
+        || !/^(?:tro l[yi] oi[ ,]+|ai oi[ ,]+)?(?:danh dau doan nay|ghim doan nay|bookmark this)[.!?]*$/.test(spoken || "")) continue;
+      const segmentId = `${track.track_id}:${row.key}`;
+      if (state.highlights?.some(({ id }) => id === segmentId) || (state.highlights?.length ?? 0) >= 100) continue;
+      const clock = project(state, track, row.source_sample_start, row.source_sample_end);
+      addHighlight(state, { id: segmentId, segmentId, author: track.participant_id,
+        timeMs: Math.max(0, Math.round(clock.start_ms ?? Date.parse(track.created_at) - Date.parse(state.created_at))) });
+      changed = true;
+    }
+    if (changed) publish(id);
+    insights?.onCommitted(id,update);
+  }});
   store.streaming=streaming;
   if(process.env.MULTITRACK_S01_PREWARM==='true')streaming.prewarm();
   streaming.recoverCommitted();
@@ -89,8 +119,16 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     }):status.tracks.filter(t=>t.participant_id===email);
     const micOn=[...new Set((state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).map(t=>t.participant_id))];
     const waiting=[...new Set((state.turns||[]).filter(t=>t.auto&&!t.approvedAt&&!t.endedAt).map(t=>t.participant_id))];
+    const mediaPeers=state.mediaTransport==='daily'
+      ? [...(io.sockets.adapter.rooms.get(`pilot:${id}`)||[])].flatMap(socketId=>{
+        const client=io.sockets.sockets.get(socketId);
+        const name=client?.request.session?.user?.emailId;
+        return client?.connected&&state.roster.includes(name)?[{id:socketId,name,userId:dailyUserId(id,socketId)}]:[];
+      })
+      : undefined;
     return {...status,mic_on:micOn,waiting,moderators:state.moderators||[],demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
-      roster:status.roster,tracks,voice_sessions,recording_failures:[...new Set(recording_failures)]};
+      roster:status.roster,tracks,voice_sessions,recording_failures:[...new Set(recording_failures)],media_peers:mediaPeers,
+      highlights:state.highlights||[]};
   }
   const publish=id=>{
     for(const client of io.sockets.sockets.values()) {
@@ -283,7 +321,8 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     const handle=(event,fn)=>socket.on(event,async(req,reply)=>{try{if(!req||JSON.stringify({...req,pcm:undefined}).length>8192)throw new CaptureError('Control too large',400);const result=await fn(req);reply?.({type:'OK',...result});}catch(e){reply?.({type:'FAILED',message:e.message});}});
     handle('pilot:join',async r=>{const e=account();
       let record=await getMeeting(r.meeting_id);
-      if(record.captureMode!=='MULTITRACK')throw Error('Meeting does not accept multi-track capture');
+      if(record?.captureMode!=='MULTITRACK'||record.deletedAt)throw Error('Meeting does not accept multi-track capture');
+      if(record.mediaTransport==='daily'&&r.daily_media!==true)throw Error('Reload the meeting to use Daily media.');
       if(record.captureMode==='MULTITRACK'){
         if(!record.participants?.includes(e)&&record.projectId&&await claimProjectParticipant?.(record,e))record=await getMeeting(r.meeting_id);
         if(!record.participants?.includes(e)) throw Error('Join the meeting before connecting');
@@ -292,6 +331,8 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         state.moderators=record.moderators || [];
         state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
         state.outputLanguage=record.outputLanguage||'vi';
+        state.agenda=record.agenda||[];
+        state.mediaTransport=record.mediaTransport==='daily'?'daily':'mesh';
         store.save(state);
       }
       const authedState=store.authorize(r.meeting_id,e);
@@ -304,10 +345,32 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       const alreadyJoined=socket.rooms.has(room);
       socket.data.pilotMeeting=r.meeting_id;socket.data.meetingName=e;
       await socket.join(room);await socket.join(`protected:meeting:${r.meeting_id}`);
-      if(!alreadyJoined)socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});
+      if(authedState.mediaTransport==='daily')publish(r.meeting_id);
+      else if(!alreadyJoined)socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});
       if(authedState.phase==='OPEN')insights?.open(r.meeting_id);
-      return {peers:peers.map(peer=>({id:peer.id,name:peer.request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id)};});
-    handle('pilot:signal',r=>{member(r.meeting_id);const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
+      return {peers:peers.map(peer=>({id:peer.id,name:peer.request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id),media_transport:authedState.mediaTransport};});
+    handle('pilot:media-token',async r=>{
+      const state=member(r.meeting_id);
+      if(state.mediaTransport!=='daily'||state.phase!=='OPEN'||!dailyMedia)throw Error('Daily media is unavailable for this meeting.');
+      const {url,token}=await dailyMedia.authorize(r.meeting_id,socket.id).catch(()=>{
+        throw Error('Could not connect to Daily. Try joining again.');
+      });
+      member(r.meeting_id);
+      if(state.phase!=='OPEN')throw Error('Meeting is closed');
+      return {url,token};
+    });
+    handle('pilot:highlight',r=>{
+      const state=member(r.meeting_id);
+      if(state.phase!=='OPEN')throw Error('The meeting is closed.');
+      const author=account();
+      const last=state.highlights?.findLast(item=>item.author===author);
+      if(last&&Date.now()-Date.parse(last.createdAt)<1500)return {highlight:last};
+      const highlight=addHighlight(state,{id:randomUUID(),author,
+        timeMs:Math.max(0,Date.now()-Date.parse(state.created_at))});
+      publish(r.meeting_id);
+      return {highlight};
+    });
+    handle('pilot:signal',r=>{const state=member(r.meeting_id);if(state.mediaTransport==='daily')throw Error('This meeting uses Daily media.');const other=io.sockets.sockets.get(r.to);if(!other||other.data.pilotMeeting!==r.meeting_id)throw new CaptureError('Unauthorized signaling recipient',403);other.emit('pilot:signal',{from:socket.id,name:account(),signal:r.signal});return {};});
     function changeTurn(r,action){
       const state=member(r.meeting_id);
       const turn=action(state,account());
@@ -375,7 +438,9 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     });
     handle('pilot:anchor',r=>{member(r.meeting_id);store.anchor(r.meeting_id,r.track_id,account(),socket.id,r.anchor);return {};});
     handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');promote(state);store.save(state);}streaming?.wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
-    handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());state.end_requested_by??=account();const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
+    handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());const wasOpen=state.phase==='OPEN';state.end_requested_by??=account();const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);
+      if(wasOpen&&s.mediaTransport==='daily')void dailyMedia?.close(r.meeting_id).catch(()=>console.warn('[daily] Media room cleanup failed'));
+      if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
     socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');promote(state);store.save(state);}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});streaming?.wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
   }
   return {enabled:true,store,jobs,liveDemo,mlConsumer,insights,register,close(){insights?.close();streaming.onClosed=()=>{store.closeIndexes();void store.closeWriters().finally(releaseRoot);};streaming.close();clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);}};
