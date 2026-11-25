@@ -36,6 +36,10 @@ npm --prefix apps/frontend run dev
 ```
 
 No MongoDB or Redis server is required in this mode. Data is reset whenever the backend starts.
+To publish the built app through a temporary Cloudflare HTTPS tunnel without starting MongoDB, run
+`.\scripts\start_public_host.ps1 -FixtureMode -SkipBuild -Detach`. The tunnel exposes the web app,
+but does not proxy mediasoup's UDP/TCP ports; remote meeting media needs separate public media
+networking.
 
 Test accounts:
 

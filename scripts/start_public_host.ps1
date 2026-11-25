@@ -3,6 +3,7 @@ param(
     [switch]$SkipBuild,
     [switch]$LanOnly,
     [switch]$Detach,
+    [switch]$FixtureMode,
     [switch]$Stop
 )
 
@@ -78,35 +79,40 @@ if (-not $SkipBuild -or -not (Test-Path -LiteralPath $distIndex)) {
     Write-Host "[1/4] Reusing existing frontend build at apps/frontend/dist."
 }
 
-# 2. Ensure local MongoDB is running on 127.0.0.1:27017
-if (-not (Test-TcpPort '127.0.0.1' 27017)) {
-    Write-Host "[2/4] Starting local MongoDB on 127.0.0.1:27017..."
-    $mongodExe = Find-MongodExe
-    if (-not $mongodExe) {
-        throw "MongoDB is not listening on 127.0.0.1:27017 and mongod.exe was not found. Start MongoDB or set MONGO_URI in .env."
-    }
-    New-Item -ItemType Directory -Path $mongoData -Force | Out-Null
-    $mongoProc = Start-Process -FilePath $mongodExe -ArgumentList @(
-        '--bind_ip', '127.0.0.1',
-        '--port', '27017',
-        '--dbpath', $mongoData,
-        '--logpath', (Join-Path $mongoRuntime 'mongod.log'),
-        '--logappend'
-    ) -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru
-    [System.IO.File]::WriteAllText((Join-Path $hostRuntime 'mongod.pid'), "$($mongoProc.Id)")
-    for ($i = 0; $i -lt 25; $i++) {
-        if (Test-TcpPort '127.0.0.1' 27017) { break }
-        Start-Sleep -Milliseconds 300
-    }
+if ($FixtureMode) {
+    Write-Host "[2/4] MongoDB skipped; using in-memory fixture accounts and meetings."
 } else {
-    Write-Host "[2/4] MongoDB is online at 127.0.0.1:27017."
+    # 2. Ensure local MongoDB is running on 127.0.0.1:27017
+    if (-not (Test-TcpPort '127.0.0.1' 27017)) {
+        Write-Host "[2/4] Starting local MongoDB on 127.0.0.1:27017..."
+        $mongodExe = Find-MongodExe
+        if (-not $mongodExe) {
+            throw "MongoDB is not listening on 127.0.0.1:27017 and mongod.exe was not found. Start MongoDB or use -FixtureMode."
+        }
+        New-Item -ItemType Directory -Path $mongoData -Force | Out-Null
+        $mongoProc = Start-Process -FilePath $mongodExe -ArgumentList @(
+            '--bind_ip', '127.0.0.1',
+            '--port', '27017',
+            '--dbpath', $mongoData,
+            '--logpath', (Join-Path $mongoRuntime 'mongod.log'),
+            '--logappend'
+        ) -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru
+        [System.IO.File]::WriteAllText((Join-Path $hostRuntime 'mongod.pid'), "$($mongoProc.Id)")
+        for ($i = 0; $i -lt 25; $i++) {
+            if (Test-TcpPort '127.0.0.1' 27017) { break }
+            Start-Sleep -Milliseconds 300
+        }
+    } else {
+        Write-Host "[2/4] MongoDB is online at 127.0.0.1:27017."
+    }
 }
 
 # 3. Ensure single-port Express + Socket.IO server is running on $Port
 if (-not (Test-TcpPort '127.0.0.1' $Port)) {
     Write-Host "[3/4] Starting single-port Express + WebRTC host on port $Port..."
     $env:PORT = "$Port"
-    $backendProc = Start-Process -FilePath 'node' -ArgumentList @('apps/backend/app.js') `
+    $backendEntry = if ($FixtureMode) { 'apps/backend/scripts/start-fixture.js' } else { 'apps/backend/app.js' }
+    $backendProc = Start-Process -FilePath 'node' -ArgumentList @($backendEntry) `
         -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $hostRuntime 'backend.stdout.log') `
         -RedirectStandardError (Join-Path $hostRuntime 'backend.stderr.log')
@@ -127,7 +133,8 @@ if ($LanOnly) {
     exit 0
 }
 
-# 4. Ensure cloudflared binary and launch HTTPS tunnel (required for remote WebRTC Camera/Mic)
+# 4. Ensure cloudflared binary and launch HTTPS tunnel (secures remote browser access).
+# Cloudflare's quick HTTP tunnel does not proxy mediasoup UDP/TCP media ports.
 New-Item -ItemType Directory -Path $cloudflaredDir -Force | Out-Null
 if (-not (Test-Path -LiteralPath $cloudflaredExe)) {
     Write-Host "[4/4] Downloading Cloudflare Tunnel binary (cloudflared.exe)..."
@@ -176,6 +183,12 @@ Write-Host " Meeting Intelligence Self-Hosted Server Is LIVE"
 Write-Host " Local URL  : http://localhost:$Port"
 Write-Host " Public URL : $publicUrl"
 Write-Host " Stop Host  : .\scripts\start_public_host.ps1 -Stop"
+if ($FixtureMode) {
+    Write-Host " Mode       : MongoDB-free fixtures (data resets on restart)"
+    Write-Host " Test login : aaa@test.local / aaa, bbb@test.local / bbb, ccc@test.local / ccc"
+    Write-Host " Meeting    : 11111111-1111-4111-8111-111111111111 / 123456"
+}
+Write-Host " Media note : remote calls require public mediasoup UDP/TCP ports; the HTTP tunnel does not carry media."
 Write-Host "================================================================"
 
 if (-not $Detach) {

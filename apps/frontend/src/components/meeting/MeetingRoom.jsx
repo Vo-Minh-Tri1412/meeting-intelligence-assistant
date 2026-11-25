@@ -33,6 +33,7 @@ import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
 import { createSocketReconnectPolicy } from "./connectionRecovery.js";
 import { connectMediasoupMedia } from "./mediasoupMedia.js";
+import { useSpeakingIndicator } from "../../hooks/useSpeakingIndicator.js";
 
 const LAYOUT_BUTTONS = [
   { preset: "side", label: "Video left, panel right", Icon: PanelRight },
@@ -71,6 +72,7 @@ function RemoteTile({
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasLiveVideo, setHasLiveVideo] = useState(false);
+  const isSpeaking = useSpeakingIndicator(peer.stream);
   const setAudioElement = useCallback((element) => {
     if (audioRef.current) remoteAudioElementsRef.current.delete(audioRef.current);
     audioRef.current = element;
@@ -121,7 +123,7 @@ function RemoteTile({
   const sub = peer.displayName && peer.name && peer.displayName !== peer.name ? peer.name : "";
 
   return (
-    <div className="video-tile">
+    <div className={`video-tile${isSpeaking ? " speaking" : ""}`}>
       <video
         ref={videoRef}
         autoPlay
@@ -225,6 +227,7 @@ function MeetingRoom() {
   const soundOn = prefs.notifications.sound;
 
   const capture = useMeetingCapture();
+  const isSelfSpeaking = useSpeakingIndicator(localStreamRef.current, micEnabled);
 
   // Load account profile + meeting metadata for pre-join lobby
   useEffect(() => {
@@ -1240,7 +1243,7 @@ function MeetingRoom() {
         panels={panels}
         stage={(
           <main className={`video-grid tiles-${tileCount}`}>
-            <div className="video-tile">
+            <div className={`video-tile${isSelfSpeaking ? " speaking" : ""}`}>
               <video
                 ref={attachLocalVideo}
                 autoPlay

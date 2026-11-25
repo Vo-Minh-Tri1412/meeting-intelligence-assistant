@@ -32,24 +32,52 @@ export async function createMeetingMediaServer({
   createWorker = mediasoup.createWorker,
   listenIp = process.env.MEDIASOUP_LISTEN_IP?.trim() || "127.0.0.1",
   announcedAddress = process.env.MEDIASOUP_ANNOUNCED_ADDRESS?.trim() || "",
+  announcedPort = Number(process.env.MEDIASOUP_ANNOUNCED_PORT || 0) || null,
+  webRtcPort = Number(process.env.MEDIASOUP_PORT || process.env.MEDIASOUP_WEBRTC_PORT || 0) || null,
   rtcMinPort = Number(process.env.MEDIASOUP_RTC_MIN_PORT || 40000),
   rtcMaxPort = Number(process.env.MEDIASOUP_RTC_MAX_PORT || 49999),
 } = {}) {
   if (!io) throw new Error("Socket.IO server is required for meeting media.");
-  if (!Number.isInteger(rtcMinPort) || !Number.isInteger(rtcMaxPort) || rtcMinPort < 1 || rtcMaxPort <= rtcMinPort) {
+  if (webRtcPort && (!Number.isInteger(webRtcPort) || webRtcPort < 1 || webRtcPort > 65535)) {
+    throw new Error("Invalid mediasoup WebRTC port.");
+  }
+  if (announcedPort && (!Number.isInteger(announcedPort) || announcedPort < 1 || announcedPort > 65535)) {
+    throw new Error("Invalid mediasoup announced port.");
+  }
+  if (!webRtcPort && (!Number.isInteger(rtcMinPort) || !Number.isInteger(rtcMaxPort) || rtcMinPort < 1 || rtcMaxPort <= rtcMinPort)) {
     throw new Error("Invalid mediasoup RTC port range.");
   }
   if (["0.0.0.0", "::"].includes(listenIp) && !announcedAddress) {
     throw new Error("MEDIASOUP_ANNOUNCED_ADDRESS is required when binding mediasoup to a wildcard IP.");
   }
 
-  const worker = await createWorker({ rtcMinPort, rtcMaxPort });
+  const worker = await createWorker(webRtcPort ? {} : { rtcMinPort, rtcMaxPort });
+  let webRtcServer = null;
+  if (webRtcPort && typeof worker.createWebRtcServer === "function") {
+    const listenInfos = [
+      {
+        protocol: "udp",
+        ip: listenIp,
+        port: webRtcPort,
+        ...(announcedAddress ? { announcedAddress } : {}),
+      },
+      {
+        protocol: "tcp",
+        ip: listenIp,
+        port: webRtcPort,
+        ...(announcedAddress ? { announcedAddress } : {}),
+      },
+    ];
+    webRtcServer = await worker.createWebRtcServer({ listenInfos });
+    logger.info?.(`[mediasoup] Single-port WebRtcServer listening on ${listenIp}:${webRtcPort} (announced: ${announcedAddress || listenIp}${announcedPort ? `:${announcedPort}` : ""})`);
+  }
   const rooms = new Map();
   const peersBySocket = new Map();
   let workerAvailable = true;
 
   worker.on("died", (error) => {
     workerAvailable = false;
+    webRtcServer = null;
     logger.error?.(`[mediasoup] Worker died: ${error?.message || "unknown error"}`);
     for (const peer of peersBySocket.values()) {
       peer.socket.emit("meeting:media:error", {

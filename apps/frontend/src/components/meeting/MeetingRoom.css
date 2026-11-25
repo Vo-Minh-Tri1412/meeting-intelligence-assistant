@@ -155,6 +155,12 @@
   overflow: hidden;
   display: grid;
   place-items: center;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.video-tile.speaking {
+  border-color: #23a55a;
+  box-shadow: 0 0 0 2px #23a55a, 0 0 18px #23a55a80;
 }
 
 .video-tile video {

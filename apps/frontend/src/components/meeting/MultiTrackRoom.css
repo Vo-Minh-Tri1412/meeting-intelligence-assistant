@@ -12,6 +12,7 @@
 .multitrack-room input[type=checkbox] { width:auto; margin-right:.5rem; }
 .multitrack-room [role=alert] { padding:.65rem; color:#84250e; background:#fff0e9; border:1px solid #e0b3a4; }
 .multitrack-room figure { margin:.5rem; color:#172b4d; }
+.multitrack-room figure.speaking { outline:3px solid #23a55a; outline-offset:2px; border-radius:.55rem; }
 .multitrack-room figure video { height:5rem; background:#e4eaf1; border-radius:.4rem; }
 .multitrack-room details { margin:1rem 0; }
 .multitrack-room summary { cursor:pointer; font-weight:600; }
