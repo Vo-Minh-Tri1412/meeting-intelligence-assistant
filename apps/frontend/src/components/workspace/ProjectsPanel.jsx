@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { gsap } from "gsap";
 import {
-  Edit3, FolderKanban, LogOut, Plus, Trash2, Users, Video, CheckCircle2, Calendar, Film, MessageCircle,
+  Edit3, FolderKanban, LogOut, Plus, Trash2, Users, Video, CheckCircle2, Calendar, MessageCircle,
 } from "lucide-react";
 import { useComms } from "../comms/CommsProvider";
 import { initialsOf, projectConversationId } from "../comms/commsModel.mjs";
@@ -16,8 +16,8 @@ function emptyMember() {
 }
 
 import { showUndo } from "../../service/undoBus";
-import { trashLabel } from "../../service/mediaTrash";
-import { pruneSelection, selectableIds, toggleAll, toggleId } from "./mediaSelection";
+import { trashLabel } from "../../service/trashLabel";
+import { pruneSelection, selectableIds, toggleAll, toggleId } from "./selection";
 import { SelectBox, SelectionToolbar } from "./SelectionControls";
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
@@ -27,7 +27,6 @@ export default function ProjectsPanel({
   projects = [],
   tasks = [],
   events = [],
-  uploads = [],
   meetings = [],
   currentUser = null,
   selectedProjectId = "",
@@ -318,7 +317,6 @@ export default function ProjectsPanel({
             const projTasks = tasks.filter((t) => t.projectId === proj.id && t.status !== "cancelled");
             const openCount = projTasks.filter((t) => t.status === "open").length;
             const projEvents = events.filter((e) => e.projectId === proj.id && e.status === "scheduled");
-            const projMedia = uploads.filter((u) => u.projectId === proj.id);
             const projMeets = meetings.filter((m) => m.projectId === proj.id);
             const isSelected = selectedProjectId === proj.id;
             const isOwner = Boolean(proj.isAdmin) || isOwnerOf(proj);
@@ -433,8 +431,8 @@ export default function ProjectsPanel({
                       <strong>{projEvents.length}</strong> {t("events")}
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <Film size={13} className="text-violet-600" />
-                      <strong>{projMedia.length + projMeets.length}</strong> {t("meetings/recordings")}
+                      <Video size={13} className="text-violet-600" />
+                      <strong>{projMeets.length}</strong> {t("meetings")}
                     </span>
                   </div>
 

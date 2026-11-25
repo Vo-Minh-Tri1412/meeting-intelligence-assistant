@@ -1,6 +1,6 @@
 # Workspace and meeting backend
 
-Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), Socket.IO mesh WebRTC signaling, media/transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`). During online calls, per-participant audio tracks are captured in the browser (`useMeetingCapture`) and uploaded automatically when the meeting ends for per-speaker ASR and Gemini `deep` synthesis.
+Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), Socket.IO mesh WebRTC signaling, transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`).
 
 The service reads repository-root `.env` regardless of the npm launch directory. Configure
 `MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN` and a local `SESSION_SECRET`.
@@ -84,23 +84,3 @@ The call toolbar opens the meeting summary. To request advice, turn on the mic, 
 “Trợ lý ơi” followed by the full project question, then pause briefly. The AI panel shows
 the recognized request and the answer to the admitted participants.
 
-## Uploaded media
-
-POST /media/uploads streams authenticated uploads to runtime/media (default 2 GiB budget).
-GET /media lists only the session owner's uploads; GET /media/:id and /content enforce
-ownership, with Range playback. POST /media/:id/retry restarts processing or performs
-AI-only analysis using the saved transcript. One Python worker runs at a time (four pending
-jobs maximum). Processing states/results are persisted on disk. Interrupted jobs can be retried.
-
-Install FFmpeg/FFprobe on PATH, run `uv sync --locked --all-packages --extra asr --group data`,
-and acquire the ASR artifacts before starting the backend. The worker uses the root .venv;
-MEDIA_PYTHON_EXECUTABLE can override it. MIA_ASR_MODELS_DIR can select an existing model
-cache. Gemini remains opt-in and uses root .env credentials. Raw media/results stay outside Git.
-
-The media worker also detects user-local WinGet FFmpeg installs on Windows, including
-when its launcher still has an older PATH. Set `MEETING_AUDIO_FFMPEG_EXECUTABLE` and
-`MEETING_AUDIO_FFPROBE_EXECUTABLE` in root `.env` to use explicit executable paths.
-
-MediaRecorder WebM files are remuxed to a separate `playback.webm` with duration and
-seek indexes, preserving the uploaded source and codecs. The authenticated content
-endpoint serves this indexed copy with byte-range support when it is available.

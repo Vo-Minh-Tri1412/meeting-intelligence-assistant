@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EventEmitter, once } from "node:events";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { once } from "node:events";
 import express from "express";
-import { MediaJobs } from "../media/jobs.js";
-import { mediaRouter } from "../media/routes.js";
 import { actionsRouter } from "../actions/routes.js";
 
 function smartCollection(idKey = "id") {
@@ -54,19 +49,6 @@ function smartCollection(idKey = "id") {
 }
 
 test("host approves proposals while non-host meeting participants receive live task & calendar updates", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "meeting-sharing-"));
-  const workers = [];
-  const jobs = new MediaJobs({
-    root,
-    maxPending: 4,
-    launch: () => {
-      const child = new EventEmitter();
-      workers.push(child);
-      return child;
-    },
-  });
-
-  const mediaCol = smartCollection("id");
   const meetsCol = smartCollection("meetId");
   const tasksCol = smartCollection("id");
   const eventsCol = smartCollection("id");
@@ -89,23 +71,13 @@ test("host approves proposals while non-host meeting participants receive live t
     next();
   });
   app.use(
-    "/media",
-    mediaRouter({
-      jobs,
-      collection: mediaCol,
-      meetsCollection: meetsCol,
-      maxBytes: 1024,
-    }),
-  );
-  app.use(
     "/actions",
     actionsRouter({
       tasksCollection: tasksCol,
       eventsCollection: eventsCol,
       runsCollection: runsCol,
-      mediaCollection: mediaCol,
-      mediaJobs: jobs,
       projectRoot: process.cwd(),
+      loadMeeting: async (id) => (await meetsCol()).findOne({ meetId: id }),
     }),
   );
 
@@ -119,70 +91,7 @@ test("host approves proposals while non-host meeting participants receive live t
   const strangerHeaders = { "x-user": "stranger@example.test", "content-type": "application/json" };
 
   try {
-    const primaryId='1292432d-4b42-49e8-9877-0b6eddb74503';
-    await (await meetsCol()).insertOne({meetId:primaryId,captureMode:'MULTITRACK',owner:{emailId:'host@example.test'}});
-    const refused=await fetch(`${origin}/media/uploads?meet_id=${primaryId}`,{method:'POST',headers:{'x-user':'host@example.test','x-file-name':'primary.webm'},body:'fixture'});
-    assert.equal(refused.status,409);assert.equal(workers.length,0);
-    // Host uploads recording linked to a historical meeting.
-    const participantsParam = encodeURIComponent(
-      "Minh Tri <host@example.test>, Minh Quan <quan@example.test>",
-    );
-    const upRes = await fetch(
-      `${origin}/media/uploads?title=Test1&invoke_llm=true&meet_id=${meetId}&participants=${participantsParam}`,
-      {
-        method: "POST",
-        headers: { "x-user": "host@example.test", "x-file-name": "test1.webm" },
-        body: "webm-recording-bytes",
-      },
-    );
-    assert.equal(upRes.status, 202);
-    const uploaded = await upRes.json();
-    assert.equal(uploaded.isHost, true);
-    assert.equal(uploaded.canApproveProposals, true);
-
-    jobs.write(uploaded.id, "status.json", { status: "ready", durationSec: 320, kind: "video" });
-    jobs.write(uploaded.id, "result.json", {
-      assistant_status: "completed",
-      assistant_response: "Summary ready",
-      transcripts: [{ segment_id: "seg-1", start_ms: 0, end_ms: 2000, speaker_id: "Minh Quan", text: "I will finish slides." }],
-      proposal_batch: {
-        summary: "Summary ready",
-        proposals: [{ proposal_id: "prop-slides", operation: "create_task", title: "Prepare slides", owner: "Minh Quan <quan@example.test>" }],
-        questions: [],
-      },
-    });
-    workers[0].emit("close", 0);
-
-    // Meeting doc was automatically back-linked with latestMediaId
-    const meetDoc = await (await meetsCol()).findOne({ meetId });
-    assert.equal(meetDoc.latestMediaId, uploaded.id);
-
-    // Historical meeting membership alone cannot read transcript, audio or archive.
-    for (const memberHdr of [quanHeaders, cmmHeaders]) {
-      const list = await (await fetch(`${origin}/media`, { headers: memberHdr })).json();
-      assert.equal(list.length, 0);
-
-      const detailRes = await fetch(`${origin}/media/${uploaded.id}`, { headers: memberHdr });
-      assert.equal(detailRes.status, 404);
-
-      const streamRes = await fetch(`${origin}/media/${uploaded.id}/content`, { headers: memberHdr });
-      assert.equal(streamRes.status, 404);
-      assert.equal((await fetch(`${origin}/media/${uploaded.id}/export.zip`,{headers:memberHdr})).status,404);
-    }
-
-    // Stranger gets 404
-    assert.equal((await fetch(`${origin}/media/${uploaded.id}`, { headers: strangerHeaders })).status, 404);
-
-    // 3. Non-host CANNOT retry recording or approve AI proposals!
-    assert.equal(
-      (await fetch(`${origin}/media/${uploaded.id}/retry`, {
-        method: "POST",
-        headers: quanHeaders,
-        body: JSON.stringify({ analysisOnly: true }),
-      })).status,
-      404,
-    );
-
+    // Non-host CANNOT approve AI proposals of the meeting.
     const forbiddenApprove = await fetch(`${origin}/actions/proposals/apply`, {
       method: "POST",
       headers: quanHeaders,
@@ -191,12 +100,12 @@ test("host approves proposals while non-host meeting participants receive live t
         operation: "create_task",
         title: "Prepare slides",
         owner: "Minh Quan <quan@example.test>",
-        sourceMediaId: uploaded.id,
+        sourceMeetingId: meetId,
       }),
     });
     assert.equal(forbiddenApprove.status, 403);
 
-    // 4. Host approves task AND event -> all participants immediately receive updates!
+    // Host approves task AND event -> all participants immediately receive updates!
     const hostApproveTask = await fetch(`${origin}/actions/proposals/apply`, {
       method: "POST",
       headers: hostHeaders,
@@ -206,7 +115,7 @@ test("host approves proposals while non-host meeting participants receive live t
         title: "Prepare presentation slides",
         owner: "Minh Quan <quan@example.test>",
         deadline: "2026-11-08T12:00:00+07:00",
-        sourceMediaId: uploaded.id,
+        sourceMeetingId: meetId,
       }),
     });
     assert.equal(hostApproveTask.status, 201);
@@ -222,7 +131,7 @@ test("host approves proposals while non-host meeting participants receive live t
         start: "2026-11-09T14:00:00+07:00",
         end: "2026-11-09T15:00:00+07:00",
         participants: ["Minh Tri <host@example.test>", "Minh Quan <quan@example.test>"],
-        sourceMediaId: uploaded.id,
+        sourceMeetingId: meetId,
       }),
     });
     assert.equal(hostApproveEvent.status, 201);
@@ -268,6 +177,5 @@ test("host approves proposals while non-host meeting participants receive live t
     assert.equal(illegalCancelEvent.status, 403);
   } finally {
     await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(root, { recursive: true, force: true });
   }
 });

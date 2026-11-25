@@ -16,7 +16,6 @@ const getCollectionFn = (collection) => {
 
 export const users = getCollectionFn('users');
 export const meets = getCollectionFn('meetings');
-export const media = getCollectionFn('media');
 export const tasks = getCollectionFn('tasks');
 export const events = getCollectionFn('events');
 export const transcriptRuns = getCollectionFn('transcript_runs');

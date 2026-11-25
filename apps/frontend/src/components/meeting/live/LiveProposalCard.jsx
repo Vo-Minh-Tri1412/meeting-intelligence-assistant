@@ -3,7 +3,7 @@ import {
   AlertTriangle, Calendar, Check, CheckCircle2, Clock, History, ListTodo, MapPin,
   Pencil, Quote, RotateCcw, User, Users, X,
 } from "lucide-react";
-import { ProposalCard } from "../../media/ProposalReviewList";
+import { ProposalCard } from "../../proposals/ProposalReviewList";
 import { useT } from "../../../i18n/I18nProvider";
 import { t as i18nT } from "../../../i18n/I18nProvider";
 

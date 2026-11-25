@@ -1,14 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canDeleteMedia, pruneSelection, selectableIds, toggleAll, toggleId } from "../src/components/workspace/mediaSelection.js";
-import { emitMediaTrash, onMediaTrash, trashLabel } from "../src/service/mediaTrash.js";
+import { canDelete, pruneSelection, selectableIds, toggleAll, toggleId } from "../src/components/workspace/selection.js";
+import { trashLabel } from "../src/service/trashLabel.js";
 import { onUndo, secondsLeft, showUndo } from "../src/service/undoBus.js";
 import { setCurrentLanguage } from "../src/i18n/translate.js";
 
 const items = [{ id: "a", isHost: true }, { id: "b" }, { id: "shared", isHost: false }];
 
-test("only owner/host media is selectable for delete", () => {
-  assert.equal(canDeleteMedia(items[2]), false);
+test("only owner/host items are selectable for delete", () => {
+  assert.equal(canDelete(items[2]), false);
   assert.deepEqual(selectableIds(items), ["a", "b"]);
 });
 
@@ -26,18 +26,9 @@ test("selection drops items that disappeared or are not deletable", () => {
   assert.deepEqual([...pruned], ["a"]);
 });
 
-test("trash notices reach every listener until unsubscribed", () => {
-  const seen = [];
-  const off = onMediaTrash((event) => seen.push(event));
-  emitMediaTrash("trashed", { ids: ["a"], titles: ["Họp tuần"], undoUntil: 1 });
-  off();
-  emitMediaTrash("restored", { ids: ["a"] });
-  assert.deepEqual(seen, [{ kind: "trashed", ids: ["a"], titles: ["Họp tuần"], undoUntil: 1 }]);
-});
-
 test("undo toast text and countdown", () => {
-  assert.equal(trashLabel(["Weekly sync"]), "Deleted “Weekly sync”");
-  assert.equal(trashLabel(["a", "b", "c"]), "Deleted 3 media");
+  assert.equal(trashLabel(["Weekly sync"], "meetings"), "Deleted “Weekly sync”");
+  assert.equal(trashLabel(["a", "b", "c"], "tasks"), "Deleted 3 tasks");
   assert.equal(trashLabel(["A", "B"], "meetings"), "Deleted 2 meetings");
   assert.equal(trashLabel(["", ""], "projects"), "Deleted 2 projects");
   setCurrentLanguage("vi");

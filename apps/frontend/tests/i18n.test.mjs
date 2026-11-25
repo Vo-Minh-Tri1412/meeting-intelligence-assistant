@@ -28,8 +28,8 @@ test("every t(\"…\") key used in the web app has a Vietnamese translation", ()
   }
   assert.deepEqual([...missing], []);
   // Labels translated through variables (sidebar views, plural forms) are listed here explicitly.
-  for (const key of ["Projects", "Tasks & deadlines", "Schedule", "Transcript lab", "Uploaded media", "Meetings",
-    "{count} members", "{count} scheduled events", "media", "meetings", "tasks", "projects"]) {
+  for (const key of ["Projects", "Tasks & deadlines", "Schedule", "Transcript lab", "Meetings",
+    "{count} members", "{count} scheduled events", "meetings", "tasks", "projects"]) {
     assert.ok(key in vi.strings, key);
   }
 });

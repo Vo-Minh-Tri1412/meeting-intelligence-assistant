@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Calendar as CalendarIcon, CheckCircle2, ChevronLeft, ChevronRight,
-  Clock, ExternalLink, FolderKanban, List, Plus, Grid,
+  Clock, FolderKanban, List, Plus, Grid,
 } from "lucide-react";
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
@@ -72,7 +72,6 @@ export default function ScheduleCalendar({
   onOpenNewTask,
   onToggleEventStatus,
   onToggleTaskStatus,
-  onOpenRecording,
   onApproveDraft,
   savingDraft,
 }) {
@@ -546,15 +545,6 @@ export default function ScheduleCalendar({
                     )}
 
                     <div className="mt-3 flex flex-wrap justify-end gap-1.5 border-t border-slate-200/70 pt-2">
-                      {item.raw.sourceMediaId && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenRecording?.(item.raw.sourceMediaId)}
-                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          <ExternalLink size={11} /> {t("Recording")}
-                        </button>
-                      )}
                       {item.kind === "event" ? (
                         item.status === "draft" ? (
                           <DraftApproval item={item} onApprove={onApproveDraft} saving={savingDraft} />

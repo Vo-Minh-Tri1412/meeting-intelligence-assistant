@@ -1,9 +1,9 @@
-// Pure helpers for multi-select delete in "Uploaded media".
+// Pure helpers for multi-select delete (meetings, tasks).
 
 /** Only the owner/host may delete; shared (view-only) items are never selectable. */
-export const canDeleteMedia = (item) => item?.isHost !== false;
+export const canDelete = (item) => item?.isHost !== false;
 
-export const selectableIds = (items) => items.filter(canDeleteMedia).map((item) => item.id);
+export const selectableIds = (items) => items.filter(canDelete).map((item) => item.id);
 
 export function toggleId(selected, id) {
   const next = new Set(selected);
@@ -20,4 +20,4 @@ export function toggleAll(selected, items) {
 
 /** Drop ids that are no longer listed (deleted elsewhere, filtered out by search/project). */
 export const pruneSelection = (selected, items) =>
-  new Set([...selected].filter((id) => items.some((item) => item.id === id && canDeleteMedia(item))));
+  new Set([...selected].filter((id) => items.some((item) => item.id === id && canDelete(item))));

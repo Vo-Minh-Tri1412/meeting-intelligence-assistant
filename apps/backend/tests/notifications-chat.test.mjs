@@ -9,9 +9,8 @@ import {
   contactsFromProjects, createChat, dmConversationId, projectConversationId, resolveConversation,
 } from "../chat/service.js";
 import { projectsRouter } from "../projects/routes.js";
-import { meetingFieldsFor } from "../media/routes.js";
 import {
-  actionsRouter, assertAssignableOwner, buildWorkspaceContext, canUseMeetingSummary, meetingContextFor,
+  actionsRouter, assertAssignableOwner, buildWorkspaceContext, meetingContextFor,
 } from "../actions/routes.js";
 
 // Small in-memory stand-in for a MongoDB collection (the operators these modules use).
@@ -151,7 +150,7 @@ test("chat: project group + direct messages only between people who share a proj
   await assert.rejects(chat.listMessages("host@x.test", dm), /Conversation not found/);
 });
 
-test("AI context: meeting purpose and summaries of earlier meetings the viewer joined", async () => {
+test("AI context: meeting purpose, agenda and project info", async () => {
   assert.equal(meetingContextFor({ name: "Sync" }), null);
   assert.deepEqual(meetingContextFor({ name: "Sync", purpose: " Plan sprint 3 " }), { title: "Sync", purpose: "Plan sprint 3" });
   // Agenda and planned length reach the proposal LLM too, even without a purpose.
@@ -159,34 +158,15 @@ test("AI context: meeting purpose and summaries of earlier meetings the viewer j
     meetingContextFor({ name: "Sync", agenda: [{ id: "agenda-1", title: " Demo " }, { id: "agenda-2", title: "" }], durationMinutes: 30, outputLanguage: "vi" }),
     { title: "Sync", purpose: "", agenda: ["Demo"], duration_minutes: 30, output_language: "vi" },
   );
-  // Post-meeting / upload path: the stored meeting keeps its agenda and output language.
-  assert.deepEqual(
-    meetingContextFor({ name: "Weekly", purpose: "Launch", ...meetingFieldsFor({ agenda: [{ id: "agenda-1", title: "Dates" }], durationMinutes: null, outputLanguage: "vi" }) }),
-    { title: "Weekly", purpose: "Launch", agenda: ["Dates"], output_language: "vi" },
-  );
-  assert.deepEqual(meetingFieldsFor(null), {});
-  assert.ok(canUseMeetingSummary({ ownerEmail: "host@x.test" }, "HOST@x.test"));
-  assert.ok(canUseMeetingSummary({ participantEmails: ["quan@x.test"] }, "quan@x.test"));
-  assert.equal(canUseMeetingSummary({ participantEmails: ["quan@x.test"] }, "hien@x.test"), false);
-
-  const media = memoryCollection([
-    { id: "m-upload", projectId: "p1", ownerEmail: "host@x.test", uploadedAt: "2026-11-01" },
-    { id: "m-meet-joined", projectId: "p1", meetId: "old", ownerEmail: "host@x.test", participantEmails: ["quan@x.test"], uploadedAt: "2026-11-02" },
-    { id: "m-meet-other", projectId: "p1", meetId: "private", ownerEmail: "host@x.test", participantEmails: [], uploadedAt: "2026-11-03" },
-    { id: "m-meet-now", projectId: "p1", meetId: "now", ownerEmail: "host@x.test", participantEmails: ["quan@x.test"], uploadedAt: "2026-11-04" },
-  ]);
-  const mediaJobs = { read: (id) => ({ proposal_batch: { summary: `summary of ${id}` } }) };
   const context = await buildWorkspaceContext("quan@x.test", memoryCollection(), memoryCollection(), {
     projectId: "p1",
     projectsCollection: memoryCollection([PROJECT]),
     usersCollection: null,
-    mediaCollection: media,
-    mediaJobs,
     meeting: { meetId: "now", name: "Weekly", purpose: "Decide the launch date" },
   });
   assert.deepEqual(context.meeting, { title: "Weekly", purpose: "Decide the launch date" });
   assert.equal(context.project.description, "");
-  assert.deepEqual(context.project.recent_meeting_summaries.map((s) => s.media_id).sort(), ["m-meet-joined", "m-upload"]);
+  assert.deepEqual(context.project.recent_meeting_summaries, []);
 });
 
 test("assignee must be in the project; project/task/event changes notify the right people", async () => {

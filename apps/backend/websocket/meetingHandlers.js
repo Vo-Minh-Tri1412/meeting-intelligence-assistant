@@ -78,7 +78,6 @@ export function registerMeetingHandlers(
   };
   const endedByHostPayload = (room, hostEmail) => ({
     meetingId: room.startsWith("meeting:") ? room.slice("meeting:".length) : null,
-    mediaId: null,
     hostEmail,
   });
 
@@ -290,7 +289,6 @@ export function registerMeetingHandlers(
 
   socket.on("meeting:ended-by-host", async (payload) => {
     const meetingId = payload?.meetingId;
-    const mediaId = payload?.mediaId;
     const room = currentRoom();
     if (!room || typeof meetingId !== "string" || room !== `meeting:${meetingId}`) return;
     try {
@@ -301,7 +299,6 @@ export function registerMeetingHandlers(
       if (normalizedHostEmail && normalizedHostEmail !== normalizedSenderEmail) return;
       socket.to(room).emit("meeting:ended-by-host", {
         meetingId,
-        mediaId: typeof mediaId === "string" ? mediaId : null,
         hostEmail: socket.data.meetingName,
       });
     } catch {

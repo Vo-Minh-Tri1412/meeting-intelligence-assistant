@@ -14,9 +14,6 @@ import { httpCorsConfig, liveAnalysisConfig, liveAudioConfig } from "./config/se
 import { createAudioRelay } from "./websocket/audioHandlers.js";
 import "dotenv/config.js";
 import { multiTrackCaptureEnabled } from "./data/meets.js";
-import { MediaJobs } from "./media/jobs.js";
-import { mediaRouter } from "./media/routes.js";
-import { createMediaTrash } from "./media/trash.js";
 import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
 import { createSoftDelete } from "./data/softDelete.js";
 import { savedAccountsRouter } from "./accounts/savedAccounts.js";
@@ -26,7 +23,7 @@ import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps
 import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
-  users, meets, media, tasks, events, transcriptRuns, projects, liveProposals, liveRuns, liveInsights,
+  users, meets, tasks, events, transcriptRuns, projects, liveProposals, liveRuns, liveInsights,
   notifications, chatMessages, chatReads,
 } from "./config/mongoCollections.js";
 import { createNotifier, notificationsRouter, safeNotify, userRoom } from "./notifications/service.js";
@@ -65,7 +62,6 @@ const chat = createChat({
 });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const runInference = createInferenceQueue(defaultPythonRunner({ projectRoot }));
-const mediaJobs = new MediaJobs({ root: projectRoot });
 async function loadSharedMeetingContext(record, { history: includeHistory = true } = {}) {
   const participants = record?.participants || [];
   const meeting = meetingContextFor(record) || { title: record?.name || null };
@@ -75,8 +71,8 @@ async function loadSharedMeetingContext(record, { history: includeHistory = true
   const project = await (await projects()).findOne({ id: record.projectId, deletedAt: null });
   if (!project || !participants.every((email) => canAccessProject(project, email))) return base;
   const context = await buildWorkspaceContext(record.owner.emailId, tasks, events, {
-    projectId: project.id, meeting: record, participants, sharedParticipants: participants,
-    projectsCollection: projects, usersCollection: users, mediaCollection: media, mediaJobs,
+    projectId: project.id, meeting: record, participants,
+    projectsCollection: projects, usersCollection: users,
   });
   if (!context.project) return base;
   if (!includeHistory) {
@@ -103,15 +99,12 @@ async function loadSharedMeetingContext(record, { history: includeHistory = true
   }
   return context;
 }
-const mediaTrash = createMediaTrash({ jobs: mediaJobs, collection: media,
-  linkedCollections: { tasks, events, meetings: meets } });
-mediaTrash.sweep().catch(() => { /* MongoDB not ready yet; the next start retries */ });
 const meetingTrash = createMeetingTrash({ collection: meets, liveProposals, liveRuns, liveInsights });
 meetingTrash.sweep().catch(() => { /* retried on the next start */ });
 const taskTrash = createSoftDelete({ collection: tasks, idField: "id" });
 taskTrash.sweep().catch(() => { /* retried on the next start */ });
 const projectTrash = createProjectTrash({ collection: projects,
-  linkedCollections: { meets, media, tasks, events } });
+  linkedCollections: { meets, tasks, events } });
 projectTrash.sweep().catch(() => { /* retried on the next start */ });
 
 // Live LLM proposals during a meeting (see live/analyzer.js).
@@ -163,8 +156,8 @@ if (fs.existsSync(frontendDist)) {
   app.use(express.static(frontendDist, { index: false }));
 }
 
-// Serve SPA index.html when browser navigates directly to /media/:mediaId or /projects HTML route
-app.get(["/media/:id", "/projects"], (req, res, next) => {
+// Serve SPA index.html when browser navigates directly to the /projects HTML route
+app.get("/projects", (req, res, next) => {
   const indexHtml = path.join(frontendDist, "index.html");
   if ((req.headers.accept || "").includes("text/html") && fs.existsSync(indexHtml)) {
     return res.sendFile(indexHtml);
@@ -180,23 +173,7 @@ app.use(["/api/projects", "/projects"], projectsRouter({
 }));
 app.use("/notifications", notificationsRouter({ notifier }));
 app.use("/chat", chatRouter({ chat }));
-app.use("/media", mediaRouter({
-  jobs: mediaJobs,
-  collection: media,
-  trash: mediaTrash,
-  projectsCollection: projects,
-  usersCollection: users,
-  meetsCollection: meets,
-  maxBytes: Number(process.env.MEETING_AUDIO_MAX_UPLOAD_BYTES) || 2 * 1024 ** 3,
-  loadWorkspaceContext: (ownerEmail, extra = {}) =>
-    buildWorkspaceContext(ownerEmail, tasks, events, {
-      ...extra,
-      projectsCollection: projects,
-      usersCollection: users,
-      mediaCollection: media,
-      mediaJobs,
-    }),
-}));
+
 app.use("/actions", actionsRouter({
   runTranscriptJob: runInference,
   taskTrash,
@@ -205,8 +182,6 @@ app.use("/actions", actionsRouter({
   runsCollection: transcriptRuns,
   projectsCollection: projects,
   usersCollection: users,
-  mediaCollection: media,
-  mediaJobs,
   projectRoot,
   loadMeeting: getStoredMeetId,
   notifier,

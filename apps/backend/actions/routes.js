@@ -4,7 +4,6 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
-import { canUserViewMedia, extractMediaEmails, isUserMediaHost } from "../media/routes.js";
 import { createSoftDelete } from "../data/softDelete.js";
 import { emailsIn, resolveMemberEmails, safeNotify } from "../notifications/service.js";
 
@@ -17,6 +16,15 @@ const OPERATIONS = new Set([
   "cancel_event",
 ]);
 const TZ_ISO_RE = /(?:Z|[+-]\d{2}:\d{2})$/;
+const EMAIL_EXTRACT_RE = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
+
+function extractEmails(values = []) {
+  const out = new Set();
+  for (const item of Array.isArray(values) ? values : [values]) {
+    for (const match of String(item || "").match(EMAIL_EXTRACT_RE) || []) out.add(match.toLowerCase());
+  }
+  return out;
+}
 
 export class ActionError extends Error {
   constructor(status, message, extra = {}) {
@@ -126,55 +134,12 @@ export function defaultPythonRunner({ projectRoot }) {
   });
 }
 
-async function resolveAccessibleMedia(ownerEmail, accessibleProjectIds, ownedProjectIds, mediaCollection) {
-  if (!mediaCollection) {
-    return { accessibleMediaIds: new Set(), hostedMediaIds: new Set(), mediaById: new Map() };
-  }
-  const emailLower = String(ownerEmail || "").trim().toLowerCase();
-  const accessibleMediaIds = new Set();
-  const hostedMediaIds = new Set();
-  const mediaById = new Map();
-  try {
-    const mediaDb = await mediaCollection();
-    const ownedDocs = await mediaDb.find({ ownerEmail }).limit(200).toArray();
-    for (const d of ownedDocs) mediaById.set(d.id, d);
-    try {
-      const orClauses = [
-        { participantEmails: emailLower },
-        { participants: ownerEmail },
-        { participants: emailLower },
-      ];
-      if (accessibleProjectIds.size > 0) {
-        orClauses.push({ projectId: { $in: [...accessibleProjectIds] } });
-      }
-      const sharedDocs = await mediaDb.find({ $or: orClauses }).limit(200).toArray();
-      for (const d of sharedDocs) {
-        if (canUserViewMedia(d, ownerEmail, accessibleProjectIds)) {
-          mediaById.set(d.id, d);
-        }
-      }
-    } catch {
-      /* Fallback if custom test mock does not support $or */
-    }
-    for (const doc of mediaById.values()) {
-      accessibleMediaIds.add(doc.id);
-      if (isUserMediaHost(doc, ownerEmail, ownedProjectIds)) {
-        hostedMediaIds.add(doc.id);
-      }
-    }
-  } catch {
-    /* ignore optional media lookup failure */
-  }
-  return { accessibleMediaIds, hostedMediaIds, mediaById };
-}
-
-function canUserViewActionRow(row, email, accessibleProjectIds, accessibleMediaIds) {
+function canUserViewActionRow(row, email, accessibleProjectIds) {
   if (!row || !email) return false;
   const emailLower = String(email).trim().toLowerCase();
   if (String(row.ownerEmail || "").trim().toLowerCase() === emailLower) return true;
   if (row.projectId && accessibleProjectIds.has(row.projectId)) return true;
-  if (row.sourceMediaId && accessibleMediaIds.has(row.sourceMediaId)) return true;
-  const sharedEmails = extractMediaEmails([
+  const sharedEmails = extractEmails([
     ...(row.sharedWithEmails || []),
     row.owner || "",
     ...(row.participants || []),
@@ -185,13 +150,13 @@ function canUserViewActionRow(row, email, accessibleProjectIds, accessibleMediaI
 async function queryScopedRows(
   db,
   ownerEmail,
-  { accessibleProjectIds = new Set(), accessibleMediaIds = new Set(), enableSharedLookup = false } = {},
+  { accessibleProjectIds = new Set(), enableSharedLookup = false } = {},
   sortSpec,
   limitCount,
 ) {
   // Soft-deleted rows (waiting for their undo window to pass) are invisible everywhere.
   const visible = (rows) => rows.filter((row) => !row.deletedAt);
-  if (!enableSharedLookup && accessibleProjectIds.size === 0 && accessibleMediaIds.size === 0) {
+  if (!enableSharedLookup && accessibleProjectIds.size === 0) {
     return visible(await db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray());
   }
   const emailLower = String(ownerEmail || "").trim().toLowerCase();
@@ -210,12 +175,9 @@ async function queryScopedRows(
     if (accessibleProjectIds.size > 0) {
       orClauses.push({ projectId: { $in: [...accessibleProjectIds] } });
     }
-    if (accessibleMediaIds.size > 0) {
-      orClauses.push({ sourceMediaId: { $in: [...accessibleMediaIds] } });
-    }
     const sharedRows = await db.find({ $or: orClauses }).sort(sortSpec).limit(limitCount).toArray();
     for (const r of sharedRows) {
-      if (canUserViewActionRow(r, ownerEmail, accessibleProjectIds, accessibleMediaIds)) {
+      if (canUserViewActionRow(r, ownerEmail, accessibleProjectIds)) {
         byId.set(r.id, r);
       }
     }
@@ -258,15 +220,6 @@ export function meetingContextFor(meeting) {
   };
 }
 
-/** An earlier online-meeting recording may feed the AI only for people who were in that meeting. */
-export function canUseMeetingSummary(doc, email) {
-  const me = String(email || "").trim().toLowerCase();
-  if (!me) return false;
-  if (String(doc?.ownerEmail || "").toLowerCase() === me) return true;
-  return [...(doc?.participantEmails || []), ...(doc?.participants || [])]
-    .some((value) => String(value || "").toLowerCase() === me);
-}
-
 export async function buildWorkspaceContext(
   ownerEmail,
   tasksCollection,
@@ -276,39 +229,25 @@ export async function buildWorkspaceContext(
     participants = [],
     projectsCollection = null,
     usersCollection = null,
-    mediaCollection = null,
-    mediaJobs = null,
     meeting = null,
-    sharedParticipants = null,
   } = {},
 ) {
-  const emailLower = String(ownerEmail || "").trim().toLowerCase();
   const accessibleProjects = projectsCollection
     ? await listAccessibleProjects(ownerEmail, { projectsCollection, usersCollection }).catch(() => [])
     : [];
   const accessibleProjectIds = new Set(accessibleProjects.map((p) => p.id));
-  const ownedProjectIds = new Set(
-    accessibleProjects
-      .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
-      .map((p) => p.id),
-  );
   const activeProject =
     projectId && accessibleProjectIds.has(projectId)
       ? accessibleProjects.find((p) => p.id === projectId)
       : null;
 
-  const { accessibleMediaIds } = await resolveAccessibleMedia(
-    ownerEmail,
-    accessibleProjectIds,
-    ownedProjectIds,
-    mediaCollection,
-  );
-  const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
+  // Tasks/events shared with the viewer (meeting participants, assignees) are always looked up.
+  const enableSharedLookup = true;
 
   const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
   const loadRows = (db, sort) => activeProject
     ? db.find({ projectId: activeProject.id, deletedAt: null }).sort(sort).limit(100).toArray()
-    : queryScopedRows(db, ownerEmail, { accessibleProjectIds, accessibleMediaIds, enableSharedLookup }, sort, 100);
+    : queryScopedRows(db, ownerEmail, { accessibleProjectIds, enableSharedLookup }, sort, 100);
   const [rawTaskRows, rawEventRows] = await Promise.all([
     loadRows(tasksDb, { updatedAt: -1 }),
     loadRows(eventsDb, { start: 1 }),
@@ -320,37 +259,6 @@ export async function buildWorkspaceContext(
   const eventRows = activeProject
     ? rawEventRows.filter((e) => e.projectId === activeProject.id)
     : rawEventRows;
-
-  let recentSummaries = [];
-  if (activeProject && mediaCollection && mediaJobs) {
-    try {
-      const mediaDb = await mediaCollection();
-      const recentMedia = await mediaDb
-        .find({ projectId: activeProject.id, deletedAt: null })
-        .sort({ uploadedAt: -1 })
-        .limit(6)
-        .toArray();
-      for (const doc of recentMedia) {
-        if (doc.meetId && meeting?.meetId && doc.meetId === meeting.meetId) continue; // this meeting itself
-        // Online-meeting recordings: only when the viewer took part in that meeting.
-        if (doc.meetId && !canUseMeetingSummary(doc, emailLower)) continue;
-        if (sharedParticipants && (!doc.meetId || !sharedParticipants.every((email) => canUseMeetingSummary(doc, email)))) continue;
-        const resJson = mediaJobs.read(doc.id, "result.json");
-        const summary = resJson?.proposal_batch?.summary;
-        if (summary) {
-          recentSummaries.push({
-            media_id: doc.id,
-            title: doc.title || "Meeting recording",
-            meeting_started_at: doc.meetingStartedAt || doc.uploadedAt || null,
-            summary,
-          });
-        }
-        if (recentSummaries.length >= 4) break;
-      }
-    } catch {
-      recentSummaries = [];
-    }
-  }
 
   const participantDirectory =
     projectsCollection || usersCollection
@@ -404,7 +312,7 @@ export async function buildWorkspaceContext(
         role: m.responsibility || "",
         is_admin: Boolean(m.isAdmin),
       })),
-      recent_meeting_summaries: recentSummaries,
+      recent_meeting_summaries: [],
     };
   }
   if (participantDirectory && Object.keys(participantDirectory).length > 0) {
@@ -422,8 +330,6 @@ export function actionsRouter({
   runsCollection,
   projectsCollection = null,
   usersCollection = null,
-  mediaCollection = null,
-  mediaJobs = null,
   projectRoot,
   loadMeeting = null,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
@@ -439,13 +345,9 @@ export function actionsRouter({
     const allowed = new Set([
       String(actorEmail || "").toLowerCase(),
       ...members.map((m) => String(m.email || "").toLowerCase()),
-      ...extractMediaEmails(extraEmails),
+      ...extractEmails(extraEmails),
     ].filter(Boolean));
     return { members, allowed };
-  };
-  const sourceParticipants = (scope, row) => {
-    const doc = row?.sourceMediaId ? scope.mediaById?.get(row.sourceMediaId) : null;
-    return doc ? [...(doc.participantEmails || []), ...(doc.participants || [])] : [];
   };
   const notifyItem = (req, type, item, recipients, people, detail = null) => safeNotify(notifier, recipients, {
     type,
@@ -525,20 +427,11 @@ export function actionsRouter({
         .filter((p) => String(p.ownerEmail || "").trim().toLowerCase() === emailLower)
         .map((p) => p.id),
     );
-    const { accessibleMediaIds, hostedMediaIds, mediaById } = await resolveAccessibleMedia(
-      email,
-      accessibleProjectIds,
-      ownedProjectIds,
-      mediaCollection,
-    );
-    const enableSharedLookup = Boolean(projectsCollection || mediaCollection);
+    const enableSharedLookup = true;
     return {
       projects,
       accessibleProjectIds,
       ownedProjectIds,
-      accessibleMediaIds,
-      hostedMediaIds,
-      mediaById,
       enableSharedLookup,
     };
   };
@@ -580,24 +473,7 @@ export function actionsRouter({
 
     const scope = await getUserAccessScope(ownerEmail);
     const { accessibleProjectIds, ownedProjectIds } = scope;
-    const sourceMediaId = body.sourceMediaId ? String(body.sourceMediaId).trim() : null;
     const sourceRunId = body.sourceRunId ? String(body.sourceRunId).trim() : null;
-
-    // Enforce Host-only approval when applying AI proposals from a meeting recording!
-    let srcMediaDoc = null;
-    if (sourceMediaId && mediaCollection) {
-      const mediaDb = await mediaCollection();
-      srcMediaDoc = scope.mediaById.get(sourceMediaId) || await mediaDb.findOne({ id: sourceMediaId });
-      if (!srcMediaDoc) {
-        throw new ActionError(404, "Source meeting recording was not found.");
-      }
-      if (!isUserMediaHost(srcMediaDoc, ownerEmail, ownedProjectIds)) {
-        throw new ActionError(
-          403,
-          "Only the meeting host can approve or apply AI proposals for this recording. Approved items sync to all participants automatically.",
-        );
-      }
-    }
 
     // Live meeting proposals: only the meeting host may apply them.
     const sourceMeetingId = body.sourceMeetingId ? String(body.sourceMeetingId).trim() : null;
@@ -645,8 +521,6 @@ export function actionsRouter({
     const requestedProjectId = body.projectId ? String(body.projectId).trim() : "";
     if (requestedProjectId && accessibleProjectIds.has(requestedProjectId)) {
       resolvedProjectId = requestedProjectId;
-    } else if (!requestedProjectId && srcMediaDoc?.projectId && accessibleProjectIds.has(srcMediaDoc.projectId)) {
-      resolvedProjectId = srcMediaDoc.projectId;
     } else if (!requestedProjectId && srcMeetingDoc?.projectId && accessibleProjectIds.has(srcMeetingDoc.projectId)) {
       resolvedProjectId = srcMeetingDoc.projectId;
     } else if (!requestedProjectId && sourceRunId) {
@@ -666,16 +540,13 @@ export function actionsRouter({
           .map((m) => m.email)
           .filter(Boolean)
       : [];
-    const mediaParticipantEmails = [
-      ...(srcMediaDoc ? [...(srcMediaDoc.participantEmails || []), ...(srcMediaDoc.participants || [])] : []),
-      ...(Array.isArray(srcMeetingDoc?.participants) ? srcMeetingDoc.participants : []),
-    ];
+    const meetingParticipantEmails = Array.isArray(srcMeetingDoc?.participants) ? srcMeetingDoc.participants : [];
 
     const buildSharedEmails = (...extraValues) => [
-      ...extractMediaEmails([
+      ...extractEmails([
         ownerEmail,
         ...projectMemberEmails,
-        ...mediaParticipantEmails,
+        ...meetingParticipantEmails,
         ...extraValues,
       ]),
     ];
@@ -685,7 +556,7 @@ export function actionsRouter({
       if (!title) throw new ActionError(400, "Task title is required.");
       const deadline = parseOptionalIso(body.deadline, "Task deadline");
       const ownerText = body.owner ? String(body.owner).trim().slice(0, 200) : null;
-      const people = peopleFor(scope, resolvedProjectId, ownerEmail, mediaParticipantEmails);
+      const people = peopleFor(scope, resolvedProjectId, ownerEmail, meetingParticipantEmails);
       assertAssignableOwner(ownerText, people.allowed, Boolean(resolvedProjectId));
       const record = {
         id: randomUUID(),
@@ -698,7 +569,6 @@ export function actionsRouter({
         deadline,
         status: "open",
         version: 1,
-        sourceMediaId,
         sourceRunId,
         sourceRefs,
         appliedProposalIds: [proposalId],
@@ -753,7 +623,7 @@ export function actionsRouter({
           assertAssignableOwner(
             nextFields.owner,
             peopleFor(scope, effectiveProject, ownerEmail,
-              [...mediaParticipantEmails, ...sourceParticipants(scope, current)]).allowed,
+              meetingParticipantEmails).allowed,
             Boolean(effectiveProject),
           );
         }
@@ -776,7 +646,7 @@ export function actionsRouter({
       await tasksDb.updateOne({ id: targetId }, { $set: nextFields });
       const updated = { ...current, ...nextFields };
       notifyTaskChange(req, current, updated, peopleFor(scope, updated.projectId, ownerEmail,
-        [...mediaParticipantEmails, ...sourceParticipants(scope, current)]));
+        meetingParticipantEmails));
       return res.json({
         alreadyApplied: false,
         kind: "task",
@@ -815,7 +685,6 @@ export function actionsRouter({
         location: body.location ? String(body.location).trim().slice(0, 240) : null,
         status: "scheduled",
         version: 1,
-        sourceMediaId,
         sourceRunId,
         sourceRefs,
         appliedProposalIds: [proposalId],
@@ -824,7 +693,7 @@ export function actionsRouter({
         updatedAt: now,
       };
       await eventsDb.insertOne(record);
-      notifyEventChange(req, null, record, peopleFor(scope, resolvedProjectId, ownerEmail, mediaParticipantEmails));
+      notifyEventChange(req, null, record, peopleFor(scope, resolvedProjectId, ownerEmail, meetingParticipantEmails));
       return res.status(201).json({
         alreadyApplied: false,
         kind: "event",
@@ -902,7 +771,7 @@ export function actionsRouter({
     await eventsDb.updateOne({ id: targetId }, { $set: nextEventFields });
     const updatedEvent = { ...currentEvent, ...nextEventFields };
     notifyEventChange(req, currentEvent, updatedEvent, peopleFor(scope, updatedEvent.projectId, ownerEmail,
-      [...mediaParticipantEmails, ...sourceParticipants(scope, currentEvent)]));
+      meetingParticipantEmails));
     return res.json({
       alreadyApplied: false,
       kind: "event",
@@ -989,7 +858,7 @@ export function actionsRouter({
       }
     }
     const merged = { ...current, ...updates };
-    const people = peopleFor(scope, merged.projectId, ownerEmail, sourceParticipants(scope, current));
+    const people = peopleFor(scope, merged.projectId, ownerEmail);
     if (updates.owner !== undefined) assertAssignableOwner(updates.owner, people.allowed, Boolean(merged.projectId));
     await tasksDb.updateOne({ id: current.id }, { $set: updates });
     notifyTaskChange(req, current, merged, people);
@@ -1021,8 +890,7 @@ export function actionsRouter({
     }
     await eventsDb.updateOne({ id: current.id }, { $set: updates });
     notifyEventChange(req, current, { ...current, ...updates },
-      peopleFor(scope, updates.projectId !== undefined ? updates.projectId : current.projectId, ownerEmail,
-        sourceParticipants(scope, current)));
+      peopleFor(scope, updates.projectId !== undefined ? updates.projectId : current.projectId, ownerEmail));
     res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 
@@ -1048,8 +916,6 @@ export function actionsRouter({
       projectId: resolvedProjectId,
       projectsCollection,
       usersCollection,
-      mediaCollection,
-      mediaJobs,
     });
 
     const pyResult = await runTranscriptJob({

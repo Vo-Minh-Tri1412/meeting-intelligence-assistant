@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState } 
 import { gsap } from "gsap";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
-  FiFileText, FiFilm, FiFolder, FiGrid, FiList, FiPlus,
+  FiFileText, FiFolder, FiPlus,
   FiRefreshCw, FiSearch, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -10,11 +10,10 @@ import {
   createMeetApiCall, joinMeetApiCall, updateProfileApiCall, workspaceApiCall,
   trashMeetingsApiCall, restoreMeetingsApiCall,
 } from "../../service/apiCalls";
-import { listMedia, retryMedia, mediaError, trashMedia, restoreMedia } from "../../service/mediaApi";
-import { emitMediaTrash, onMediaTrash, trashLabel } from "../../service/mediaTrash";
+import { trashLabel } from "../../service/trashLabel";
 import { showUndo } from "../../service/undoBus";
 import { SelectBox, SelectionToolbar } from "./SelectionControls";
-import { canDeleteMedia, pruneSelection, selectableIds, toggleAll, toggleId } from "./mediaSelection";
+import { pruneSelection, selectableIds, toggleAll, toggleId } from "./selection";
 import {
   actionsError, applyProposal, getActionsState, localInputToIsoWithOffset,
   updateEventItem, updateTaskItem,
@@ -23,13 +22,11 @@ import {
 import { listProjects } from "../../service/projectsApi";
 import { decideLiveProposal, listCalendarDrafts } from "../../service/liveApi";
 import { applyPayloadFromCard } from "../meeting/live/liveState.js";
-import { formatClock, formatFileSize } from "../../lib/format";
 import {
   formatDirectoryEmailLabel,
   lookupDirectoryName,
   upsertDirectoryDisplayName,
 } from "../../lib/memberDirectory";
-import StatusBadge, { PROCESSING_STATUSES } from "../common/StatusBadge";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
 import AccountMenu from "../shell/AccountMenu";
@@ -60,7 +57,6 @@ const VIEW_MAP = {
   tasks: "Tasks & deadlines",
   schedule: "Schedule",
   lab: "Transcript lab",
-  uploads: "Uploaded media",
   meetings: "Meetings",
   messages: "Messages",
   notifications: "Notifications",
@@ -73,7 +69,6 @@ const VIEW_TO_PARAM = {
   "Tasks & deadlines": "tasks",
   Schedule: "schedule",
   "Transcript lab": "lab",
-  "Uploaded media": "uploads",
   Meetings: "meetings",
 };
 
@@ -89,10 +84,6 @@ function Workspace() {
   const [selectedProjectId, setSelectedProjectId] = useState(
     () => window.localStorage.getItem("mia_selected_project_id") || "",
   );
-  const [uploads, setUploads] = useState([]);
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const [deleting, setDeleting] = useState(false);
   const [selectingMeetings, setSelectingMeetings] = useState(false);
   const [selectedMeetingIds, setSelectedMeetingIds] = useState(() => new Set());
   const [deletingMeetings, setDeletingMeetings] = useState(false);
@@ -141,7 +132,6 @@ function Workspace() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [isList, setIsList] = useState(false);
   const [closingModal, setClosingModal] = useState("");
 
   const closeWorkspaceModal = useCallback((name, setter) => {
@@ -294,33 +284,17 @@ function Workspace() {
     }
   }, [logoutHandle, navigate]);
 
-  const loadUploads = useCallback(async (silent = false) => {
-    try {
-      const items = await listMedia();
-      setUploads(items);
-    } catch (requestError) {
-      if (requestError.response?.status === 403) {
-        logoutHandle();
-        navigate("/login", { replace: true });
-      } else if (!silent) {
-        setError(mediaError(requestError));
-      }
-    }
-  }, [logoutHandle, navigate]);
-
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [response, mediaItems, actionState, projectItems] = await Promise.all([
+      const [response, actionState, projectItems] = await Promise.all([
         workspaceApiCall(),
-        listMedia().catch(() => []),
         getActionsState().catch(() => ({ tasks: [], events: [], transcriptRuns: [], projects: [] })),
         listProjects().catch(() => null),
       ]);
       const wsData = response.data;
       setWorkspace(wsData);
-      setUploads(mediaItems);
       setTasks(actionState.tasks || []);
       setEvents(actionState.events || []);
       setTranscriptRuns(actionState.transcriptRuns || []);
@@ -356,29 +330,16 @@ function Workspace() {
     }
   }, [loading, projects, selectedProjectId, handleSelectProject]);
 
-  const hasBusyUploads = uploads.some((item) => PROCESSING_STATUSES.includes(item.status));
-  useEffect(() => {
-    if (!loggedIn || !hasBusyUploads) return undefined;
-    const timer = window.setInterval(() => loadUploads(true), 3000);
-    return () => window.clearInterval(timer);
-  }, [loggedIn, hasBusyUploads, loadUploads]);
-
-  // Periodic live sync so non-host members automatically receive host-approved tasks, events, and shared recordings
+  // Periodic live sync so non-host members automatically receive host-approved tasks and events
   useEffect(() => {
     if (!loggedIn) return undefined;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         loadActions();
-        loadUploads(true);
       }
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [loggedIn, loadActions, loadUploads]);
-
-  // Undo from the toast (here or after deleting on the player page) brings items back.
-  useEffect(() => onMediaTrash((event) => {
-    if (event.kind === "restored") loadUploads(true);
-  }), [loadUploads]);
+  }, [loggedIn, loadActions]);
 
   const projectsById = useMemo(() => {
     const map = {};
@@ -437,10 +398,6 @@ function Workspace() {
       setSavingDraft(null);
     }
   }
-  const scopedUploads = useMemo(
-    () => (selectedProjectId ? uploads.filter((u) => u.projectId === selectedProjectId) : uploads),
-    [uploads, selectedProjectId],
-  );
   const scopedMeetings = useMemo(
     () => (selectedProjectId ? meetings.filter((m) => m.projectId === selectedProjectId) : meetings),
     [meetings, selectedProjectId],
@@ -458,43 +415,6 @@ function Workspace() {
     return `${meeting.name || ""} ${meeting.meetId || ""} ${meeting.owner?.emailId || ""} ${projName}`
       .toLowerCase().includes(query.toLowerCase());
   }), [scopedMeetings, projectsById, query]);
-
-  const filteredUploads = useMemo(() => scopedUploads
-    .filter((item) => {
-      const projName = item.projectId ? projectsById[item.projectId]?.name || "" : "";
-      return `${item.title || ""} ${item.kind || ""} ${item.status || ""} ${projName}`
-        .toLowerCase().includes(query.toLowerCase());
-    })
-    .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt)),
-  [scopedUploads, projectsById, query]);
-
-  useEffect(() => {
-    setSelectedIds((current) => (current.size ? pruneSelection(current, filteredUploads) : current));
-  }, [filteredUploads]);
-
-  const exitSelecting = () => { setSelecting(false); setSelectedIds(new Set()); };
-  const deleteSelected = async () => {
-    const ids = [...selectedIds];
-    if (!ids.length || deleting) return;
-    setDeleting(true);
-    try {
-      const result = await trashMedia(ids);
-      const titles = ids.map((id) => uploads.find((item) => item.id === id)?.title || "");
-      setUploads((list) => list.filter((item) => !ids.includes(item.id)));
-      showUndo({
-        label: trashLabel(titles),
-        durationMs: result.undoWindowMs,
-        restoredLabel: "Media restored.",
-        undo: async () => { await restoreMedia(ids); emitMediaTrash("restored", { ids }); },
-      });
-      exitSelecting();
-    } catch (requestError) {
-      setError(mediaError(requestError));
-    } finally {
-      setDeleting(false);
-    }
-  };
-  const selectableCount = selectableIds(filteredUploads).length;
 
   // Meetings: same multi-select delete; only the host (owner) may delete.
   const myEmail = String(workspace?.user?.emailId || "").toLowerCase();
@@ -661,17 +581,6 @@ function Workspace() {
       setError((err.response?.data?.msg ? tServer(err.response.data.msg) : t("Unable to update display name.")));
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleRetryUpload = async (mediaItem) => {
-    setError("");
-    try {
-      await retryMedia(mediaItem.id, { profile: "deep" });
-      await loadUploads(true);
-      notify(t("Re-queued media processing."));
-    } catch (requestError) {
-      setError(mediaError(requestError));
     }
   };
 
@@ -902,7 +811,6 @@ function Workspace() {
             ["Tasks & deadlines", FiCheckCircle, openTasksCount],
             ["Schedule", FiCalendar, scheduledEventsCount],
             ["Transcript lab", FiCpu, scopedRuns.length],
-            ["Uploaded media", FiFilm, scopedUploads.length],
             ["Meetings", FiFileText, scopedMeetings.length],
           ].map(([label, Icon, count]) => (
             <Fragment key={label}>
@@ -1008,7 +916,6 @@ function Workspace() {
             projects={projects}
             tasks={tasks}
             events={events}
-            uploads={uploads}
             meetings={meetings}
             currentUser={workspace?.user}
             selectedProjectId={selectedProjectId}
@@ -1110,7 +1017,7 @@ function Workspace() {
                       </div>
                     </div>
                     <div className="proposal-meta" style={{ flexWrap: "wrap", gap: 8 }}>
-                      <span>{task.sourceMediaId ? i18nT("Source: Recording") : task.sourceRunId ? i18nT("Source: Transcript lab") : i18nT("Source: Manual")}</span>
+                      <span>{task.sourceRunId ? i18nT("Source: Transcript lab") : i18nT("Source: Manual")}</span>
                       {canManageTask && projects.length > 0 && (
                         <select
                           aria-label={t("Assign task project")}
@@ -1133,11 +1040,6 @@ function Workspace() {
                       )}
                     </div>
                     <div className="card-actions" style={{ flexWrap: "wrap" }}>
-                      {task.sourceMediaId && (
-                        <button className="cancel-button" onClick={() => navigate(`/media/${task.sourceMediaId}?tab=analysis`)}>
-                          {t("Open recording")}
-                        </button>
-                      )}
                       <button className="cancel-button" onClick={() => selectView("Schedule")}>
                         {t("View on calendar")}
                       </button>
@@ -1190,132 +1092,7 @@ function Workspace() {
             onOpenNewTask={openNewTaskModal}
             onToggleEventStatus={handleToggleEventStatus}
             onToggleTaskStatus={handleToggleTaskStatus}
-            onOpenRecording={(mediaId) => navigate(`/media/${mediaId}?tab=analysis`)}
           />
-        ) : activeView === "Uploaded media" ? (
-          <>
-            <section className="status-strip">
-              <div className="status-intro">
-                <span className={`live-pulse ${hasBusyUploads ? "" : "offline"}`} />
-                <div>
-                  <strong>{hasBusyUploads ? i18nT("Processing media in background") : i18nT("Media pipeline idle")}</strong>
-                  {hasBusyUploads && <span>{i18nT("Auto-refreshing status every 3 seconds")}</span>}
-                </div>
-              </div>
-              <div className="status-metric"><span>{t("UPLOADS")}</span><strong>{scopedUploads.length}</strong></div>
-              <div className="status-metric">
-                <span>{t("AI ANALYZED")}</span>
-                <strong>{scopedUploads.filter((u) => u.assistantStatus === "completed").length}</strong>
-              </div>
-              <button className="open-meeting" onClick={() => loadUploads(false)}><FiRefreshCw /> {t("Refresh")}</button>
-            </section>
-
-            <div className="content-toolbar">
-              <div>
-                <h2>{t("Meeting recordings")}</h2>
-                <span className="section-count">{filteredUploads.length} {t("records")}</span>
-              </div>
-              <div className="toolbar-controls">
-                <label className="search-field">
-                  <FiSearch />
-                  <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("Search uploads or projects")} />
-                </label>
-                <SelectionToolbar
-                  selecting={selecting} selectedCount={selectedIds.size} selectableCount={selectableCount} deleting={deleting}
-                  onStart={() => setSelecting(true)} onCancel={exitSelecting} onDelete={deleteSelected}
-                  onToggleAll={() => setSelectedIds((current) => toggleAll(current, filteredUploads))}
-                  emptyHint={i18nT("You have no media you can delete")}
-                />
-                <button className={`view-toggle ${!isList ? "selected" : ""}`} aria-label={t("Grid view")} onClick={() => setIsList(false)}><FiGrid /></button>
-                <button className={`view-toggle ${isList ? "selected" : ""}`} aria-label={t("List view")} onClick={() => setIsList(true)}><FiList /></button>
-              </div>
-            </div>
-
-            <div className={`proposal-grid ${isList ? "list-view" : ""}`}>
-              {filteredUploads.map((item) => {
-                const proj = item.projectId ? projectsById[item.projectId] : null;
-                const isHost = item.isHost !== false;
-                const deletable = canDeleteMedia(item);
-                const checked = selectedIds.has(item.id);
-                return (
-                  <article className={`proposal-card ${item.status === "ready" ? "approved" : ""} ${checked ? "is-selected" : ""}`} key={item.id}>
-                    <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        {selecting && (
-                          <SelectBox checked={checked} disabled={!deletable} disabledHint={i18nT("Only the media owner/host can delete this")}
-                            onToggle={() => setSelectedIds((current) => toggleId(current, item.id))} />
-                        )}
-                        <span className={`type-pill ${item.kind === "video" ? "purple" : "blue"}`}>
-                          {(item.kind || "media").toUpperCase()}
-                        </span>
-                        {proj && (
-                          <span className="type-pill orange">📁 {proj.name}</span>
-                        )}
-                        {!isHost && (
-                          <span className="type-pill blue" title={i18nT("Host: {value}", { value: item.hostLabel || t("Meeting Host") })}>
-                            {t("SHARED MEETING")}
-                          </span>
-                        )}
-                      </div>
-                      <StatusBadge status={item.status} size="xs" />
-                    </div>
-                    <h3>{item.title || i18nT("Untitled recording")}</h3>
-                    <p className="proposal-detail">
-                      {t("Duration:")} {formatClock(item.durationSec)} {t("· Size:")} {formatFileSize(item.sizeBytes)}
-                      {item.segmentCount ? i18nT(" · {segmentCount} ASR segments", { segmentCount: item.segmentCount }) : ""}
-                      {item.proposalCount ? i18nT(" · {proposalCount} proposals", { proposalCount: item.proposalCount }) : ""}
-                    </p>
-                    <div className="evidence">
-                      <FiCalendar />
-                      <div>
-                        <q>
-                          {item.status === "failed" && item.errorMessage
-                            ? item.errorMessage
-                            : item.assistantStatus === "completed"
-                              ? i18nT("Gemini 3.5 Flash HIGH ready{value}.", { value: item.proposalCount ? ` · ${item.proposalCount} action proposals` : "" })
-                              : item.assistantStatus === "failed"
-                                ? i18nT("Gemini analysis failed; ASR transcript is preserved.")
-                                : i18nT("Open the player to inspect the transcript or AI summary.")}
-                        </q>
-                        <small>
-                          {t("Uploaded")} {formatDate(item.uploadedAt)}
-                          {!isHost && item.hostLabel ? i18nT(" · Host: {resolveEmailLabel}", { resolveEmailLabel: resolveEmailLabel(item.hostLabel) }) : ""}
-                        </small>
-                      </div>
-                    </div>
-                    <div className="proposal-meta">
-                      <span>{isHost ? i18nT("Role: Host (Can approve)") : i18nT("Role: Member (View & sync)")}</span>
-                      <span>{t("AI:")} {item.assistantStatus === "completed" ? i18nT("Ready") : item.assistantStatus === "failed" ? i18nT("Error") : i18nT("Pending")}</span>
-                    </div>
-                    <div className="card-actions">
-                      {isHost && item.status === "failed" && (
-                        <button className="cancel-button" onClick={() => handleRetryUpload(item)}>
-                          <FiRefreshCw /> {t("Retry")}
-                        </button>
-                      )}
-                      <button className="approve-button" onClick={() => navigate(`/media/${item.id}`)}>
-                        {t("Open player")}
-                      </button>
-                      <button className="approve-button" onClick={() => navigate(`/media/${item.id}?tab=analysis`)}>
-                        {isHost ? i18nT("AI Analysis") : i18nT("View summary & tasks")}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-
-            {!filteredUploads.length && (
-              <section className="empty-state-panel">
-                <h2>{query.trim() ? i18nT("No matching uploads") : i18nT("No uploaded media yet")}</h2>
-                <p>
-                  {query.trim()
-                    ? i18nT("No uploaded recording matched \"{value}\".", { value: query.trim() })
-                    : i18nT("Meeting recordings will appear here after a meeting ends.")}
-                </p>
-              </section>
-            )}
-          </>
         ) : (
           <>
             <section className="status-strip">
@@ -1352,17 +1129,13 @@ function Workspace() {
                 </button>
               </div>
             </div>
-            <div className={`proposal-grid ${isList ? "list-view" : ""}`}>
+            <div className="proposal-grid">
               {filteredMeetings.map((meeting) => {
                 const count = Array.isArray(meeting.participants) && meeting.participants.length
                   ? meeting.participants.length
                   : 1;
                 const proj = meeting.projectId ? projectsById[meeting.projectId] : null;
                 const ownerLabel = resolveEmailLabel(meeting.owner?.emailId);
-                const linkedRecording =
-                  (meeting.latestMediaId && uploads.find((u) => u.id === meeting.latestMediaId)) ||
-                  uploads.find((u) => u.meetId === meeting.meetId) ||
-                  (meeting.latestMediaId ? { id: meeting.latestMediaId } : null);
                 const meetingChecked = selectedMeetingIds.has(meeting.meetId);
                 const meetingDeletable = String(meeting.owner?.emailId || "").toLowerCase() === myEmail;
                 return (
@@ -1375,7 +1148,6 @@ function Workspace() {
                         )}
                         <span className="type-pill purple">{meeting.name || i18nT("Meeting")}</span>
                         {proj && <span className="type-pill blue">📁 {proj.name}</span>}
-                        {linkedRecording && <span className="type-pill orange">{t("🎥 RECORDED")}</span>}
                       </div>
                       <span className="proposal-id">{meeting.meetId}</span>
                     </div>
@@ -1385,11 +1157,9 @@ function Workspace() {
                       <FiCalendar />
                       <div>
                         <q>
-                          {linkedRecording
-                            ? i18nT("Recording & AI summary available — all participants can replay and view approved actions.")
-                            : proj
-                              ? i18nT("Linked to \"{name}\" — team roster & Gmail mapping auto-loaded for AI.", { name: proj.name })
-                              : i18nT("WebRTC room with pre-join lobby and automatic post-meeting AI synthesis.")}
+                          {proj
+                            ? i18nT("Linked to \"{name}\" — team roster & Gmail mapping auto-loaded for AI.", { name: proj.name })
+                            : i18nT("WebRTC room with pre-join lobby and automatic post-meeting AI synthesis.")}
                         </q>
                         <small>{formatDate(meeting.createdAt)}</small>
                       </div>
@@ -1399,15 +1169,6 @@ function Workspace() {
                       <span><FiUsers />{count} {t("/ 6 participants")}</span>
                     </div>
                     <div className="card-actions" style={{ flexWrap: "wrap" }}>
-                      {linkedRecording && (
-                        <button
-                          className="approve-button"
-                          style={{ background: "#059669" }}
-                          onClick={() => navigate(`/media/${linkedRecording.id}?tab=analysis`)}
-                        >
-                          <FiFilm /> {t("Review recording & AI")}
-                        </button>
-                      )}
                       <button className="approve-button" onClick={() => navigate(`/meet/${meeting.meetId}`)}>{t("Join room")}</button>
                       <button className="cancel-button" onClick={() => { navigator.clipboard?.writeText(meeting.meetId); notify(t("Copied meeting ID.")); }}>{t("Copy ID")}</button>
                     </div>

@@ -11,7 +11,6 @@ import {
 import { useAuth } from "../conextAPI/authContext";
 import { resolveBackendOrigin } from "../../service/backendOrigin";
 import { updateProfileApiCall, workspaceApiCall } from "../../service/apiCalls";
-import { uploadMultiTrackMedia, mediaError } from "../../service/mediaApi";
 import { useMeetingCapture } from "../../hooks/useMeetingCapture";
 import { useLiveAudio } from "../../hooks/useLiveAudio.js";
 import { useLiveProposals } from "../../hooks/useLiveProposals.js";
@@ -33,7 +32,6 @@ import "./MeetingRoom.css";
 import "./live/LivePanel.css";
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
-import { uiLocale } from "../../i18n/locale.js";
 import { createIceRecovery, createSocketReconnectPolicy, isIceInitiator } from "./connectionRecovery.js";
 
 const LAYOUT_BUTTONS = [
@@ -146,14 +144,10 @@ function MeetingRoom() {
   const displayNameRef = useRef("");
   const initialSavedNameRef = useRef("");
   const directoryRef = useRef({});
-  const seenSpeakersRef = useRef(new Set());
   const isHostRef = useRef(true);
   const hostEmailRef = useRef("");
-  const projectIdRef = useRef(null);
   const remoteEverJoinedRef = useRef(false);
-  const rosterRef = useRef([]);
   const endingRef = useRef(false);
-  const capturedRef = useRef(null);
 
   // Pre-join lobby state — camera and mic are OFF by default so entering the URL never auto-exposes user
   const [inRoom, setInRoom] = useState(false);
@@ -181,9 +175,6 @@ function MeetingRoom() {
   const [socketReady, setSocketReady] = useState(false);
   const [audioAvailable, setAudioAvailable] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState("");
-  const [finishing, setFinishing] = useState(false);
-  const [uploadFailed, setUploadFailed] = useState(false);
-  const [uploadPct, setUploadPct] = useState(0);
   const [error, setError] = useState("");
   const [password, setPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
@@ -235,7 +226,6 @@ function MeetingRoom() {
           isHostRef.current = hostFlag;
           setIsHostState(hostFlag);
           if (matched.projectId) {
-            projectIdRef.current = matched.projectId;
             const proj = (data?.projects || []).find((p) => p.id === matched.projectId);
             if (proj?.name) setProjectName(proj.name);
           }
@@ -269,18 +259,6 @@ function MeetingRoom() {
       cancelled = true;
     };
   }, [loggedIn, logoutHandle, meetingId, navigate]);
-
-  // Warn before closing/reloading browser tab while actively recording a meeting
-  useEffect(() => {
-    if (!inRoom || !capture.isRecording || finishing) return undefined;
-    const onBeforeUnload = (ev) => {
-      if (endingRef.current) return;
-      ev.preventDefault();
-      ev.returnValue = "Meeting recording is active. Use End & Analyze to save the recording.";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [inRoom, capture.isRecording, finishing]);
 
   // Cleanup any open local tracks if unmounting while still in lobby
   useEffect(() => () => {
@@ -465,13 +443,11 @@ function MeetingRoom() {
       const dirName = lookupDirectoryName(directoryRef.current, cleanEmail);
       const chosenName = String(nameHint || dirName || "").trim();
       const formatted = formatSpeakerLabel(cleanEmail, chosenName);
-      if (formatted) seenSpeakersRef.current.add(formatted);
       return formatted;
     };
 
     // Start room recording clock immediately at t=0 (even if local mic is currently off!)
     const initialSelfLabel = formatSpeakerLabel(selfEmailRef.current, displayNameRef.current);
-    if (initialSelfLabel) seenSpeakersRef.current.add(initialSelfLabel);
     capture.startSession(initialSelfLabel, localStreamRef.current);
     setAudioAvailable(Boolean(localStreamRef.current?.getAudioTracks().some((track) => track.readyState === "live")));
     if (localVideoRef.current && localStreamRef.current) {
@@ -654,8 +630,6 @@ function MeetingRoom() {
       isHost = true,
       hostEmail = "",
       meetingTitle: roomTitle,
-      projectId = null,
-      roster: roomRoster,
       directory = {},
       recordingStartedAt,
       serverNowMs,
@@ -681,12 +655,10 @@ function MeetingRoom() {
       isHostRef.current = Boolean(isHost);
       setIsHostState(Boolean(isHost));
       if (hostEmail) hostEmailRef.current = hostEmail;
-      if (projectId) projectIdRef.current = projectId;
       if (directory && typeof directory === "object") {
         directoryRef.current = { ...directoryRef.current, ...directory };
       }
       if (roomTitle) setMeetingTitle(roomTitle);
-      if (Array.isArray(roomRoster)) rosterRef.current = roomRoster;
       if (me) {
         selfEmailRef.current = me;
         setSelfEmail(me);
@@ -699,10 +671,7 @@ function MeetingRoom() {
         selfEmailRef.current,
         displayNameRef.current,
       );
-      if (updatedSelfSpeaker) {
-        seenSpeakersRef.current.add(updatedSelfSpeaker);
-        capture.setSelfSpeaker(updatedSelfSpeaker);
-      }
+      if (updatedSelfSpeaker) capture.setSelfSpeaker(updatedSelfSpeaker);
       const activePeerIds = new Set(
         peers.map((peer) => peer?.socketId).filter(Boolean),
       );
@@ -817,7 +786,7 @@ function MeetingRoom() {
       setMessages((current) => [...current, message]);
     });
 
-    socket.on("meeting:ended-by-host", ({ mediaId: sharedMediaId }) => {
+    socket.on("meeting:ended-by-host", () => {
       if (endingRef.current) return;
       endingRef.current = true;
       capture.abort();
@@ -827,11 +796,7 @@ function MeetingRoom() {
       peersRef.current.clear();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       socket.disconnect();
-      if (sharedMediaId) {
-        navigate(`/media/${sharedMediaId}?tab=analysis`, { replace: true });
-      } else {
-        navigate("/workspace?view=meetings", { replace: true });
-      }
+      navigate("/workspace?view=meetings", { replace: true });
     });
 
     socket.on("disconnect", (reason) => {
@@ -981,103 +946,22 @@ function MeetingRoom() {
     },
   };
 
-  const canSynthesizeOnExit = isHostState;
-
-  const uploadCapturedRecording = async (capturedData) => {
-    setFinishing(true);
-    setUploadFailed(false);
-    setUploadPct(0);
-    setError("");
-    try {
-      const stamp = Date.now();
-      const masterExt = (capturedData.masterMime || "").includes("audio/") ? "webm" : "webm";
-      const masterFile = new File(
-        [capturedData.masterBlob],
-        `meeting-${meetingId}-${stamp}.${masterExt}`,
-        { type: capturedData.masterMime || "video/webm" },
-      );
-      const speakerFiles = capturedData.tracks.map((track, idx) => ({
-        speakerId: track.speakerId,
-        offsetMs: track.offsetMs || 0,
-        file: new File([track.blob], `speaker-${idx}-${stamp}.webm`, {
-          type: track.blob.type || "audio/webm",
-        }),
-      }));
-
-      const participants = Array.from(
-        new Set([...seenSpeakersRef.current, ...rosterRef.current].filter(Boolean)),
-      );
-      const title =
-        meetingTitle ||
-        `Meeting ${new Date().toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" })}`;
-
-      const uploaded = await uploadMultiTrackMedia(masterFile, speakerFiles, {
-        title,
-        invokeLlm: true,
-        profile: "deep",
-        projectId: projectIdRef.current || undefined,
-        meetId: meetingId,
-        meetingStartedAt: capturedData.startedAtIso,
-        participants,
-        onProgress: setUploadPct,
-      });
-      if (isHostRef.current && socketRef.current?.connected) {
-        socketRef.current.emit("meeting:ended-by-host", {
-          meetingId,
-          mediaId: uploaded.id,
-        });
-      }
-      socketRef.current?.emit("meeting:leave", meetingId);
-      socketRef.current?.disconnect();
-      navigate(`/media/${uploaded.id}?tab=analysis`, { replace: true });
-    } catch (uploadErr) {
-      setFinishing(false);
-      setUploadFailed(true);
-      setError(mediaError(uploadErr));
-    }
-  };
-
   const endMeeting = async () => {
     if (endingRef.current) return;
     endingRef.current = true;
     setError("");
 
     if (["RUNNING", "RECONNECTING"].includes(liveAudio.phase)) await liveAudio.stop();
-    if (!isHostRef.current) {
-      capture.abort();
-      socketRef.current?.emit("meeting:leave", meetingId);
-      socketRef.current?.disconnect();
-      for (const entry of peersRef.current.values()) entry.pc.close();
-      peersRef.current.clear();
-      localStreamRef.current?.getTracks().forEach((track) => track.stop());
-      navigate("/workspace?view=meetings", { replace: true });
-      return;
-    }
-
-    const captured = await capture.finalize();
-
-    for (const entry of peersRef.current.values()) {
-      entry.pc.close();
-    }
+    capture.abort();
+    for (const entry of peersRef.current.values()) entry.pc.close();
     peersRef.current.clear();
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
-
-    const shouldSynthesize =
-      isHostRef.current &&
-      captured &&
-      captured.masterBlob.size > 0 &&
-      captured.durationMs >= 1500 &&
-      captured.tracks.length > 0;
-
-    if (!shouldSynthesize) {
-      socketRef.current?.emit("meeting:leave", meetingId);
-      socketRef.current?.disconnect();
-      navigate("/workspace?view=meetings");
-      return;
+    if (isHostRef.current && socketRef.current?.connected) {
+      socketRef.current.emit("meeting:ended-by-host", { meetingId });
     }
-
-    capturedRef.current = captured;
-    await uploadCapturedRecording(captured);
+    socketRef.current?.emit("meeting:leave", meetingId);
+    socketRef.current?.disconnect();
+    navigate("/workspace?view=meetings", { replace: true });
   };
 
   const sendMessage = (event) => {
@@ -1096,55 +980,6 @@ function MeetingRoom() {
       /* Clipboard API unavailable */
     }
   };
-
-  if (uploadFailed) {
-    return (
-      <div className="meeting-room meeting-ending-screen" {...roomProps}>
-        <div className="meeting-ending-card">
-          <h2>{t("Recording upload failed")}</h2>
-          <p style={{ color: "#f87171", marginBottom: 16 }}>{error || t("Unable to save the meeting recording.")}</p>
-          <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
-            <button
-              type="button"
-              className="lobby-back-btn"
-              onClick={() => {
-                socketRef.current?.emit("meeting:leave", meetingId);
-                socketRef.current?.disconnect();
-                navigate("/workspace?view=uploads");
-              }}
-            >
-              {t("Leave without saving")}
-            </button>
-            <button
-              type="button"
-              className="lobby-join-btn"
-              onClick={() => {
-                if (capturedRef.current) uploadCapturedRecording(capturedRef.current);
-              }}
-            >
-              {t("Retry upload")}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (finishing) {
-    return (
-      <div className="meeting-room meeting-ending-screen" {...roomProps}>
-        <div className="meeting-ending-card">
-          <h2>{t("Saving recording & running Gemini 3.5 Flash (HIGH thinking)…")}</h2>
-          <p>
-            {t("Uploading isolated speaker audio tracks (")}{uploadPct}{t("%), transcribing with local ASR, and synthesizing your project tasks & schedule.")}
-          </p>
-          <div className="meeting-ending-bar">
-            <div style={{ width: `${Math.max(8, uploadPct)}%` }} />
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (cleaningUp) {
     return (
@@ -1336,7 +1171,7 @@ function MeetingRoom() {
             })()}
           </div>
           <span>
-            {1 + remotePeers.length} {t("/ 6 connected ·")} {isHostState ? i18nT("Host (saves & analyzes recording)") : i18nT("Participant")}
+            {1 + remotePeers.length} {t("/ 6 connected ·")} {isHostState ? i18nT("Host") : i18nT("Participant")}
           </span>
         </div>
         <div className="meeting-header-actions">
@@ -1498,15 +1333,11 @@ function MeetingRoom() {
           type="button"
           className="leave-pill"
           onClick={endMeeting}
-          aria-label={canSynthesizeOnExit ? i18nT("End and analyze meeting") : i18nT("Leave meeting")}
-          title={
-            canSynthesizeOnExit
-              ? i18nT("Save multi-track recording and run Gemini 3.5 Flash HIGH analysis")
-              : i18nT("Leave meeting (Host saves the room recording)")
-          }
+          aria-label={isHostState ? i18nT("End meeting") : i18nT("Leave meeting")}
+          title={isHostState ? i18nT("End meeting") : i18nT("Leave meeting")}
         >
           <FiPhoneOff />
-          {canSynthesizeOnExit ? i18nT("End & Analyze") : i18nT("Leave call")}
+          {isHostState ? i18nT("End meeting") : i18nT("Leave call")}
         </button>
       </footer>
     </div>

@@ -1,5 +1,5 @@
 // App-wide "undo" toast requests. Any page can show one; the toast lives outside page transitions,
-// so it survives navigation (e.g. delete on /media/:id, then undo from the workspace list).
+// so it survives navigation between pages.
 
 const listeners = new Set();
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Brain, FileUp, FolderKanban, Play, Sparkles } from "lucide-react";
-import ProposalReviewList from "../media/ProposalReviewList";
+import ProposalReviewList from "../proposals/ProposalReviewList";
 import {
   actionsError, analyzeTranscriptRun, localInputToIsoWithOffset,
 } from "../../service/actionsApi";

@@ -1,5 +1,5 @@
 // Delete meetings with an undo window (host only, never while someone is in the room).
-// Recordings stay in "Uploaded media". Live AI data is removed on purge.
+// Live AI data is removed on purge.
 import { Router } from "express";
 import { createSoftDelete } from "../data/softDelete.js";
 

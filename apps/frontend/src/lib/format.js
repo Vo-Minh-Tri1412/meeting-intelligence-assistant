@@ -62,27 +62,3 @@ export function relativeGroup(value, now = new Date()) {
 }
 
 export const GROUP_LABELS = { today: "Today", week: "This week", older: "Earlier" };
-
-/** Bytes -> "12.4 MB" */
-export function formatFileSize(bytes) {
-  if (!bytes && bytes !== 0) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-}
-
-/** Case- and accent-insensitive text normalization for search matching. */
-export function normalizeText(text = "") {
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\u0111/g, "d")
-    .replace(/\u0110/g, "D")
-    .toLowerCase();
-}
-
-export function matchesQuery(text, query) {
-  if (!query.trim()) return true;
-  return normalizeText(text).includes(normalizeText(query.trim()));
-}

@@ -17,7 +17,7 @@ import { createSoftDelete } from "../data/softDelete.js";
 import { addedMemberEmails, safeNotify } from "../notifications/service.js";
 
 /**
- * Soft delete for projects. On purge the project goes away but its meetings, recordings, tasks and
+ * Soft delete for projects. On purge the project goes away but its meetings, tasks and
  * events stay in the owners' workspaces; only their projectId link is cleared.
  */
 export function createProjectTrash({ collection, linkedCollections = {}, ...options }) {
