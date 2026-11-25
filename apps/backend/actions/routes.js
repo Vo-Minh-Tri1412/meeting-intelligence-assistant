@@ -240,12 +240,22 @@ export function assertAssignableOwner(ownerText, allowedEmails, hasProject) {
   }
 }
 
-/** What the host wrote about this meeting (name + purpose) for Gemini; null when empty. */
+/** What the host wrote about this meeting (name, purpose, agenda, length) for Gemini; null when empty. */
 export function meetingContextFor(meeting) {
   const title = String(meeting?.name || "").trim();
   const purpose = String(meeting?.purpose || "").trim();
-  if (!purpose && !meeting?.outputLanguage) return null;
-  return { title: title || null, purpose, ...(meeting?.outputLanguage ? { output_language: meeting.outputLanguage } : {}) };
+  const agenda = (Array.isArray(meeting?.agenda) ? meeting.agenda : [])
+    .map((item) => String((typeof item === "string" ? item : item?.title) || "").trim())
+    .filter(Boolean);
+  const duration = Number.isInteger(meeting?.durationMinutes) ? meeting.durationMinutes : null;
+  if (!purpose && !agenda.length && !meeting?.outputLanguage) return null;
+  return {
+    title: title || null,
+    purpose,
+    ...(agenda.length ? { agenda } : {}),
+    ...(duration ? { duration_minutes: duration } : {}),
+    ...(meeting?.outputLanguage ? { output_language: meeting.outputLanguage } : {}),
+  };
 }
 
 /** An earlier online-meeting recording may feed the AI only for people who were in that meeting. */

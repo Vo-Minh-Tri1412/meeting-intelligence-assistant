@@ -9,6 +9,7 @@ import {
   contactsFromProjects, createChat, dmConversationId, projectConversationId, resolveConversation,
 } from "../chat/service.js";
 import { projectsRouter } from "../projects/routes.js";
+import { meetingFieldsFor } from "../media/routes.js";
 import {
   actionsRouter, assertAssignableOwner, buildWorkspaceContext, canUseMeetingSummary, meetingContextFor,
 } from "../actions/routes.js";
@@ -153,6 +154,17 @@ test("chat: project group + direct messages only between people who share a proj
 test("AI context: meeting purpose and summaries of earlier meetings the viewer joined", async () => {
   assert.equal(meetingContextFor({ name: "Sync" }), null);
   assert.deepEqual(meetingContextFor({ name: "Sync", purpose: " Plan sprint 3 " }), { title: "Sync", purpose: "Plan sprint 3" });
+  // Agenda and planned length reach the proposal LLM too, even without a purpose.
+  assert.deepEqual(
+    meetingContextFor({ name: "Sync", agenda: [{ id: "agenda-1", title: " Demo " }, { id: "agenda-2", title: "" }], durationMinutes: 30, outputLanguage: "vi" }),
+    { title: "Sync", purpose: "", agenda: ["Demo"], duration_minutes: 30, output_language: "vi" },
+  );
+  // Post-meeting / upload path: the stored meeting keeps its agenda and output language.
+  assert.deepEqual(
+    meetingContextFor({ name: "Weekly", purpose: "Launch", ...meetingFieldsFor({ agenda: [{ id: "agenda-1", title: "Dates" }], durationMinutes: null, outputLanguage: "vi" }) }),
+    { title: "Weekly", purpose: "Launch", agenda: ["Dates"], output_language: "vi" },
+  );
+  assert.deepEqual(meetingFieldsFor(null), {});
   assert.ok(canUseMeetingSummary({ ownerEmail: "host@x.test" }, "HOST@x.test"));
   assert.ok(canUseMeetingSummary({ participantEmails: ["quan@x.test"] }, "quan@x.test"));
   assert.equal(canUseMeetingSummary({ participantEmails: ["quan@x.test"] }, "hien@x.test"), false);

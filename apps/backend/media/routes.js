@@ -10,6 +10,13 @@ import {sendMediaResults} from "./resultsZip.js";
 import { listAccessibleProjects } from "../data/projects.js";
 import { getMeetingParticipants } from "../data/meets.js";
 
+/** Stored meeting fields the AI context needs besides name + purpose (agenda, length, output language). */
+export const meetingFieldsFor = (meetDoc) => meetDoc ? {
+  agenda: meetDoc.agenda || [],
+  durationMinutes: meetDoc.durationMinutes ?? null,
+  ...(meetDoc.outputLanguage ? { outputLanguage: meetDoc.outputLanguage } : {}),
+} : {};
+
 const EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".wav", ".mp3", ".m4a", ".ogg", ".flac"]);
 const BUSY = new Set(["queued", "preparing", "transcribing", "analyzing", "uploading_tracks"]);
 const TZ_ISO_RE = /(?:Z|[+-]\d{2}:\d{2})$/;
@@ -120,6 +127,7 @@ export function mediaRouter({
       meetId: document.meetId || null,
       name: meetDoc?.name || document.title || "",
       purpose: meetDoc?.purpose || agendaNote || "",
+      ...meetingFieldsFor(meetDoc),
     };
   };
 
@@ -258,7 +266,7 @@ export function mediaRouter({
         ? await loadWorkspaceContext(ownerEmail, {
           projectId,
           participants,
-          meeting: { meetId, name: meetDoc?.name || String(req.query.title || name), purpose: meetDoc?.purpose || agendaNote || "" },
+          meeting: { meetId, name: meetDoc?.name || String(req.query.title || name), purpose: meetDoc?.purpose || agendaNote || "", ...meetingFieldsFor(meetDoc) },
         })
         : undefined;
       const title = String(req.query.title || name).slice(0, 200);
