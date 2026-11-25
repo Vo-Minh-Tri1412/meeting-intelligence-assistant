@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
 import { canUserViewMedia, extractMediaEmails, isUserMediaHost } from "../media/routes.js";
 import { createSoftDelete } from "../data/softDelete.js";
+import { emailsIn, resolveMemberEmails, safeNotify } from "../notifications/service.js";
 
 const OPERATIONS = new Set([
   "create_task",
@@ -225,6 +226,37 @@ async function queryScopedRows(
   return visible([...byId.values()]).slice(0, limitCount);
 }
 
+/**
+ * A task may only be assigned to people of the same project (or, without a project, to yourself /
+ * people from the source meeting). Plain spoken names without an email are kept as-is.
+ */
+export function assertAssignableOwner(ownerText, allowedEmails, hasProject) {
+  for (const email of emailsIn(ownerText || "")) {
+    if (!allowedEmails.has(email)) {
+      throw new ActionError(400, hasProject
+        ? "The assignee must be a member of this project."
+        : "Without a project, a task can only be assigned to you or a meeting participant.");
+    }
+  }
+}
+
+/** What the host wrote about this meeting (name + purpose) for Gemini; null when empty. */
+export function meetingContextFor(meeting) {
+  const title = String(meeting?.name || "").trim();
+  const purpose = String(meeting?.purpose || "").trim();
+  if (!purpose) return null;
+  return { title: title || null, purpose };
+}
+
+/** An earlier online-meeting recording may feed the AI only for people who were in that meeting. */
+export function canUseMeetingSummary(doc, email) {
+  const me = String(email || "").trim().toLowerCase();
+  if (!me) return false;
+  if (String(doc?.ownerEmail || "").toLowerCase() === me) return true;
+  return [...(doc?.participantEmails || []), ...(doc?.participants || [])]
+    .some((value) => String(value || "").toLowerCase() === me);
+}
+
 export async function buildWorkspaceContext(
   ownerEmail,
   tasksCollection,
@@ -236,6 +268,7 @@ export async function buildWorkspaceContext(
     usersCollection = null,
     mediaCollection = null,
     mediaJobs = null,
+    meeting = null,
   } = {},
 ) {
   const emailLower = String(ownerEmail || "").trim().toLowerCase();
@@ -296,7 +329,9 @@ export async function buildWorkspaceContext(
         .limit(6)
         .toArray();
       for (const doc of recentMedia) {
-          if (doc.meetId) continue; // Meeting evidence requires a separate meeting-scoped grant.
+        if (doc.meetId && meeting?.meetId && doc.meetId === meeting.meetId) continue; // this meeting itself
+        // Online-meeting recordings: only when the viewer took part in that meeting.
+        if (doc.meetId && !canUseMeetingSummary(doc, emailLower)) continue;
         const resJson = mediaJobs.read(doc.id, "result.json");
         const summary = resJson?.proposal_batch?.summary;
         if (summary) {
@@ -363,7 +398,8 @@ export async function buildWorkspaceContext(
         name: m.name,
         email: m.email || null,
         aliases: m.aliases || "",
-        role: m.role || "",
+        role: m.responsibility || "",
+        is_admin: Boolean(m.isAdmin),
       })),
       recent_meeting_summaries: recentSummaries,
     };
@@ -371,6 +407,8 @@ export async function buildWorkspaceContext(
   if (participantDirectory && Object.keys(participantDirectory).length > 0) {
     context.participant_directory = participantDirectory;
   }
+  const meetingContext = meetingContextFor(meeting);
+  if (meetingContext) context.meeting = meetingContext;
 
   return context;
 }
@@ -387,8 +425,71 @@ export function actionsRouter({
   loadMeeting = null,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
   taskTrash = createSoftDelete({ collection: tasksCollection, idField: "id" }),
+  notifier = null,
 }) {
   const router = express.Router();
+
+  // People who may be assigned / notified for an item: project members, the source meeting's
+  // participants and the acting user. Nobody outside that circle is ever notified.
+  const peopleFor = (scope, projectId, actorEmail, extraEmails = []) => {
+    const members = projectId ? (scope.projects.find((p) => p.id === projectId)?.members || []) : [];
+    const allowed = new Set([
+      String(actorEmail || "").toLowerCase(),
+      ...members.map((m) => String(m.email || "").toLowerCase()),
+      ...extractMediaEmails(extraEmails),
+    ].filter(Boolean));
+    return { members, allowed };
+  };
+  const sourceParticipants = (scope, row) => {
+    const doc = row?.sourceMediaId ? scope.mediaById?.get(row.sourceMediaId) : null;
+    return doc ? [...(doc.participantEmails || []), ...(doc.participants || [])] : [];
+  };
+  const notifyItem = (req, type, item, recipients, people, detail = null) => safeNotify(notifier, recipients, {
+    type,
+    title: item.title,
+    actorEmail: req.session.user.emailId,
+    actorName: req.session.user.displayName || "",
+    projectId: item.projectId || null,
+    link: type.startsWith("task") ? "/workspace?view=tasks" : "/workspace?view=schedule",
+    detail,
+    allowed: people.allowed,
+  });
+  const ownerEmails = (owner, people) => resolveMemberEmails(owner ? [owner] : [], people.members);
+  const participantEmails = (list, people) => resolveMemberEmails(list || [], people.members);
+  // After a task changed (any route): new assignee, deadline moved, or cancelled.
+  const notifyTaskChange = (req, before, after, people) => {
+    const nowOwners = ownerEmails(after.owner, people);
+    if (after.status === "cancelled" && before?.status !== "cancelled") {
+      notifyItem(req, "task_cancelled", after, nowOwners, people);
+      return;
+    }
+    const oldOwners = before ? ownerEmails(before.owner, people) : new Set();
+    const newlyAssigned = [...nowOwners].filter((e) => !oldOwners.has(e));
+    if (newlyAssigned.length) {
+      notifyItem(req, "task_assigned", after, newlyAssigned, people, { deadline: after.deadline || null });
+    }
+    if (before && (before.deadline || null) !== (after.deadline || null)) {
+      notifyItem(req, "task_deadline", after, [...nowOwners].filter((e) => oldOwners.has(e)), people, {
+        deadline: after.deadline || null, previous: before.deadline || null,
+      });
+    }
+  };
+  // After an event changed: new participants, time moved, or cancelled.
+  const notifyEventChange = (req, before, after, people) => {
+    const current = participantEmails(after.participants, people);
+    if (after.status === "cancelled" && before?.status !== "cancelled") {
+      notifyItem(req, "event_cancelled", after, current, people, { start: after.start, end: after.end });
+      return;
+    }
+    const old = before ? participantEmails(before.participants, people) : new Set();
+    const added = [...current].filter((e) => !old.has(e));
+    if (added.length) notifyItem(req, "event_created", after, added, people, { start: after.start, end: after.end });
+    if (before && (before.start !== after.start || before.end !== after.end)) {
+      notifyItem(req, "event_updated", after, [...current].filter((e) => old.has(e)), people, {
+        start: after.start, end: after.end, previousStart: before.start, previousEnd: before.end,
+      });
+    }
+  };
 
   router.use((req, res, next) => {
     if (!req.session?.user?.emailId) {
@@ -581,6 +682,8 @@ export function actionsRouter({
       if (!title) throw new ActionError(400, "Task title is required.");
       const deadline = parseOptionalIso(body.deadline, "Task deadline");
       const ownerText = body.owner ? String(body.owner).trim().slice(0, 200) : null;
+      const people = peopleFor(scope, resolvedProjectId, ownerEmail, mediaParticipantEmails);
+      assertAssignableOwner(ownerText, people.allowed, Boolean(resolvedProjectId));
       const record = {
         id: randomUUID(),
         ownerEmail,
@@ -601,6 +704,7 @@ export function actionsRouter({
         updatedAt: now,
       };
       await tasksDb.insertOne(record);
+      notifyTaskChange(req, null, record, people);
       return res.status(201).json({
         alreadyApplied: false,
         kind: "task",
@@ -642,6 +746,13 @@ export function actionsRouter({
         }
         if (body.owner !== undefined) {
           nextFields.owner = body.owner ? String(body.owner).trim().slice(0, 200) : null;
+          const effectiveProject = nextFields.projectId !== undefined ? nextFields.projectId : current.projectId;
+          assertAssignableOwner(
+            nextFields.owner,
+            peopleFor(scope, effectiveProject, ownerEmail,
+              [...mediaParticipantEmails, ...sourceParticipants(scope, current)]).allowed,
+            Boolean(effectiveProject),
+          );
         }
         if (body.deadline !== undefined) {
           nextFields.deadline = parseOptionalIso(body.deadline, "Task deadline");
@@ -661,6 +772,8 @@ export function actionsRouter({
 
       await tasksDb.updateOne({ id: targetId }, { $set: nextFields });
       const updated = { ...current, ...nextFields };
+      notifyTaskChange(req, current, updated, peopleFor(scope, updated.projectId, ownerEmail,
+        [...mediaParticipantEmails, ...sourceParticipants(scope, current)]));
       return res.json({
         alreadyApplied: false,
         kind: "task",
@@ -708,6 +821,7 @@ export function actionsRouter({
         updatedAt: now,
       };
       await eventsDb.insertOne(record);
+      notifyEventChange(req, null, record, peopleFor(scope, resolvedProjectId, ownerEmail, mediaParticipantEmails));
       return res.status(201).json({
         alreadyApplied: false,
         kind: "event",
@@ -784,6 +898,8 @@ export function actionsRouter({
 
     await eventsDb.updateOne({ id: targetId }, { $set: nextEventFields });
     const updatedEvent = { ...currentEvent, ...nextEventFields };
+    notifyEventChange(req, currentEvent, updatedEvent, peopleFor(scope, updatedEvent.projectId, ownerEmail,
+      [...mediaParticipantEmails, ...sourceParticipants(scope, currentEvent)]));
     return res.json({
       alreadyApplied: false,
       kind: "event",
@@ -869,7 +985,11 @@ export function actionsRouter({
         updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
       }
     }
+    const merged = { ...current, ...updates };
+    const people = peopleFor(scope, merged.projectId, ownerEmail, sourceParticipants(scope, current));
+    if (updates.owner !== undefined) assertAssignableOwner(updates.owner, people.allowed, Boolean(merged.projectId));
     await tasksDb.updateOne({ id: current.id }, { $set: updates });
+    notifyTaskChange(req, current, merged, people);
     res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 
@@ -897,6 +1017,9 @@ export function actionsRouter({
       updates.projectId = pid && accessibleProjectIds.has(pid) ? pid : null;
     }
     await eventsDb.updateOne({ id: current.id }, { $set: updates });
+    notifyEventChange(req, current, { ...current, ...updates },
+      peopleFor(scope, updates.projectId !== undefined ? updates.projectId : current.projectId, ownerEmail,
+        sourceParticipants(scope, current)));
     res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
   }));
 

@@ -55,6 +55,9 @@ function matches(row, filter = {}) {
       if (Object.prototype.hasOwnProperty.call(expected, "$gt")) {
         return actual > expected.$gt;
       }
+      if (Object.prototype.hasOwnProperty.call(expected, "$lt")) {
+        return actual < expected.$lt;
+      }
       if (Object.prototype.hasOwnProperty.call(expected, "$ne")) {
         return actual !== expected.$ne;
       }
@@ -171,9 +174,19 @@ export function createMemoryCollection(name) {
       };
       return cursor;
     },
-    async updateOne(filter, update) {
+    async updateOne(filter, update, { upsert = false } = {}) {
       const row = rows.find((item) => matches(item, filter));
-      if (!row) return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+      if (!row) {
+        if (!upsert) return { acknowledged: true, matchedCount: 0, modifiedCount: 0 };
+        const inserted = {};
+        for (const [key, value] of Object.entries(filter)) {
+          if (!key.startsWith("$") && (value === null || typeof value !== "object")) setPath(inserted, key, value);
+        }
+        applyUpdate(inserted, update);
+        inserted._id ??= randomUUID();
+        rows.push(inserted);
+        return { acknowledged: true, matchedCount: 0, modifiedCount: 0, upsertedId: inserted._id };
+      }
       applyUpdate(row, update);
       return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
     },

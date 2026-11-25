@@ -8,14 +8,15 @@ Use a separate capture root, the primary multi-track meeting route, and a Python
 
 ```powershell
 $env:MULTITRACK_CAPTURE_ENABLED = 'true'
-$env:MULTITRACK_PRIMARY_ENABLED = 'true'
 $env:MULTITRACK_MIC_CAPACITY = '2'
 $env:MULTITRACK_S02_SHADOW_ENABLED = 'true'
 $env:MULTITRACK_S02_SHADOW_MAX_SECONDS = '10'
-node experiments/participant_tracks_phase3_1/native_room_qa.mjs $wavA $wavB
+node apps/backend/app.js
 ```
 
-Set `MULTITRACK_RUNTIME_VENV` and `MIA_ASR_MODELS_DIR` as in [CUTOVER_QA.md](CUTOVER_QA.md). The harness uses two browser accounts and injected WAV microphones. Set the cap to `8` for the comparison. The policy is stored on each new track. Replaying a track after changing the environment retains its original cap. The downloadable source with the committed boundaries is the input for a paired quality comparison.
+Set the usual backend settings plus `MULTITRACK_RUNTIME_VENV` and `MIA_ASR_MODELS_DIR` as in [CUTOVER_QA.md](CUTOVER_QA.md). Set `MULTITRACK_STORAGE_ROOT` to an isolated capture directory. Build the frontend before starting the backend when serving both from the same origin. Set the cap to `8` for the comparison. The policy is stored on each new track. Replaying a track after changing the environment retains its original cap. The downloadable source with the committed boundaries is the input for a paired quality comparison.
+
+For local regression checks, run `node experiments/participant_tracks_phase3_1/native_room_qa.mjs $wavA $wavB` with the same flags. The harness uses two browser accounts and injected WAV microphones. It checks the standard call route and uses `?qa=1` for capture and playback evidence.
 
 ## Crops and recovery
 
@@ -27,7 +28,7 @@ The shadow SQLite journal commits FINAL and its source cursor in one transaction
 
 ## QA delivery and measurement
 
-The host opens **S02 Live Shadow · Host QA** in the existing Meeting UI. The host-only `GET /pilot/:id/s02-shadow` returns recent FINALs, source and ASR context ranges, split cause, queue and backlog telemetry, and clock eligibility. Queue depth counts ready track cursors. Queue wait comes from the time the triggering PCM extent became available to dispatch. The in-memory arrival and commit stamps are sampled within bounded history and can be null after restart. They are distinct from crop-ready, native inference and browser visibility. Subtract browser and server clock values directly only on the same clock or after verifying their offset.
+The host opens **Diagnostics → S02 Live Shadow · Host QA** on the standard call route. The same panel is available in the `?qa=1` capture view. The host-only `GET /pilot/:id/s02-shadow` returns recent FINALs, source and ASR context ranges, split cause, queue and backlog telemetry, and clock eligibility. Queue depth counts ready track cursors. Queue wait comes from the time the triggering PCM extent became available to dispatch. The in-memory arrival and commit stamps are sampled within bounded history and can be null after restart. They are distinct from crop-ready, native inference and browser visibility. Subtract browser and server clock values directly only on the same clock or after verifying their offset.
 
 `POST /pilot/:id/s02-shadow/snapshot` exercises the signed cursor and `FINAL_ONLY` contract as an authenticated host QA consumer. It uses a separate key and keeps unvalidated audio in `unmapped_segments`. Production ML still consumes the existing S01 endpoint. A cutover would require an explicit source contract version, a fresh cursor, client provenance checks and verified clock/coverage handling. The pilot snapshot does not trigger Gemini analysis.
 
@@ -48,3 +49,5 @@ For quality, use the identical verified PCM for production S01, S02 on the exact
 The local native committed-PCM smoke run fed the same 1,344,000 samples at 48 kHz to each of two tracks under each cap. Each policy finalized all source samples and returned 24 nonempty rows. Its source and context boundaries can be inspected in the shadow journal. Neither cap was exercised by a forced boundary on those WAV excerpts. The run establishes native PCM processing and sample accounting for those inputs. It provides no labeled WER or paced browser latency evidence.
 
 In a loopback Chrome run, the shadow worker continued writing FINALs while the S01 subprocess reported a processing deadline. For shadow-enabled QA the harness records S01 progress separately, exports the shadow observation before End Meeting, and still checks Batch and playback when those steps complete. Production latency and coexistence under sustained real capture remain pilot gates.
+
+On the integrated main base `b8c2df3`, the 10-second loopback run verified the host panel on the standard call route, no panel for the guest, and HTTP 403 on the guest's shadow request. Two WAV microphone tracks reached `COMPLETE`. The browser displayed three S02 Shadow rows across both tracks before End Meeting. S01 finalized both tracks separately, the shadow snapshot was `PARTIAL`, and Batch S02 and playback passed for both tracks. An earlier run reported a 1,536-sample gap near the start of one track and correctly blocked the whole-meeting Batch result. These runs provide local integration evidence. Physical capture continuity, sustained latency and labeled WER still need their own measurements.

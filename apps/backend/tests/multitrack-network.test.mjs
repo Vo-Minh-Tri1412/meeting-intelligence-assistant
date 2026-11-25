@@ -43,7 +43,8 @@ test('six authenticated technical socket identities: capture, End flush, private
   assert.equal((await fetch(`${origin}/pilot/${id}/export.zip`)).status,401);
   assert.equal((await fetch(`${origin}/pilot/${id}/export.zip`,{headers:{'x-technical-identity':'fixture1'}})).status,403);
   assert.equal((await fetch(`${origin}/pilot/${id}/transcripts`,{headers:{'x-technical-identity':'fixture1'}})).status,403);
-  assert.equal((await fetch(`${origin}/pilot/${id}/streaming`,{headers:{'x-technical-identity':'fixture1'}})).status,403);
+  // Live S01 transcript is readable by every meeting participant (call UI); post-meeting outputs are not.
+  assert.equal((await fetch(`${origin}/pilot/${id}/streaming`,{headers:{'x-technical-identity':'fixture1'}})).status,200);
   assert.equal((await fetch(`${origin}/pilot/${id}/clock-audio/${tracks[0].track_id}?first=0&last=0`,{headers:{'x-technical-identity':'fixture1'}})).status,403);
   assert.equal((await fetch(`${origin}/pilot/${id}/ml/snapshot`,{method:'POST',headers:{'x-technical-identity':'fixture0'}})).status,401);
   const zip=await fetch(`${origin}/pilot/${id}/export.zip`,{headers:{'x-technical-identity':'fixture0'}});assert.equal(zip.status,200);const bytes=Buffer.from(await zip.arrayBuffer());for(const x of tracks)assert.ok(bytes.includes(Buffer.from(`audio/${x.track_id}/original.wav`)));assert.ok(bytes.includes(Buffer.from('artifact_manifest.json')));assert.equal(store.report(id).valid_participant_count,6);

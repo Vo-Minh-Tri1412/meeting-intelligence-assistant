@@ -7,6 +7,7 @@ import {
 import LiveProposalCard from "./LiveProposalCard.jsx";
 import { secondsUntil, sortedCards } from "./liveState.js";
 import { useT } from "../../../i18n/I18nProvider";
+import ProjectAdvice from "./ProjectAdvice.jsx";
 import { t as i18nT } from "../../../i18n/I18nProvider";
 
 const INTERVALS = [
@@ -178,14 +179,19 @@ export function SoundToggle({ soundOn, onToggle }) {
 }
 
 /** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
-export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning }) {
+export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning, insightsEnabled = false, advice }) {
   const t = useT();
   const { state } = live;
-  const [tab, setTab] = useState("proposals");
+  const [tab, setTab] = useState(advice ? "advice" : "proposals");
   const cardsRef = useRef(null);
   const animatedCards = useRef(new Set());
   const cards = useMemo(() => sortedCards(state), [state]);
   const pendingCount = cards.filter((c) => c.status === "pending").length;
+
+  useEffect(() => {
+    if (insightsEnabled && advice?.id) setTab("advice");
+    if (!insightsEnabled) setTab((previous) => previous === "advice" ? "proposals" : previous);
+  }, [insightsEnabled, advice?.id]);
 
   useLayoutEffect(() => {
     if (tab !== "proposals" || !cardsRef.current) return;
@@ -221,6 +227,11 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
         <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")}>
           {t("History")}
         </button>
+        {insightsEnabled && (
+          <button type="button" role="tab" aria-selected={tab === "advice"} onClick={() => setTab("advice")}>
+            {t("Project advice")}
+          </button>
+        )}
       </div>
       <div ref={cardsRef} className="live-panel-body">
         {tab === "proposals" && (
@@ -251,6 +262,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
           <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
         {tab === "timeline" && <RunTimeline runs={state.runs} onSeekSegment={onSeekSegment} />}
+        {insightsEnabled && tab === "advice" && <ProjectAdvice advice={advice} />}
       </div>
     </div>
   );

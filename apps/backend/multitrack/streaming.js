@@ -101,10 +101,11 @@ export class StreamingJournal {
 
 // Only a disk cursor per track is queued. One native call can be in flight.
 export class StreamingWorker {
-  constructor(store,root,maxStreams=16,{shadow=false}={}){
+  constructor(store,root,maxStreams=16,{shadow=false,onCommitted}={}){
     this.maxStreams=maxStreams;this.admitted=new Set();this.store=store;this.root=root;this.active=new Map();this.journals=new Map();this.running=false;this.callCount=0;
     this.shadow=shadow;
     this.label=shadow?'S02_SHADOW':'S01';
+    this.onCommitted=shadow?undefined:onCommitted;
     this.metrics=new Map();
     this.arrivals=new Map();
     this.shadowAdmissionPending=false;
@@ -250,6 +251,7 @@ export class StreamingWorker {
             ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds}:{}),
             ...source});
           if(result.error)throw Error(result.error);
+          const speechFinalizedThrough=result.finalized;
           if(item.contiguousEnd!=null)result.finalized=Math.min(result.finalized,item.contiguousEnd);
           if(chunk){item.cursor=chunk.first_sample+chunk.sample_count;item.seq++;}
           Object.assign(item,{processed:result.processed,finalized:result.finalized});
@@ -266,10 +268,14 @@ export class StreamingWorker {
                 item.finalized!==item.replayMark.finalized)throw Error('S01 recovery checkpoint mismatch');
               item.replayMark=null;
             }
-          }else journal.commit(track,result,item.seq,item.cursor,status,this.shadow?{
-            source_queued_at_ms:sourceCommittedAt??null,source_dispatched_at_ms:dispatchedAt,
-            source_queue_wait_ms:sourceCommittedAt==null?null:Math.max(0,dispatchedAt-sourceCommittedAt),
-          }:undefined);
+          }else{
+            journal.commit(track,result,item.seq,item.cursor,status,this.shadow?{
+              source_queued_at_ms:sourceCommittedAt??null,source_dispatched_at_ms:dispatchedAt,
+              source_queue_wait_ms:sourceCommittedAt==null?null:Math.max(0,dispatchedAt-sourceCommittedAt),
+            }:undefined);
+            try{this.onCommitted?.(id,{track,result,eof,speechFinalizedThrough,gapStart:gap?chunk.first_sample:null});}
+            catch{console.warn('[meeting-insights] unable to process live ASR update');}
+          }
           const backlog_s=Math.max(0,(this.store.chunkIndex(track).highEnd??track.bytes/(4*track.channels))-item.processed)/track.sample_rate;
           if(this.shadow){
             this.arrivals.delete(arrivalKey);
@@ -312,7 +318,8 @@ export class StreamingWorker {
         VIRTUAL_ENV:venvDir};
       const py=process.env.MULTITRACK_PY_LAUNCHER||((process.env.MULTITRACK_RUNTIME_VENV||fs.existsSync(venvPy))?venvPy:(process.platform==='win32'?'py':'python3'));
       const module=this.shadow?'meeting_api.multitrack_shadow':'meeting_api.multitrack_stream';
-      const child=spawn(py,['-u','-m',module],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
+      // UTF-8 mode: the repo path may contain non-ASCII characters (e.g. Vietnamese folder names).
+      const child=spawn(py,['-X','utf8','-u','-m',module],{cwd:this.root,windowsHide:true,env,stdio:['pipe','pipe','ignore']});
       this.child=child;
       const lost=()=>{if(this.child===child){this.child=null;this.failed=true;this.pending?.reject(Error(this.label+' worker lost'));}};
       child.once('error',lost);child.once('exit',lost);child.stdin.on('error',lost);

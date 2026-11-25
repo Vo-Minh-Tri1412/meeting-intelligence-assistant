@@ -1,4 +1,5 @@
 import MultiTrackRoom from './MultiTrackRoom.jsx';
+import MultiTrackCall from './call/MultiTrackCall.jsx';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
@@ -14,6 +15,8 @@ import { uploadMultiTrackMedia, mediaError } from "../../service/mediaApi";
 import { useMeetingCapture } from "../../hooks/useMeetingCapture";
 import { useLiveAudio } from "../../hooks/useLiveAudio.js";
 import { useLiveProposals } from "../../hooks/useLiveProposals.js";
+import { useSpeaking } from "../../hooks/useSpeaking.js";
+import { activeSpeakersSummary } from "./call/callModel.mjs";
 import { formatClock } from "../../lib/format";
 import { lookupDirectoryName } from "../../lib/memberDirectory";
 import { Captions, Maximize2, PanelBottom, PanelRight, Settings, Sparkles } from "lucide-react";
@@ -65,10 +68,17 @@ function initialsFromLabel(name, email) {
   return src.slice(0, 2).toUpperCase();
 }
 
-function RemoteTile({ peer }) {
+function RemoteTile({ peer, onSpeakingChange }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasLiveVideo, setHasLiveVideo] = useState(false);
+  const speaking = useSpeaking(peer.stream, Boolean(peer.stream));
+
+  useEffect(() => {
+    if (!peer.socketId || !onSpeakingChange) return undefined;
+    onSpeakingChange(peer.socketId, speaking);
+    return () => onSpeakingChange(peer.socketId, false);
+  }, [peer.socketId, speaking, onSpeakingChange]);
 
   useEffect(() => {
     if (videoRef.current && peer.stream) {
@@ -95,7 +105,7 @@ function RemoteTile({ peer }) {
   const sub = peer.displayName && peer.name && peer.displayName !== peer.name ? peer.name : "";
 
   return (
-    <div className="video-tile">
+    <div className={`video-tile ${speaking ? "is-speaking" : ""}`}>
       <video
         ref={videoRef}
         autoPlay
@@ -113,6 +123,7 @@ function RemoteTile({ peer }) {
       <label title={peer.name || title}>
         {title}
         {sub ? <small>({sub})</small> : null}
+        {speaking && <span className="speaking-pill">{i18nT("Talking")}</span>}
       </label>
     </div>
   );
@@ -147,6 +158,18 @@ function MeetingRoom() {
   // Pre-join lobby state — camera and mic are OFF by default so entering the URL never auto-exposes user
   const [inRoom, setInRoom] = useState(false);
   const [micEnabled, setMicEnabled] = useState(false);
+  const [speakingPeers, setSpeakingPeers] = useState(() => new Set());
+  const selfSpeaking = useSpeaking(localStreamRef.current, inRoom && micEnabled);
+  const handlePeerSpeakingChange = useCallback((socketId, isSpeaking) => {
+    setSpeakingPeers((prev) => {
+      const has = prev.has(socketId);
+      if (has === isSpeaking) return prev;
+      const next = new Set(prev);
+      if (isSpeaking) next.add(socketId);
+      else next.delete(socketId);
+      return next;
+    });
+  }, []);
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [selfEmail, setSelfEmail] = useState("");
@@ -634,6 +657,8 @@ function MeetingRoom() {
       projectId = null,
       roster: roomRoster,
       directory = {},
+      recordingStartedAt,
+      serverNowMs,
     }) => {
       if (joinedMeetingId && joinedMeetingId !== meetingId) {
         setError(t("The server joined a different meeting room. Please leave and rejoin."));
@@ -652,6 +677,7 @@ function MeetingRoom() {
       }
       reconnectPolicy.onJoined();
       setReconnecting(false);
+      capture.syncClock(recordingStartedAt, serverNowMs);
       isHostRef.current = Boolean(isHost);
       setIsHostState(Boolean(isHost));
       if (hostEmail) hostEmailRef.current = hostEmail;
@@ -1142,6 +1168,19 @@ function MeetingRoom() {
                 <FiFolder /> {projectName}
               </span>
             )}
+            {(() => {
+              const names = [];
+              if (selfSpeaking) names.push(`${selfTitle} ${t("(You)")}`);
+              for (const peer of remotePeers) {
+                if (speakingPeers.has(peer.socketId)) names.push(peer.displayName || peer.name || "Participant");
+              }
+              const summary = activeSpeakersSummary(names);
+              return summary ? (
+                <span className="talking-badge" role="status" aria-live="polite">
+                  <FiMic size={12} /> {t("Talking: {names}", { names: summary })}
+                </span>
+              ) : null;
+            })()}
           </div>
           <p className="meeting-lobby-sub">
             {t("Camera and microphone are")} <strong>{t("off by default")}</strong>{t(". Set your display name so teammates and Gemini AI map your voice to")} {selfEmail || i18nT("your Gmail")}.
@@ -1282,6 +1321,19 @@ function MeetingRoom() {
                 <FiFolder /> {projectName}
               </span>
             )}
+            {(() => {
+              const names = [];
+              if (selfSpeaking) names.push(`${selfTitle} ${t("(You)")}`);
+              for (const peer of remotePeers) {
+                if (speakingPeers.has(peer.socketId)) names.push(peer.displayName || peer.name || "Participant");
+              }
+              const summary = activeSpeakersSummary(names);
+              return summary ? (
+                <span className="talking-badge" role="status" aria-live="polite">
+                  <FiMic size={12} /> {t("Talking: {names}", { names: summary })}
+                </span>
+              ) : null;
+            })()}
           </div>
           <span>
             {1 + remotePeers.length} {t("/ 6 connected ·")} {isHostState ? i18nT("Host (saves & analyzes recording)") : i18nT("Participant")}
@@ -1338,7 +1390,7 @@ function MeetingRoom() {
         panels={panels}
         stage={(
           <main className={`video-grid tiles-${tileCount}`}>
-            <div className="video-tile">
+            <div className={`video-tile ${selfSpeaking ? "is-speaking" : ""}`}>
               <video
                 ref={attachLocalVideo}
                 autoPlay
@@ -1355,10 +1407,11 @@ function MeetingRoom() {
               <label title={selfEmail}>
                 {selfTitle} {t("(You)")}
                 {displayName && selfEmail ? <small>({selfEmail})</small> : null}
+                {selfSpeaking && <span className="speaking-pill">{t("Talking")}</span>}
               </label>
             </div>
             {remotePeers.slice(0, 5).map((peer) => (
-              <RemoteTile key={peer.socketId} peer={peer} />
+              <RemoteTile key={peer.socketId} peer={peer} onSpeakingChange={handlePeerSpeakingChange} />
             ))}
           </main>
         )}
@@ -1480,5 +1533,8 @@ export default function MeetingRoomEntry() {
   }, [meetingId,loggedIn,navigate]);
   if (resolved?.meetingId !== meetingId) return <p>Loading meeting…</p>;
   if (resolved.error) return <p role="alert">{resolved.error}</p>;
-  return resolved.mode === "MULTITRACK" ? <MultiTrackRoom key={meetingId}/> : <MeetingRoom key={meetingId}/>;
+  // Multi-track meetings open the call screen; `?qa=1` keeps the ASR team's QA view (MultiTrackRoom).
+  if (resolved.mode !== "MULTITRACK") return <MeetingRoom key={meetingId}/>;
+  const qa = new URLSearchParams(window.location.search).get("qa") === "1";
+  return qa ? <MultiTrackRoom key={meetingId}/> : <MultiTrackCall key={meetingId}/>;
 }

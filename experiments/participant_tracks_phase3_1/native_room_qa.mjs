@@ -72,14 +72,38 @@ try{
     await call('Page.enable');await call('Network.enable');
     await call('Network.setCookie',{name:'qa-user',value:String(i),url:origin});
     await call('Page.addScriptToEvaluateOnNewDocument',{source:"localStorage.setItem('userLoggedIn','true')"});
-    await call('Page.navigate',{url:origin+'/meet/'+id});
+    const meetingUrl=origin+'/meet/'+id;
     const read=async expression=>{
       const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
       if(r.exceptionDetails)throw Error(r.exceptionDetails.text);
       return r.result.value;
     };
-    const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}&&!b.disabled);if(b)b.click();return !!b})()`));
+    const click=label=>until(()=>read(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>(b.textContent.trim()===${JSON.stringify(label)}||b.getAttribute('aria-label')===${JSON.stringify(label)})&&!b.disabled);if(b)b.click();return !!b})()`));
     pages.push({click,read,call});
+    if(testShadow){
+      await call('Page.navigate',{url:meetingUrl});
+      await until(()=>read(`(()=>{
+        const consent=document.querySelector('.call-consent input');
+        if(!consent)return false;
+        if(!consent.checked)consent.click();
+        return consent.checked;
+      })()`));
+      await click('Join meeting room');
+      await until(()=>read("Boolean(document.querySelector('.multitrack-call button[aria-label=Participants]'))"));
+      if(i===0){
+        await click('Diagnostics');
+        await until(()=>read("[...document.querySelectorAll('summary')].some(e=>e.textContent.includes('S02 Live Shadow'))"));
+      }else{
+        assert.equal(await read("Boolean(document.querySelector('button[aria-label=Diagnostics]'))"),false);
+        assert.equal(await read("document.body.textContent.includes('S02 Live Shadow')"),false);
+      }
+      await click('Leave call');
+      await until(()=>{
+        const sessions=io.sockets.adapter.rooms.get('pilot:'+id)??[];
+        return ![...sessions].some(socketId=>io.sockets.sockets.get(socketId)?.request.session.user.emailId===members[i]);
+      });
+    }
+    await call('Page.navigate',{url:meetingUrl+'?qa=1'});
     await click('Join audio meeting');
     if(i===0&&testShadow){
       await until(()=>read(`(()=>{const summary=[...document.querySelectorAll('summary')]

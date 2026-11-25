@@ -22,9 +22,9 @@
     "yup": "^1.2.0"
   },
   "scripts": {
-    "prebuild": "node --test tests/audio-transcript.test.mjs tests/member-directory.test.mjs tests/live-proposals.test.mjs tests/preferences-layout.test.mjs tests/media-player.test.mjs tests/media-delete.test.mjs tests/i18n.test.mjs tests/multitrack.test.mjs tests/subtitle-presentation.test.mjs tests/live-asr-demo.test.mjs tests/meeting-recovery.test.mjs",
+    "prebuild": "node --test tests/audio-transcript.test.mjs tests/member-directory.test.mjs tests/live-proposals.test.mjs tests/preferences-layout.test.mjs tests/media-player.test.mjs tests/media-delete.test.mjs tests/i18n.test.mjs tests/multitrack.test.mjs tests/subtitle-presentation.test.mjs tests/live-asr-demo.test.mjs tests/meeting-recovery.test.mjs tests/comms.test.mjs tests/multitrack-call.test.mjs",
     "test:audio": "node --test tests/audio-transcript.test.mjs",
-    "test:ui": "node --test tests/audio-transcript.test.mjs tests/member-directory.test.mjs tests/live-proposals.test.mjs tests/preferences-layout.test.mjs tests/media-player.test.mjs tests/media-delete.test.mjs tests/i18n.test.mjs tests/multitrack.test.mjs tests/subtitle-presentation.test.mjs tests/live-asr-demo.test.mjs tests/meeting-recovery.test.mjs",
+    "test:ui": "node --test tests/audio-transcript.test.mjs tests/member-directory.test.mjs tests/live-proposals.test.mjs tests/preferences-layout.test.mjs tests/media-player.test.mjs tests/media-delete.test.mjs tests/i18n.test.mjs tests/multitrack.test.mjs tests/subtitle-presentation.test.mjs tests/live-asr-demo.test.mjs tests/meeting-recovery.test.mjs tests/comms.test.mjs tests/multitrack-call.test.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
