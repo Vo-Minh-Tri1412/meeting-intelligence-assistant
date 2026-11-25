@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   formatDirectoryEmailLabel,
+  formatDirectoryName,
   lookupDirectoryName,
   upsertDirectoryDisplayName,
 } from "../src/lib/memberDirectory.js";
@@ -55,4 +56,12 @@ test("upsertDirectoryDisplayName preserves existing project metadata in memberDi
     aliases: "Minh Trí",
     role: "Project Lead",
   });
+});
+
+test("formatDirectoryName shows people by name only, never their email", () => {
+  const directory = { "quan@x.test": { name: "Minh Quân" }, "same@x.test": "same@x.test" };
+  assert.equal(formatDirectoryName(directory, "QUAN@x.test"), "Minh Quân");
+  assert.equal(formatDirectoryName(directory, "same@x.test"), "same");
+  assert.equal(formatDirectoryName({}, "unknown.person@gmail.com"), "unknown.person");
+  assert.equal(formatDirectoryName({}, ""), "Unknown user");
 });

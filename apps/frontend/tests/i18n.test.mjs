@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vi from "../src/i18n/vi.js";
 import { interpolate, makeT, setCurrentLanguage, t, translateServer } from "../src/i18n/translate.js";
@@ -9,29 +8,12 @@ import { accountInitials, accountLabel, otherAccounts } from "../src/components/
 import { DEFAULT_PREFS, mergePrefs, normalizePrefs, prefsForNewAccount } from "../src/preferences/prefsModel.js";
 
 const SRC = new URL("../src/", import.meta.url);
-function sourceFiles(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "i18n" ? [] : sourceFiles(full);
-    return /\.(jsx?|mjs)$/.test(entry.name) ? [full] : [];
-  });
-}
-
-test("every t(\"…\") key used in the web app has a Vietnamese translation", () => {
-  const missing = new Set();
-  for (const file of sourceFiles(fileURLToPath(SRC))) {
-    const src = fs.readFileSync(file, "utf8");
-    for (const match of src.matchAll(/\b(?:t|i18nT)\("((?:[^"\\]|\\.)*)"/g)) {
-      const key = JSON.parse(`"${match[1]}"`);
-      if (!(key in vi.strings)) missing.add(`${path.basename(file)}: ${key}`);
-    }
-  }
-  assert.deepEqual([...missing], []);
-  // Labels translated through variables (sidebar views, plural forms) are listed here explicitly.
-  for (const key of ["Projects", "Tasks & deadlines", "Schedule", "Transcript lab", "Meetings",
-    "{count} members", "{count} scheduled events", "meetings", "tasks", "projects"]) {
-    assert.ok(key in vi.strings, key);
-  }
+test("the UI is English-only: no language switch, saved Vietnamese choices are ignored", () => {
+  const provider = fs.readFileSync(fileURLToPath(new URL("I18nProvider.jsx", new URL("i18n/", SRC))), "utf8");
+  assert.match(provider, /export const LANGUAGE_SWITCH_ENABLED = false;/);
+  assert.match(provider, /LANGUAGE_SWITCH_ENABLED \? prefs\.language \|\| "en" : "en"/);
+  const menu = fs.readFileSync(fileURLToPath(new URL("components/shell/AccountMenu.jsx", SRC)), "utf8");
+  assert.match(menu, /\{LANGUAGE_SWITCH_ENABLED && \(/, "the language buttons only render when the switch is enabled");
 });
 
 test("English is the default; Vietnamese translates and interpolates; missing keys fall back", () => {

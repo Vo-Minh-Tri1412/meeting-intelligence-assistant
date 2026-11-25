@@ -69,14 +69,23 @@
 .call-confirm div { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* Results after the meeting */
-.call-results { max-width: 720px; text-align: left; }
+.call-results { max-width: 720px; max-height: calc(100vh - 48px); overflow-y: auto; text-align: left; }
 .call-results-state { display: flex; align-items: center; gap: 8px; margin: 10px 0 14px; font-size: 14px; }
 .call-results-state.is-ready { color: #22a06b; }
 .call-results-state.is-failed { color: #e5484d; }
 .call-results-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.call-results-actions a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-.call-results-transcripts { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
-.call-results-transcripts summary { cursor: pointer; font-weight: 600; }
+.call-results-section { margin: 0 0 18px; }
+.call-results-section h3 { margin: 0 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.8; }
+.call-results-section p { margin: 0 0 6px; }
+.call-results-topic { margin-bottom: 8px; }
+.call-results-empty { opacity: 0.7; font-size: 13px; }
+.call-results-agenda { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #22a06b; }
+.call-results-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.call-results-items li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; background: var(--mt-input, rgba(127, 127, 127, 0.08)); }
+.call-results-items li span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.call-results-items li small { opacity: 0.75; }
+.call-results-items li.is-done strong { text-decoration: line-through; opacity: 0.7; }
+.call-results-pending { display: flex; flex-direction: column; gap: 8px; }
 
 /* Join stays visibly disabled until recording consent is ticked */
 .multitrack-lobby .lobby-join-btn:disabled {

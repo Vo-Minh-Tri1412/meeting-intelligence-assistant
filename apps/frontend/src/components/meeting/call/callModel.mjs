@@ -68,40 +68,7 @@ export function participantsView(status, peers = [], me = "", directory = {}, ho
       || Number(b.isHost) - Number(a.isHost) || a.name.localeCompare(b.name));
 }
 
-/** Live transcript rows, oldest first, without retracted segments. */
-export function transcriptRows(ordered = [], directory = {}) {
-  return ordered
-    .filter((r) => r.disposition !== "RETRACTED" && String(r.text || "").trim())
-    .slice()
-    .sort((a, b) => (a.start_ms ?? a.event_id ?? 0) - (b.start_ms ?? b.event_id ?? 0) || (a.event_id || 0) - (b.event_id || 0))
-    .map((r) => ({
-      id: `${r.track_id}::${r.segment_id}`,
-      segmentId: r.segment_id,
-      speaker: nameFor(r.participant_id, directory),
-      text: r.text,
-      final: r.status === "FINAL",
-      startMs: r.start_ms ?? null,
-    }));
-}
-
 /** Live transcription is blocked on the server (e.g. ASR runtime/model missing): the reason, else "". */
-export function asrBlockedReason(progress = [], startup = null) {
-  const row = (progress || []).find((p) => /^BLOCKED|FAILED/i.test(String(p?.status || "")));
-  if (row) return String(row.status).replace(/^BLOCKED:\s*/i, "");
-  if (startup?.status === "FAILED") return startup.error || "S01 worker failed to start";
-  return "";
-}
-
-/** Short label for the post-meeting processing state. */
-export function processingState(status) {
-  const job = status?.job?.status;
-  if (!status || status.phase === "OPEN") return "open";
-  if (status.phase !== "FINALIZED") return "saving";
-  if (job === "COMPLETE") return "ready";
-  if (["FAILED", "ASR_BATCH_BLOCKED", "BLOCKED_RESTART", "BLOCKED_CAPACITY"].includes(job)) return "failed";
-  return "processing";
-}
-
 /**
  * Why the camera / microphone could not start, as a hint the user can act on (English key for t()).
  * `kind` is "camera" or "microphone".

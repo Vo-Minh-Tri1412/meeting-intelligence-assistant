@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { MultiTrackCapture, request } from "../../../hooks/multiTrackCapture.js";
 import { resolveBackendOrigin } from "../../../service/backendOrigin";
-import { applyLiveStreamingEvents } from "../liveAsrDemoState.mjs";
 import { mediaErrorKey, myTurn } from "./callModel.mjs";
 import { createDailyTransport, DAILY_BILLING_REQUIRED } from "./dailyTransport.js";
 
@@ -33,7 +32,6 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
   const joinedRef = useRef(false);
   const closingMicRef = useRef(null);
   const micAttemptRef = useRef(0);
-  const liveRef = useRef({ map: new Map(), head: 0, minId: null });
 
   const [connected, setConnected] = useState(false);
   const [rtcEnabled, setRtcEnabled] = useState(true);
@@ -48,8 +46,6 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
   const [camOn, setCamOn] = useState(false);
   const [camStream, setCamStream] = useState(null);
   const [capturePhase, setCapturePhase] = useState("IDLE");
-  const [transcript, setTranscript] = useState([]);
-  const [asrProgress, setAsrProgress] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -435,27 +431,7 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meetingId, usesDaily]);
 
-  // Backup status refresh + live transcript (everyone in the call may read it).
-  const mergeTranscript = useCallback((data) => {
-    const current = liveRef.current;
-    const next = applyLiveStreamingEvents(current.map, data, current.head, current.minId);
-    liveRef.current = { map: next.map, head: next.head, minId: next.minId };
-    setTranscript(next.ordered);
-  }, []);
-
-  const loadTranscriptSegment = useCallback(async (id) => {
-    const existing = [...liveRef.current.map.values()].find(({ segment_id }) => segment_id === id);
-    if (existing) return existing.disposition !== "RETRACTED";
-    const response = await fetch(`${origin}/pilot/${meetingId}/streaming?segment_id=${encodeURIComponent(id)}`, {
-      credentials: "include",
-    });
-    if (!response.ok || !joinedRef.current) return false;
-    const data = await response.json();
-    if (!data.segments?.some((segment) => segment.segment_id === id && segment.disposition !== "RETRACTED")) return false;
-    mergeTranscript(data);
-    return true;
-  }, [origin, meetingId, mergeTranscript]);
-
+  // Backup status refresh (the transcript itself stays on the server for the LLM).
   useEffect(() => {
     if (!joined || ended) return undefined;
     let active = true;
@@ -463,20 +439,12 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
       try {
         const st = await fetch(`${origin}/pilot/${meetingId}/status`, { credentials: "include" });
         if (active && st.ok) setStatus(await st.json());
-        const live = liveRef.current;
-        const q = live.head > 0 ? `?since_id=${live.head}&limit=200` : "?limit=200";
-        const sr = await fetch(`${origin}/pilot/${meetingId}/streaming${q}`, { credentials: "include" });
-        if (active && sr.ok) {
-          const data = await sr.json();
-          setAsrProgress(data.progress || []);
-          mergeTranscript(data);
-        }
       } catch { /* next tick retries */ }
     };
     void tick();
     const timer = window.setInterval(tick, 2000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [joined, ended, meetingId, origin, mergeTranscript]);
+  }, [joined, ended, meetingId, origin]);
 
   // ---- Leaving ----------------------------------------------------------------------------------
   const leave = useCallback(async () => {
@@ -513,7 +481,7 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
   }, [meetingId, origin]);
 
   return {
-    origin, socketRef, connected, rtcEnabled, joined, joinVersion, ended, status, peers: usesDaily ? dailyPeers : peers, transcript, asrProgress, loadTranscriptSegment,
+    origin, socketRef, connected, rtcEnabled, joined, joinVersion, ended, status, peers: usesDaily ? dailyPeers : peers,
     micWanted, micStream, camOn, camStream, capturePhase, error, setError, notice, setNotice,
     join, toggleMic, toggleCam, leave, endForAll, revokeMic, setModerator, bookmark,
     turn: myTurn(status),

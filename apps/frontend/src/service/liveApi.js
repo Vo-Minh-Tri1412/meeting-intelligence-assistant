@@ -21,3 +21,8 @@ export async function decideLiveProposal(meetingId, cardId, status) {
   const path = `/live/meetings/${encodeURIComponent(meetingId)}/proposals/${encodeURIComponent(cardId)}/decision`;
   return (await api.post(path, { status })).data;
 }
+
+/** What an ended meeting produced: { title, isHost, summary, tasks, events, pending }. */
+export async function getMeetingOutcome(meetingId) {
+  return (await api.get(`/meeting/${encodeURIComponent(meetingId)}/outcome`)).data;
+}

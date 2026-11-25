@@ -336,7 +336,7 @@ export function ProposalCard({
         <div className="mt-3 rounded-lg border-l-2 border-indigo-400 bg-slate-50 p-2.5 text-xs text-slate-600">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold text-slate-700">{t("Evidence:")}</span>
-            {proposal.source_refs.map((ref) => (
+            {onSeekSegment && proposal.source_refs.map((ref) => (
               <button
                 key={`${ref.segment_id}-${ref.revision}`}
                 type="button"
@@ -513,7 +513,7 @@ export default function ProposalReviewList({
           <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs leading-relaxed text-indigo-950">
             <strong>{t("Participant view (Host-governed approval):")}</strong> {t("Proposals are reviewed and approved by")}{" "}
             <strong>{hostLabel}</strong>{t(". Every task or calendar event approved by the host syncs automatically to your")}{" "}
-            <strong>{t("Tasks & deadlines")}</strong> {t("and")} <strong>{t("Schedule")}</strong> {t("calendar.")}
+            <strong>{t("Tasks")}</strong>.
           </div>
         )}
         <div className="flex items-center justify-between">

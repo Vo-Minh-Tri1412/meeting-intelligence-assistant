@@ -2,7 +2,7 @@ import { installMultiTrack } from './multitrack/service.js';
 import { createDailyMedia } from './multitrack/dailyMedia.js';
 import express from "express";
 import { registerMeetingHandlers } from "./websocket/meetingHandlers.js";
-import { getStoredMeetId, updateStoredMeetInfo } from "./data/meets.js";
+import { getStoredMeetId, normalizeMeetingEmail, updateStoredMeetInfo } from "./data/meets.js";
 import configRoutes from "./routes/index.js";
 import cors from "cors";
 import { Server } from "socket.io";
@@ -15,6 +15,7 @@ import { createAudioRelay } from "./websocket/audioHandlers.js";
 import "dotenv/config.js";
 import { multiTrackCaptureEnabled } from "./data/meets.js";
 import { createMeetingTrash, meetingTrashRouter } from "./meetings/trash.js";
+import { createMeetingOutcome } from "./meetings/outcome.js";
 import { createSoftDelete } from "./data/softDelete.js";
 import { savedAccountsRouter } from "./accounts/savedAccounts.js";
 import { accountTokens } from "./accounts/defaultTokens.js";
@@ -243,6 +244,19 @@ app.get("/meeting/:id/brief", async (req, res) => {
     return res.sendStatus(503);
   }
 });
+const meetingOutcome = createMeetingOutcome({ liveProposals, liveRuns, liveInsights, tasks, events });
+app.get("/meeting/:id/outcome", async (req, res) => {
+  const email = req.session?.user?.emailId;
+  if (!email) return res.sendStatus(401);
+  try {
+    const record = await getStoredMeetId(req.params.id);
+    const isHost = normalizeMeetingEmail(record?.owner?.emailId) === normalizeMeetingEmail(email);
+    if (!record || record.deletedAt || (!isHost && !record.participants?.includes(email))) return res.sendStatus(404);
+    return res.set("Cache-Control", "no-store").json({ ...await meetingOutcome(record), isHost });
+  } catch {
+    return res.sendStatus(503);
+  }
+});
 const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
   store: createInsightsStore(liveInsights),
   runJob: runInference,
@@ -260,6 +274,7 @@ const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
   },
 } : null;
 const multiTrack = installMultiTrack(app, io, {
+  transcriptAccess: process.env.MULTITRACK_TRANSCRIPT_ACCESS === "true",
   dailyMedia: createDailyMedia({ apiKey: process.env.DAILY_API_KEY?.trim() }),
   enabled: multiTrackCaptureEnabled(),
   groupingEnabled: !['false', '0'].includes(String(process.env.MULTITRACK_DISPLAY_GROUPING_ENABLED ?? 'true').toLowerCase()),
@@ -280,6 +295,15 @@ const multiTrack = installMultiTrack(app, io, {
     }));
   },
 });
+// Meeting list: a multi-track meeting is ended once the host pressed End (any phase after OPEN).
+app.locals.meetingEnded = (id) => {
+  try {
+    const phase = multiTrack.store?.load(id)?.phase;
+    return Boolean(phase && phase !== "OPEN");
+  } catch {
+    return false;
+  }
+};
 app.locals.updateModerator=(id,member,enabled)=>{
   const state=multiTrack.store?.load(id);
   if(state&&!state.deleted){

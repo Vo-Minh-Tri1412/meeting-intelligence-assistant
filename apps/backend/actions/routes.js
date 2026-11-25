@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { buildMemberDirectory, listAccessibleProjects } from "../data/projects.js";
+import { normalizeMeetingEmail } from "../data/meets.js";
 import { createSoftDelete } from "../data/softDelete.js";
 import { emailsIn, resolveMemberEmails, safeNotify } from "../notifications/service.js";
 
@@ -475,15 +476,19 @@ export function actionsRouter({
     const { accessibleProjectIds, ownedProjectIds } = scope;
     const sourceRunId = body.sourceRunId ? String(body.sourceRunId).trim() : null;
 
-    // Live meeting proposals: only the meeting host may apply them.
+    // Live meeting proposals: only the meeting host may apply them. A live proposal id must name
+    // its meeting, so the host check below cannot be skipped by leaving the meeting out.
     const sourceMeetingId = body.sourceMeetingId ? String(body.sourceMeetingId).trim() : null;
+    if (proposalId.startsWith("live-") && !sourceMeetingId) {
+      throw new ActionError(400, "Meeting proposals must be applied from their meeting.");
+    }
     let srcMeetingDoc = null;
     if (sourceMeetingId) {
       if (!loadMeeting) throw new ActionError(400, "Live meeting approval is not configured.");
       srcMeetingDoc = await loadMeeting(sourceMeetingId).catch(() => null);
       if (!srcMeetingDoc) throw new ActionError(404, "Source meeting was not found.");
-      const hostEmail = srcMeetingDoc.owner?.emailId || "";
-      if (hostEmail && hostEmail !== ownerEmail) {
+      if (!normalizeMeetingEmail(ownerEmail)
+        || normalizeMeetingEmail(srcMeetingDoc.owner?.emailId) !== normalizeMeetingEmail(ownerEmail)) {
         throw new ActionError(403, "Only the meeting host can apply live AI proposals.");
       }
     }
@@ -570,6 +575,7 @@ export function actionsRouter({
         status: "open",
         version: 1,
         sourceRunId,
+        sourceMeetingId: srcMeetingDoc ? sourceMeetingId : null,
         sourceRefs,
         appliedProposalIds: [proposalId],
         history: [{ action: "create_task", proposalId, at: now }],
@@ -686,6 +692,7 @@ export function actionsRouter({
         status: "scheduled",
         version: 1,
         sourceRunId,
+        sourceMeetingId: srcMeetingDoc ? sourceMeetingId : null,
         sourceRefs,
         appliedProposalIds: [proposalId],
         history: [{ action: "create_event", proposalId, at: now }],

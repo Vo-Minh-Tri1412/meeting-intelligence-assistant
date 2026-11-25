@@ -83,6 +83,11 @@ export const createMeet = async(req, res)=>{
    return res.status(200).json({meetId: meetId, projectId: resolvedProjectId}); //send the meet id;
 } 
 
+/** Mark meetings whose host already pressed End (`isEnded(meetId)` is true) for the meeting list. */
+export function withEndedFlag(meetings, isEnded = () => false) {
+    return meetings.map((meeting) => ({ ...meeting, ended: Boolean(isEnded(meeting.meetId)) }));
+}
+
 export const getWorkspace = async (req, res) => {
     if (!req.session.user || !req.session.user.emailId) {
         return res.status(403).json({msg: "Please log in"});
@@ -93,7 +98,7 @@ export const getWorkspace = async (req, res) => {
         const user = await getUser(emailId);
         const projects = await listAccessibleProjects(emailId).catch(() => []);
         const projectIds = projects.map((p) => p.id);
-        const meetings = await getMeetingsForUser(emailId, projectIds);
+        const meetings = withEndedFlag(await getMeetingsForUser(emailId, projectIds), req.app?.locals?.meetingEnded);
         const currentMeetingId = user.meetId || req.session.user.meetId || "";
         const meetingEmails = meetings.flatMap((m) => getMeetingParticipants(m));
         const memberDirectory = await buildMemberDirectory([emailId, ...meetingEmails], projects).catch(() => ({}));

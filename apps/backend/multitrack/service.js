@@ -22,7 +22,9 @@ import {displayGroups} from './displayGroups.js';
 import {createMeetingInsights} from '../live/insights.js';
 import {readInsightsTranscript} from './insightsTranscript.js';
 import {dailyUserId} from './dailyMedia.js';
-export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,meetingInsights=null,mlConsumerOptions={},onJobStatus=null,dailyMedia=null}={}){
+const TRANSCRIPT_ROUTES=/^\/(?:streaming|transcripts|export\.zip|audio\/[^/]+|clock-audio\/[^/]+|s02-shadow(?:\/snapshot)?|demo\/.+)$/;
+
+export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,meetingInsights=null,mlConsumerOptions={},onJobStatus=null,dailyMedia=null,transcriptAccess=true}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
   if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
   const shadowEnabled=process.env.MULTITRACK_S02_SHADOW_ENABLED==='true';
@@ -208,6 +210,10 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     ...mlConsumerOptions,
   });
   liveAnalyzer?.setMlConsumer?.(mlConsumer);
+  // Users see AI results only: transcripts, audio and exports stay on the server for the LLM
+  // unless transcriptAccess is on (ASR QA / debugging, MULTITRACK_TRANSCRIPT_ACCESS=true).
+  app.use('/pilot/:id',(req,res,next)=>transcriptAccess||!TRANSCRIPT_ROUTES.test(req.path)
+    ?next():res.status(404).json({error:'Not available'}));
   app.use('/pilot/:id',async(req,res,next)=>{
     if(req.method==='OPTIONS')return next();
     if(!req.session?.user?.emailId)return res.status(401).json({error:'Login required'});
@@ -315,7 +321,8 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
   }));
   app.get('/pilot/:id/status',safe((req,res)=>{
     const who=email(req), status=statusFor(req.params.id,who);
-    res.set('Cache-Control','no-store').json({...status,can_download:status.export_available&&status.operator});
+    const export_available=transcriptAccess&&status.export_available;
+    res.set('Cache-Control','no-store').json({...status,export_available,can_download:export_available&&status.operator});
   }));
   app.get('/pilot/:id/transcripts',safe((req,res)=>{
     const who=email(req),s=operator(req.params.id,who),dir=store.dir(req.params.id);

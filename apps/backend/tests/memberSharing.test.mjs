@@ -105,6 +105,15 @@ test("host approves proposals while non-host meeting participants receive live t
     });
     assert.equal(forbiddenApprove.status, 403);
 
+    // A meeting proposal cannot be applied by leaving its meeting out (that would skip the host check).
+    const forged = await fetch(`${origin}/actions/proposals/apply`, {
+      method: "POST",
+      headers: quanHeaders,
+      body: JSON.stringify({ proposalId: "live-forged", operation: "create_task", title: "Prepare slides" }),
+    });
+    assert.equal(forged.status, 400);
+    assert.equal((await (await fetch(`${origin}/actions/state`, { headers: quanHeaders })).json()).tasks.length, 0);
+
     // Host approves task AND event -> all participants immediately receive updates!
     const hostApproveTask = await fetch(`${origin}/actions/proposals/apply`, {
       method: "POST",

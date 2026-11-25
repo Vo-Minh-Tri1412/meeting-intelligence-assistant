@@ -27,7 +27,7 @@ function formatWhen(iso) {
 }
 
 export default function LiveProposalCard({
-  card, meetingId, isHost, isNew, focused, actions, onSeekSegment,
+  card, meetingId, isHost, isNew, focused, actions,
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,8 @@ export default function LiveProposalCard({
   const [showHistory, setShowHistory] = useState(false);
   const p = card.proposal || {};
   const isEvent = String(p.operation || "").endsWith("_event");
-  const refs = (p.source_refs || []).filter((r) => r?.segment_id);
+  // What was said that led to this proposal (the transcript itself is never shown).
+  const quotes = [...new Set((p.source_refs || []).map((r) => String(r?.quote || "").trim()).filter(Boolean))];
 
   const run = async (fn) => {
     setBusy(true);
@@ -73,11 +74,7 @@ export default function LiveProposalCard({
         {card.status === "dismissed" && <span className="live-tag">{t("Dismissed")}</span>}
       </header>
 
-      <button type="button" className="live-card-title" disabled={!refs.length}
-        onClick={() => refs[0] && onSeekSegment(refs[0].segment_id)}
-        title={refs.length ? i18nT("Show the supporting transcript") : undefined}>
-        {p.title}
-      </button>
+      <p className="live-card-title">{p.title}</p>
 
       <ul className="live-card-meta">
         {isEvent && p.start && <li><Clock size={12} /> {formatWhen(p.start)}{p.end ? ` → ${formatWhen(p.end).split(" ").pop()}` : ""}</li>}
@@ -98,12 +95,10 @@ export default function LiveProposalCard({
         </div>
       )}
 
-      {refs.length > 0 && (
-        <div className="live-refs">
-          {refs.slice(0, 3).map((r) => (
-            <button type="button" key={`${r.segment_id}-${r.revision}`} onClick={() => onSeekSegment(r.segment_id)}>
-              <Quote size={10} /> {r.quote || i18nT("Show in transcript")}
-            </button>
+      {quotes.length > 0 && (
+        <div className="live-refs" aria-label={t("What was said")}>
+          {quotes.slice(0, 2).map((quote) => (
+            <q key={quote} title={quote}><Quote size={10} /> {quote}</q>
           ))}
         </div>
       )}
@@ -147,7 +142,6 @@ export default function LiveProposalCard({
             appliedIds={EMPTY_SET}
             canApprove
             sourceMeetingId={meetingId}
-            onSeekSegment={onSeekSegment}
             onApplied={() => run(() => actions.markApplied(card.id)).then(() => setEditing(false))}
             onDismiss={() => setEditing(false)}
           />

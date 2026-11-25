@@ -6,7 +6,7 @@ import SettingsDialog from "../settings/SettingsDialog";
 import { useAuth } from "../conextAPI/authContext";
 import { forgetAccountApiCall, listAccountsApiCall, logoutApiCall, switchAccountApiCall } from "../../service/apiCalls";
 import { LANGUAGES } from "../../preferences/prefsModel";
-import { useI18n } from "../../i18n/I18nProvider";
+import { LANGUAGE_SWITCH_ENABLED, useI18n } from "../../i18n/I18nProvider";
 import { accountInitials, accountLabel, otherAccounts } from "./accounts";
 
 /** Avatar (top right) → signed-in accounts for quick switching, add account, language, theme, sign out. */
@@ -125,18 +125,22 @@ export default function AccountMenu({ className = "" }) {
             </div>
 
             <div className="border-t border-base-300 py-1">
-              <div className="flex items-center gap-3 px-4 py-2 text-sm">
-                <Globe size={16} /> <span className="flex-1">{t("Language")}</span>
-              </div>
-              <div className="flex gap-1 px-4 pb-2">
-                {Object.entries(LANGUAGES).map(([code, label]) => (
-                  <button key={code} type="button" role="menuitemradio" aria-checked={lang === code}
-                    onClick={() => setLanguage(code)}
-                    className={`btn btn-xs flex-1 normal-case ${lang === code ? "btn-primary" : "btn-ghost border-base-300"}`}>
-                    {lang === code && <Check size={12} />} {label}
-                  </button>
-                ))}
-              </div>
+              {LANGUAGE_SWITCH_ENABLED && (
+                <>
+                  <div className="flex items-center gap-3 px-4 py-2 text-sm">
+                    <Globe size={16} /> <span className="flex-1">{t("Language")}</span>
+                  </div>
+                  <div className="flex gap-1 px-4 pb-2">
+                    {Object.entries(LANGUAGES).map(([code, label]) => (
+                      <button key={code} type="button" role="menuitemradio" aria-checked={lang === code}
+                        onClick={() => setLanguage(code)}
+                        className={`btn btn-xs flex-1 normal-case ${lang === code ? "btn-primary" : "btn-ghost border-base-300"}`}>
+                        {lang === code && <Check size={12} />} {label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <button type="button" role="menuitem" onClick={() => { setOpen(false); setSettingsOpen(true); }}
                 className="flex w-full items-center gap-3 px-4 py-2 text-sm hover:bg-base-200">
                 <Palette size={16} /> {t("Theme")}

@@ -55,6 +55,12 @@ New rooms use MultiTrack. A granted microphone can send live WebRTC audio if the
 recording fails. The room shows a warning and the transcript may have a gap.
 The technical capture screen is available at `/meet/:id?qa=1`.
 
+Users never see the transcript: it is kept on the server only for the LLM. After a meeting,
+`GET /meeting/:id/outcome` returns the AI summary, the tasks/events approved from it and the
+proposals still pending. The transcript, audio and ZIP routes under `/pilot/:id/` (`streaming`,
+`transcripts`, `export.zip`, `audio`, `clock-audio`, `s02-shadow`, `demo`) answer 404 unless
+`MULTITRACK_TRANSCRIPT_ACCESS=true` is set (ASR QA / debugging, including `?qa=1`).
+
 Set `DAILY_API_KEY` in the root `.env` and restart the backend to use Daily SFU
 for new MultiTrack meetings. Each app meeting keeps its chosen transport so
 opening the same link always selects the same room. The backend creates a

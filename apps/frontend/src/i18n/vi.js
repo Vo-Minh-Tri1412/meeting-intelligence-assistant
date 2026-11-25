@@ -2,6 +2,18 @@
 // Missing keys fall back to English. Keep this sorted; tests check every t("...") key has an entry.
 export default {
   strings: {
+    "No summary was produced for this meeting.": "Cuộc họp này chưa có bản tóm tắt.",
+    "Agenda covered:": "Mục chương trình đã bàn:",
+    "This summary may be incomplete.": "Bản tóm tắt có thể chưa đầy đủ.",
+    "Tasks and events from this meeting": "Công việc và lịch hẹn từ cuộc họp này",
+    "No tasks or events were approved in this meeting.": "Chưa có công việc hay lịch hẹn nào được duyệt trong cuộc họp này.",
+    "Due {date}": "Hạn {date}",
+    "AI proposals waiting for approval": "Đề xuất AI đang chờ duyệt",
+    "Go to tasks": "Xem công việc",
+    "Go to schedule": "Xem lịch",
+    "While my microphone is on, my voice is recorded so the AI can summarize the meeting and suggest tasks.": "Khi mic của tôi bật, giọng nói được ghi lại để AI tóm tắt cuộc họp và đề xuất công việc.",
+    "Part of this call could not be recorded. The AI summary may be incomplete.": "Một phần cuộc gọi không ghi lại được. Bản tóm tắt của AI có thể chưa đầy đủ.",
+    "What was said": "Câu nói làm căn cứ",
     "Watch the 12-second introduction": "Xem video giới thiệu 12 giây",
     "Say “Trợ lý ơi” or “AI ơi”, ask your question, then pause briefly.": "Nói “Trợ lý ơi” hoặc “AI ơi”, đặt câu hỏi rồi ngừng nói một chút.",
     "The meeting assistant is disabled on this server.": "Trợ lý cuộc họp chưa được bật trên máy chủ này.",

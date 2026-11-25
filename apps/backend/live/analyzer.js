@@ -8,6 +8,22 @@ import { buildRouterInput, recentTranscript } from "./routerInput.js";
 export const INTERVAL_CHOICES = [30000, 60000, 120000];
 const HISTORY_LIMIT = 5;
 const TRIGGER_PREFIX = "tro ly phan tich";
+const QUOTE_LIMIT = 200;
+
+/**
+ * Users never see the transcript, so each source reference carries the words it points to:
+ * a quote the model left out is filled in from the server's own segment text (shortened).
+ */
+export function withQuotes(draft, segments) {
+  if (!Array.isArray(draft?.source_refs)) return draft;
+  const source_refs = draft.source_refs.map((ref) => {
+    if (!ref?.segment_id || String(ref.quote || "").trim()) return ref;
+    const text = String(segments.get(ref.segment_id)?.text || "").replace(/\s+/g, " ").trim();
+    if (!text) return ref;
+    return { ...ref, quote: text.length > QUOTE_LIMIT ? `${text.slice(0, QUOTE_LIMIT - 1).trimEnd()}…` : text };
+  });
+  return { ...draft, source_refs };
+}
 
 function hasMeetingTimestamps({ start_ms, end_ms }) {
   return Number.isFinite(start_ms) && Number.isFinite(end_ms);
@@ -334,7 +350,7 @@ export function createLiveAnalyzer({
       run.result = batch.result || null;
       run.technicalSuggestions = Array.isArray(result?.technical_suggestions)
         ? result.technical_suggestions : [];
-      const changes = (batch.proposals || []).map((d) => mergeDraft(s, d, run, context));
+      const changes = (batch.proposals || []).map((d) => mergeDraft(s, withQuotes(d, s.segments), run, context));
       await Promise.all(changes.map((c) => store.saveCard(c.card)));
       if (mt && mlConsumer) {
         const receipt = mlConsumer.confirmPendingReceipts(s.meetingId, consumed, mt.lastExchange?.exchange_id);

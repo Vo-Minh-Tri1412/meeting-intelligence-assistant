@@ -39,3 +39,17 @@ export function revealPanel(layout, name, drawer = null) {
 export function clampPct(value, min, max) {
   return Math.min(max, Math.max(min, Math.round(value * 10) / 10));
 }
+
+/**
+ * The multi-track call shows no transcript (it only feeds the LLM): the subtitle layout falls back
+ * to "side" and the right column holds just the LLM panel.
+ */
+export function callLayout(layout) {
+  return {
+    ...layout,
+    preset: layout.preset === "bottom" ? "side" : layout.preset,
+    merged: false,
+    tab: "llm",
+    show: { ...layout.show, script: false },
+  };
+}

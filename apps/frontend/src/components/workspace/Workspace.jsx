@@ -1,9 +1,9 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { gsap } from "gsap";
 import {
   FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
-  FiFileText, FiFolder, FiPlus,
-  FiRefreshCw, FiSearch, FiUsers, FiX,
+  FiFileText, FiFolder, FiList, FiPlus,
+  FiRefreshCw, FiSearch, FiTrash2, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -23,7 +23,7 @@ import { listProjects } from "../../service/projectsApi";
 import { decideLiveProposal, listCalendarDrafts } from "../../service/liveApi";
 import { applyPayloadFromCard } from "../meeting/live/liveState.js";
 import {
-  formatDirectoryEmailLabel,
+  formatDirectoryName,
   lookupDirectoryName,
   upsertDirectoryDisplayName,
 } from "../../lib/memberDirectory";
@@ -50,12 +50,19 @@ const formatDate = (value) => {
   return Number.isNaN(date.getTime()) ? i18nT("Invalid date") : date.toLocaleString(uiLocale());
 };
 
+const formatMeetingTime = (value) => {
+  const date = new Date(value);
+  return value && !Number.isNaN(date.getTime())
+    ? date.toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" })
+    : i18nT("No date set");
+};
+
 const initials = (label = "") => (label || "U").trim().slice(0, 2).toUpperCase();
 
 const VIEW_MAP = {
   projects: "Projects",
-  tasks: "Tasks & deadlines",
-  schedule: "Schedule",
+  tasks: "Tasks",
+  schedule: "Tasks", // old Schedule links open Tasks in calendar mode
   lab: "Transcript lab",
   meetings: "Meetings",
   messages: "Messages",
@@ -66,8 +73,7 @@ const VIEW_TO_PARAM = {
   Messages: "messages",
   Notifications: "notifications",
   Projects: "projects",
-  "Tasks & deadlines": "tasks",
-  Schedule: "schedule",
+  Tasks: "tasks",
   "Transcript lab": "lab",
   Meetings: "meetings",
 };
@@ -77,8 +83,10 @@ function Workspace() {
   const { t, tServer } = useI18n();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialView = VIEW_MAP[searchParams.get("view")] || "Tasks & deadlines";
+  const initialView = VIEW_MAP[searchParams.get("view")] || "Tasks";
   const [activeView, setActiveView] = useState(initialView);
+  // Tasks: "list" (default, add tasks) or "calendar" (events + tasks with a deadline).
+  const [taskMode, setTaskMode] = useState(searchParams.get("view") === "schedule" ? "calendar" : "list");
   const [workspace, setWorkspace] = useState(null);
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState(
@@ -255,16 +263,24 @@ function Workspace() {
   }, []);
 
   useEffect(() => {
-    const requested = VIEW_MAP[searchParams.get("view")];
+    const param = searchParams.get("view");
+    const requested = VIEW_MAP[param];
     if (requested && requested !== activeView) {
       setActiveView(requested);
     }
+    if (param === "schedule") setTaskMode("calendar");
   }, [searchParams, activeView]);
 
   const selectView = (label) => {
     setActiveView(label);
-    const param = VIEW_TO_PARAM[label];
+    const param = label === "Tasks" && taskMode === "calendar" ? "schedule" : VIEW_TO_PARAM[label];
     setSearchParams(param ? { view: param } : {}, { replace: true });
+  };
+
+  const showTaskMode = (mode) => {
+    setActiveView("Tasks");
+    setTaskMode(mode);
+    setSearchParams({ view: mode === "calendar" ? "schedule" : "tasks" }, { replace: true });
   };
 
   const loadActions = useCallback(async () => {
@@ -351,7 +367,7 @@ function Workspace() {
   const memberDirectory = workspace?.memberDirectory || {};
 
   const resolveEmailLabel = useCallback(
-    (email) => formatDirectoryEmailLabel(memberDirectory, email),
+    (email) => formatDirectoryName(memberDirectory, email),
     [memberDirectory],
   );
 
@@ -366,7 +382,7 @@ function Workspace() {
     [events, selectedProjectId],
   );
   useEffect(() => {
-    if (!loggedIn || activeView !== "Schedule") return undefined;
+    if (!loggedIn || activeView !== "Tasks" || taskMode !== "calendar") return undefined;
     let stale = false;
     const refresh = () => listCalendarDrafts().then((drafts) => {
       if (!stale) setCalendarDrafts(drafts);
@@ -374,7 +390,7 @@ function Workspace() {
     void refresh();
     const timer = window.setInterval(refresh, 8000);
     return () => { stale = true; window.clearInterval(timer); };
-  }, [activeView, loggedIn]);
+  }, [activeView, taskMode, loggedIn]);
 
   const scheduledDrafts = useMemo(() => calendarDrafts
     .filter((draft) => (!selectedProjectId || draft.projectId === selectedProjectId)
@@ -408,7 +424,6 @@ function Workspace() {
   );
 
   const openTasksCount = scopedTasks.filter((t) => t.status === "open").length;
-  const scheduledEventsCount = scopedEvents.filter((e) => e.status === "scheduled").length;
 
   const filteredMeetings = useMemo(() => scopedMeetings.filter((meeting) => {
     const projName = meeting.projectId ? projectsById[meeting.projectId]?.name || "" : "";
@@ -427,8 +442,8 @@ function Workspace() {
   }, [meetingRows]);
   const exitSelectingMeetings = () => { setSelectingMeetings(false); setSelectedMeetingIds(new Set()); };
   const reloadMeetings = async () => setWorkspace((await workspaceApiCall()).data);
-  const deleteSelectedMeetings = async () => {
-    const ids = [...selectedMeetingIds];
+  const deleteSelectedMeetings = () => deleteMeetings([...selectedMeetingIds]);
+  const deleteMeetings = async (ids) => {
     if (!ids.length || deletingMeetings) return;
     setDeletingMeetings(true);
     setError("");
@@ -446,7 +461,8 @@ function Workspace() {
         restoredLabel: "Meeting restored.",
         undo: async () => { await restoreMeetingsApiCall(ids); await reloadMeetings(); },
       });
-      exitSelectingMeetings();
+      setSelectedMeetingIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
+      if (selectingMeetings) exitSelectingMeetings();
     } catch (requestError) {
       setError((requestError.response?.data?.msg ? tServer(requestError.response.data.msg) : t("Couldn't delete the meeting. Please try again.")));
     } finally {
@@ -471,8 +487,8 @@ function Workspace() {
     setSelectedTaskIds((current) => (current.size ? pruneSelection(current, taskRows) : current));
   }, [taskRows]);
   const exitSelectingTasks = () => { setSelectingTasks(false); setSelectedTaskIds(new Set()); };
-  const deleteSelectedTasks = async () => {
-    const ids = [...selectedTaskIds];
+  const deleteSelectedTasks = () => deleteTasks([...selectedTaskIds]);
+  const deleteTasks = async (ids) => {
     if (!ids.length || deletingTasks) return;
     setDeletingTasks(true);
     setError("");
@@ -486,7 +502,8 @@ function Workspace() {
         restoredLabel: "Task restored.",
         undo: async () => { await restoreTasks(ids); await loadActions(); },
       });
-      exitSelectingTasks();
+      setSelectedTaskIds((current) => new Set([...current].filter((id) => !ids.includes(id))));
+      if (selectingTasks) exitSelectingTasks();
     } catch (requestError) {
       setError(actionsError(requestError));
     } finally {
@@ -639,12 +656,13 @@ function Workspace() {
         owner: taskOwner.trim() || null,
         deadline: localInputToIsoWithOffset(taskDeadlineLocal),
       });
+      const hasDeadline = Boolean(taskDeadlineLocal);
       setTaskTitle("");
       setTaskOwner("");
       setTaskDeadlineLocal("");
       setShowNewTask(false);
       await loadActions();
-      notify(t("Task added to workspace & calendar."));
+      notify(hasDeadline ? t("Task added to your tasks and calendar.") : t("Task added (no deadline)."));
     } catch (err) {
       setError(actionsError(err));
     } finally {
@@ -729,17 +747,24 @@ function Workspace() {
     }
   };
 
-  const meetingMembers = workspace?.currentMeeting
-    ? (Array.isArray(workspace.currentMeeting.participants) && workspace.currentMeeting.participants.length
-      ? workspace.currentMeeting.participants
-      : [workspace.currentMeeting.owner?.emailId, workspace.currentMeeting.user?.emailId]
-    ).filter(Boolean)
-    : [];
 
   const signedInName =
     workspace?.user?.displayName ||
     lookupDirectoryName(memberDirectory, workspace?.user?.emailId) ||
     (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
+
+  const taskModeSwitch = (
+    <div className="task-mode-switch" role="group" aria-label={t("Task view")}>
+      <button type="button" aria-pressed={taskMode === "list"} className={taskMode === "list" ? "active" : ""}
+        onClick={() => showTaskMode("list")}>
+        <FiList /> {t("List")}
+      </button>
+      <button type="button" aria-pressed={taskMode === "calendar"} className={taskMode === "calendar" ? "active" : ""}
+        onClick={() => showTaskMode("calendar")}>
+        <FiCalendar /> {t("Calendar")}
+      </button>
+    </div>
+  );
 
   return (
     <CommsProvider me={workspace?.user?.emailId || ""} onProjectsChanged={loadWorkspace}>
@@ -808,36 +833,19 @@ function Workspace() {
         <nav className="workspace-nav" aria-label={t("Workspace views")}>
           {[
             ["Projects", FiFolder, projects.length],
-            ["Tasks & deadlines", FiCheckCircle, openTasksCount],
-            ["Schedule", FiCalendar, scheduledEventsCount],
+            ["Tasks", FiCheckCircle, openTasksCount],
             ["Transcript lab", FiCpu, scopedRuns.length],
             ["Meetings", FiFileText, scopedMeetings.length],
           ].map(([label, Icon, count]) => (
-            <Fragment key={label}>
-              <button
-                className={activeView === label ? "active" : ""}
-                onClick={() => selectView(label)}
-              >
-                <Icon />
-                <span>{t(label)}</span>
-                {count ? <b>{count}</b> : null}
-              </button>
-              {label === "Meetings" && (
-                <div className="nav-members" aria-label={t("Current meeting members")}>
-                  <div className="team-label"><FiUsers /> {t("Current meeting members")}</div>
-                  {meetingMembers.length ? meetingMembers.map((email) => {
-                    const memberLabel = resolveEmailLabel(email);
-                    return (
-                      <div className="mini-person" key={email} title={email}>
-                        <span className="avatar avatar-violet">{initials(memberLabel)}</span>
-                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{memberLabel}</span>
-                        <i />
-                      </div>
-                    );
-                  }) : <p className="sidebar-empty">{t("No active meeting")}</p>}
-                </div>
-              )}
-            </Fragment>
+            <button
+              key={label}
+              className={activeView === label ? "active" : ""}
+              onClick={() => selectView(label)}
+            >
+              <Icon />
+              <span>{t(label)}</span>
+              {count ? <b>{count}</b> : null}
+            </button>
           ))}
         </nav>
       </aside>
@@ -933,8 +941,26 @@ function Workspace() {
             selectedProjectId={selectedProjectId}
             onStateChanged={loadActions}
           />
-        ) : activeView === "Tasks & deadlines" ? (
+        ) : activeView === "Tasks" && taskMode === "calendar" ? (
           <>
+            {taskModeSwitch}
+            <ScheduleCalendar
+              events={[...scopedEvents, ...scheduledDrafts]}
+              onApproveDraft={approveCalendarDraft}
+              savingDraft={savingDraft}
+              tasks={scopedTasks}
+              projectsById={projectsById}
+              query={query}
+              onQueryChange={setQuery}
+              onOpenNewEvent={openNewEventModal}
+              onOpenNewTask={openNewTaskModal}
+              onToggleEventStatus={handleToggleEventStatus}
+              onToggleTaskStatus={handleToggleTaskStatus}
+            />
+          </>
+        ) : activeView === "Tasks" ? (
+          <>
+            {taskModeSwitch}
             <section className="status-strip">
               <div className="status-intro">
                 <span className={`live-pulse ${openTasksCount ? "" : "offline"}`} />
@@ -952,7 +978,7 @@ function Workspace() {
 
             <div className="content-toolbar">
               <div>
-                <h2>{t("Project tasks & deadlines")}</h2>
+                <h2>{t("Tasks")}</h2>
                 <span className="section-count">{filteredTasks.length} {t("records")}</span>
               </div>
               <div className="toolbar-controls">
@@ -1001,7 +1027,16 @@ function Workspace() {
                           </span>
                         )}
                       </div>
-                      <span className="proposal-id">v{task.version || 1}</span>
+                      <div className="card-topline-end">
+                        <span className="proposal-id">v{task.version || 1}</span>
+                        {!selectingTasks && canManageTask && (
+                          <button type="button" className="card-delete-button" disabled={deletingTasks}
+                            onClick={() => deleteTasks([task.id])} title={t("Delete task (can be undone for a few seconds)")}
+                            aria-label={t("Delete task")}>
+                            <FiTrash2 />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <h3>{task.title}</h3>
                     <p className="proposal-detail">
@@ -1040,9 +1075,11 @@ function Workspace() {
                       )}
                     </div>
                     <div className="card-actions" style={{ flexWrap: "wrap" }}>
-                      <button className="cancel-button" onClick={() => selectView("Schedule")}>
-                        {t("View on calendar")}
-                      </button>
+                      {task.deadline && (
+                        <button className="cancel-button" onClick={() => showTaskMode("calendar")}>
+                          {t("View on calendar")}
+                        </button>
+                      )}
                       {canManageTask && task.status !== "cancelled" && (
                         <button className="cancel-button" onClick={() => handleToggleTaskStatus(task, "cancelled")}>
                           {t("Cancel")}
@@ -1066,7 +1103,7 @@ function Workspace() {
             {!filteredTasks.length && (
               <section className="empty-state-panel">
                 <div className="empty-icon"><FiCheckCircle /></div>
-                <h2>{t("No tasks or deadlines yet")}</h2>
+                <h2>{t("No tasks yet")}</h2>
                 <p>{t("Approved AI suggestions and tasks you add show up here.")}</p>
                 <div style={{ display: "inline-flex", gap: 10 }}>
                   <button className="new-meeting-button" onClick={() => selectView("Projects")}>
@@ -1079,20 +1116,6 @@ function Workspace() {
               </section>
             )}
           </>
-        ) : activeView === "Schedule" ? (
-          <ScheduleCalendar
-            events={[...scopedEvents, ...scheduledDrafts]}
-            onApproveDraft={approveCalendarDraft}
-            savingDraft={savingDraft}
-            tasks={scopedTasks}
-            projectsById={projectsById}
-            query={query}
-            onQueryChange={setQuery}
-            onOpenNewEvent={openNewEventModal}
-            onOpenNewTask={openNewTaskModal}
-            onToggleEventStatus={handleToggleEventStatus}
-            onToggleTaskStatus={handleToggleTaskStatus}
-          />
         ) : (
           <>
             <section className="status-strip">
@@ -1146,30 +1169,29 @@ function Workspace() {
                           <SelectBox checked={meetingChecked} disabled={!meetingDeletable} disabledHint={i18nT("Only the host can delete this meeting")}
                             onToggle={() => setSelectedMeetingIds((current) => toggleId(current, meeting.meetId))} />
                         )}
-                        <span className="type-pill purple">{meeting.name || i18nT("Meeting")}</span>
-                        {proj && <span className="type-pill blue">📁 {proj.name}</span>}
+                        {proj && <span className="meeting-project-tag" title={i18nT("Project: {name}", { name: proj.name })}>{proj.name}</span>}
+                        {meetingDeletable && <span className="type-pill purple">{t("OWNER")}</span>}
                       </div>
-                      <span className="proposal-id">{meeting.meetId}</span>
+                      {!selectingMeetings && meetingDeletable && (
+                        <button type="button" className="card-delete-button" disabled={deletingMeetings}
+                          onClick={() => deleteMeetings([meeting.meetId])} title={t("Delete meeting (can be undone for a few seconds)")}
+                          aria-label={t("Delete meeting")}>
+                          <FiTrash2 />
+                        </button>
+                      )}
                     </div>
-                    <h3>{meeting.owner?.emailId === workspace?.user?.emailId ? i18nT("Owned meeting (Host)") : i18nT("Shared / Joined meeting")}</h3>
-                    <p className="proposal-detail">{t("Host:")} {ownerLabel}.</p>
-                    <div className="evidence">
-                      <FiCalendar />
-                      <div>
-                        <q>
-                          {proj
-                            ? i18nT("Linked to \"{name}\" — team roster & Gmail mapping auto-loaded for AI.", { name: proj.name })
-                            : i18nT("WebRTC room with pre-join lobby and automatic post-meeting AI synthesis.")}
-                        </q>
-                        <small>{formatDate(meeting.createdAt)}</small>
-                      </div>
-                    </div>
+                    <h3 className="meeting-card-title">{meeting.name || i18nT("Meeting")}</h3>
+                    <p className="proposal-detail">{t("Host:")} {ownerLabel}</p>
+                    <p className="meeting-card-date"><FiCalendar /> {formatMeetingTime(meeting.createdAt)}</p>
                     <div className="proposal-meta">
                       <span><span className="avatar avatar-violet">{initials(ownerLabel)}</span>{ownerLabel}</span>
                       <span><FiUsers />{count} {t("/ 6 participants")}</span>
                     </div>
                     <div className="card-actions" style={{ flexWrap: "wrap" }}>
-                      <button className="approve-button" onClick={() => navigate(`/meet/${meeting.meetId}`)}>{t("Join room")}</button>
+                      {meeting.ended && <span className="meeting-ended-tag">{t("ENDED")}</span>}
+                      <button className="approve-button" onClick={() => navigate(`/meet/${meeting.meetId}`)}>
+                        {meeting.ended ? t("View results") : t("Join room")}
+                      </button>
                       <button className="cancel-button" onClick={() => { navigator.clipboard?.writeText(meeting.meetId); notify(t("Copied meeting ID.")); }}>{t("Copy ID")}</button>
                     </div>
                   </article>

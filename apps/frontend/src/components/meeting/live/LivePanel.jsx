@@ -107,7 +107,7 @@ function StatusBar({ status, isHost, actions, asrRunning, microphoneStartsAsr })
   );
 }
 
-function RunTimeline({ runs, onSeekSegment }) {
+function RunTimeline({ runs }) {
   const t = useT();
   if (!runs.length) return <p className="live-empty">{t("No analysis runs yet.")}</p>;
   return (
@@ -152,11 +152,7 @@ function RunTimeline({ runs, onSeekSegment }) {
                       <li key={`${suggestion.runbook_id}-${suggestion.segment_id}`}>
                         <p>{suggestion.observation}</p>
                         <p>{suggestion.next_step}</p>
-                        <small>{suggestion.runbook_title}</small>{" "}
-                        <button type="button" className="live-btn"
-                          onClick={() => onSeekSegment?.(suggestion.segment_id)}>
-                          {t("View transcript evidence")}
-                        </button>
+                        <small>{suggestion.runbook_title}</small>
                       </li>
                     ))}
                   </ul>
@@ -181,7 +177,7 @@ export function SoundToggle({ soundOn, onToggle }) {
 }
 
 /** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
-export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice, coaching, referenceNotes = [] }) {
+export default function LivePanel({ live, meetingId, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice, coaching }) {
   const t = useT();
   const { state } = live;
   const [tab, setTab] = useState(advice ? "advice" : "proposals");
@@ -225,15 +221,6 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
         <aside className="meeting-insight">
           <h3>{t("Suggested follow-up")}</h3>
           <p>{coaching.text}</p>
-          <button type="button" className="live-btn" onClick={() => onSeekSegment?.(coaching.sourceId)}>
-            {t("Show in transcript")}
-          </button>
-        </aside>
-      )}
-      {referenceNotes.length > 0 && (
-        <aside className="meeting-insight">
-          <h3>{t("Relevant project notes")}</h3>
-          <ul>{referenceNotes.map((note) => <li key={note}>{note}</li>)}</ul>
         </aside>
       )}
       <div className="live-tabs" role="tablist">
@@ -268,7 +255,6 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
                   isNew={Date.now() - Date.parse(card.createdAt || 0) < NEW_WINDOW_MS}
                   focused={focusCardId === card.id}
                   actions={live}
-                  onSeekSegment={onSeekSegment}
                 />
               </motion.div>
             ))}
@@ -277,7 +263,7 @@ export default function LivePanel({ live, meetingId, onSeekSegment, focusCardId,
         {tab === "proposals" && !cards.length && (
           <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
-        {tab === "timeline" && <RunTimeline runs={state.runs} onSeekSegment={onSeekSegment} />}
+        {tab === "timeline" && <RunTimeline runs={state.runs} />}
         {tab === "advice" && <ProjectAdvice advice={advice} enabled={insightsEnabled} />}
       </div>
     </div>

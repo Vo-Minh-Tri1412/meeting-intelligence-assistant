@@ -20,7 +20,7 @@ const stripIn = {
 /**
  * Arranges the video stage and the LLM / transcript panels according to
  * prefs.meeting.layout. `panels.llm` / `panels.script` describe each panel:
- * { title, icon, badge, actions, content }.
+ * { title, icon, badge, actions, content }. A panel left out of `panels` is never shown.
  */
 export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawerChange, stage, panels }) {
   const t = useT();
@@ -29,6 +29,8 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
   const [draft, setDraft] = useState({});
   const [dragging, setDragging] = useState(false);
   const sizes = { ...layout, ...draft };
+  const panelIds = ["llm", "script"].filter((id) => panels[id]);
+  const shown = (name) => Boolean(panels[name] && layout.show[name]);
 
   // Drop the drag draft once the persisted value catches up.
   useEffect(() => { if (!dragging) setDraft({}); }, [dragging, layout.sidePct, layout.bottomPct, layout.splitPct]);
@@ -52,7 +54,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
   };
   const tabbed = (onHide) => (
     <TabbedPanel
-      tabs={["llm", "script"].map((id) => ({ id, ...panels[id] }))}
+      tabs={panelIds.map((id) => ({ id, ...panels[id] }))}
       active={layout.tab}
       onSelect={(tab) => (layout.preset === "focus" ? onDrawerChange(tab) : onLayoutChange({ tab }))}
       onHide={onHide}
@@ -68,12 +70,14 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
         <AnimatePresence>
           {drawer && (
             <motion.aside key="drawer" className="mt-drawer" {...panelIn} transition={SPRING}>
-              <TabbedPanel
-                tabs={["llm", "script"].map((id) => ({ id, ...panels[id] }))}
+              {panelIds.length === 1 ? (
+                <PanelFrame {...panels[panelIds[0]]} onHide={() => onDrawerChange(null)}>{panels[panelIds[0]].content}</PanelFrame>
+              ) : <TabbedPanel
+                tabs={panelIds.map((id) => ({ id, ...panels[id] }))}
                 active={drawer}
                 onSelect={onDrawerChange}
                 onHide={() => onDrawerChange(null)}
-              />
+              />}
             </motion.aside>
           )}
         </AnimatePresence>
@@ -86,12 +90,12 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
       <div ref={rootRef} className="mt-layout mt-layout--bottom">
         <motion.div layout={animateLayout} className="mt-top" transition={SPRING}>
           <div className="mt-stage">{stage}</div>
-          {layout.show.llm && (
+          {shown("llm") && (
             <Splitter axis="x" containerRef={rootRef} min={18} max={50} label={t("Drag to resize the LLM panel")}
               toPct={xFromRight} {...sizeProps("sidePct")} />
           )}
           <AnimatePresence initial={false}>
-            {layout.show.llm && (
+            {shown("llm") && (
               <motion.aside key="llm" className="mt-side" style={{ width: `${sizes.sidePct}%` }}
                 layout={animateLayout} {...panelIn} transition={SPRING}>
                 {frame("llm")}
@@ -99,12 +103,12 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
             )}
           </AnimatePresence>
         </motion.div>
-        {layout.show.script && (
+        {shown("script") && (
           <Splitter axis="y" containerRef={rootRef} min={15} max={50} label={t("Drag to resize the transcript")}
             toPct={(rect, e) => ((rect.bottom - e.clientY) / rect.height) * 100} {...sizeProps("bottomPct")} />
         )}
         <AnimatePresence initial={false}>
-          {layout.show.script && (
+          {shown("script") && (
             <motion.section key="script" className="mt-bottom mt-subtitles" style={{ height: `${sizes.bottomPct}%` }}
               layout={animateLayout} {...stripIn} transition={SPRING}>
               {frame("script")}
@@ -116,8 +120,8 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
   }
 
   // preset "side"
-  const sidebarOpen = layout.show.llm || layout.show.script;
-  const stacked = !layout.merged && layout.show.llm && layout.show.script;
+  const sidebarOpen = shown("llm") || shown("script");
+  const stacked = !layout.merged && shown("llm") && shown("script");
   return (
     <div ref={rootRef} className="mt-layout mt-layout--side">
       <motion.div layout={animateLayout} className="mt-stage" transition={SPRING}>{stage}</motion.div>
@@ -131,7 +135,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
             layout={animateLayout} {...panelIn} transition={SPRING}>
             {layout.merged ? tabbed(() => onLayoutChange({ show: { llm: false, script: false } })) : (
               <>
-                {layout.show.llm && (
+                {shown("llm") && (
                   <div className="mt-slot" style={stacked ? { flexBasis: `${sizes.splitPct}%` } : undefined}>
                     {frame("llm")}
                   </div>
@@ -141,7 +145,7 @@ export default function MeetingLayout({ layout, drawer, onLayoutChange, onDrawer
                     label={t("Drag to split LLM / transcript height")}
                     toPct={(rect, e) => ((e.clientY - rect.top) / rect.height) * 100} {...sizeProps("splitPct")} />
                 )}
-                {layout.show.script && <div className="mt-slot mt-slot--fill">{frame("script")}</div>}
+                {shown("script") && <div className="mt-slot mt-slot--fill">{frame("script")}</div>}
               </>
             )}
           </motion.aside>

@@ -36,6 +36,15 @@ export function formatDirectoryEmailLabel(directory, email) {
   return cleanEmail;
 }
 
+/** Name only, never the email: the directory name, else the part of the email before "@". */
+export function formatDirectoryName(directory, email) {
+  const cleanEmail = String(email || "").trim();
+  if (!cleanEmail) return "Unknown user";
+  const mappedName = lookupDirectoryName(directory, cleanEmail);
+  if (mappedName && mappedName.toLowerCase() !== cleanEmail.toLowerCase()) return mappedName;
+  return cleanEmail.split("@")[0] || "Unknown user";
+}
+
 export function upsertDirectoryDisplayName(directory, email, displayName) {
   const base = directory && typeof directory === "object" ? { ...directory } : {};
   const cleanEmail = String(email || "").trim().toLowerCase();

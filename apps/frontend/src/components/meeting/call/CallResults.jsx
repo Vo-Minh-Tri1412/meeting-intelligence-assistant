@@ -1,44 +1,58 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, Download, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Calendar, CheckCircle2, ListTodo, Loader2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useT } from "../../../i18n/I18nProvider";
-import PilotSubtitles from "../PilotSubtitles.jsx";
-import { nameFor, processingState } from "./callModel.mjs";
+import { formatDateTime } from "../../../lib/format";
+import { actionsError, applyProposal } from "../../../service/actionsApi";
+import { decideLiveProposal, getMeetingOutcome, liveError } from "../../../service/liveApi";
+import LiveProposalCard from "../live/LiveProposalCard.jsx";
+import { applyPayloadFromCard } from "../live/liveState.js";
+import { outcomeSections, withoutDecided } from "./outcomeModel.mjs";
 
 /**
- * After the meeting: the host / moderators follow the post-meeting processing (S02) and get the
- * per-person transcripts and the results ZIP; everyone else just sees that the meeting ended.
+ * After the meeting: what it produced — the AI summary, the tasks / events approved from it and
+ * the AI proposals the host can still approve. The transcript and recordings are not shown.
  */
-export default function CallResults({ meetingId, origin, title, directory, initialStatus }) {
+export default function CallResults({ meetingId, title }) {
   const t = useT();
   const navigate = useNavigate();
-  const [status, setStatus] = useState(initialStatus);
-  const [transcripts, setTranscripts] = useState(null);
+  const [outcome, setOutcome] = useState(null);
   const [error, setError] = useState("");
-  const state = processingState(status);
 
-  useEffect(() => {
-    if (!status?.operator || state === "ready" || state === "failed") return undefined;
-    const timer = window.setInterval(async () => {
-      const res = await fetch(`${origin}/pilot/${meetingId}/status`, { credentials: "include" }).catch(() => null);
-      if (res?.ok) setStatus(await res.json());
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [status?.operator, state, origin, meetingId]);
+  const load = useCallback(() => getMeetingOutcome(meetingId)
+    .then((data) => { setOutcome(data); setError(""); })
+    .catch((err) => setError(liveError(err))), [meetingId]);
+  useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    if (!status?.operator || !status.export_available) return;
-    fetch(`${origin}/pilot/${meetingId}/transcripts`, { credentials: "include" })
-      .then(async (res) => { if (res.ok) setTranscripts(await res.json()); })
-      .catch(() => {});
-  }, [status?.operator, status?.export_available, status?.job?.status, origin, meetingId]);
-
-  const retry = async () => {
-    setError("");
-    const res = await fetch(`${origin}/pilot/${meetingId}/batch/retry`, { method: "POST", credentials: "include" });
-    if (!res.ok) setError(t("Retry is not available right now."));
-    else setStatus((s) => ({ ...s, job: { ...s.job, status: "QUEUED" } }));
-  };
+  const actions = useMemo(() => {
+    const decide = async (id, status) => {
+      try {
+        await decideLiveProposal(meetingId, id, status);
+      } catch (err) {
+        return { ok: false, message: liveError(err) };
+      }
+      setOutcome((current) => current && { ...current, pending: withoutDecided(current.pending, id, status) });
+      if (status === "applied") void load();
+      return { ok: true };
+    };
+    return {
+      markApplied: (id) => decide(id, "applied"),
+      dismiss: (id) => decide(id, "dismissed"),
+      restore: (id) => decide(id, "pending"),
+      quickApply: async (card, { allowOverlap = false } = {}) => {
+        try {
+          await applyProposal(applyPayloadFromCard(card, meetingId, { allowOverlap }));
+        } catch (err) {
+          const data = err?.response?.data;
+          if (err?.response?.status === 409 && data?.code === "EVENT_OVERLAP") {
+            return { ok: false, conflicts: data.conflicts || [], message: data.msg };
+          }
+          return { ok: false, message: actionsError(err) };
+        }
+        return decide(card.id, "applied");
+      },
+    };
+  }, [meetingId, load]);
 
   const back = (
     <button type="button" className="lobby-back-btn" onClick={() => navigate("/workspace?view=meetings")}>
@@ -46,50 +60,94 @@ export default function CallResults({ meetingId, origin, title, directory, initi
     </button>
   );
 
-  if (!status?.operator) {
+  if (!outcome) {
     return (
       <div className="meeting-lobby-card call-results">
         <h2>{title || t("Meeting")}</h2>
-        <p>{t("This meeting has ended.")}</p>
-        {back}
+        {error ? <p className="chat-error" role="alert">{error}</p> : <Loader2 className="call-spin" />}
+        <div className="call-results-actions">{back}</div>
       </div>
     );
   }
 
+  const shown = outcomeSections(outcome);
+  const { summary } = outcome;
   return (
     <div className="meeting-lobby-card call-results">
-      <h2>{title || t("Meeting")}</h2>
-      <div className={`call-results-state is-${state}`}>
-        {state === "ready" && <><CheckCircle2 size={18} /> {t("Transcripts are ready.")}</>}
-        {(state === "processing" || state === "saving") && <><Loader2 size={18} className="call-spin" /> {t("Processing the recordings… you will get a notification when it is done.")}</>}
-        {state === "failed" && <><TriangleAlert size={18} /> {t("Processing stopped: {status}", { status: status.job?.status })}</>}
-      </div>
-      <div className="call-results-actions">
-        {status.export_available && (
-          <a className="lobby-join-btn" href={`${origin}/pilot/${meetingId}/export.zip`}>
-            <Download size={15} /> {t("Download results (.zip)")}
-          </a>
+      <h2>{outcome.title || title || t("Meeting")}</h2>
+      <p className="call-results-state is-ready"><CheckCircle2 size={18} /> {t("This meeting has ended.")}</p>
+
+      <section className="call-results-section" aria-label={t("Meeting summary")}>
+        <h3>{t("Meeting summary")}</h3>
+        {!shown.summary && <p className="call-results-empty">{t("No summary was produced for this meeting.")}</p>}
+        {summary.topics.map((topic, index) => (
+          <div key={`${topic.title}-${index}`} className="call-results-topic">
+            {topic.title && <strong>{topic.title}</strong>}
+            <p>{topic.summary}</p>
+          </div>
+        ))}
+        {summary.text && <p>{summary.text}</p>}
+        {summary.agendaDone.length > 0 && (
+          <p className="call-results-agenda">
+            <CheckCircle2 size={14} /> {t("Agenda covered:")} {summary.agendaDone.join(", ")}
+          </p>
         )}
-        {status.is_host && ["BLOCKED_RESTART", "BLOCKED_CAPACITY"].includes(status.job?.status) && (
-          <button type="button" className="lobby-back-btn" onClick={retry}><RotateCcw size={15} /> {t("Retry")}</button>
+        {summary.partial && <p className="call-results-empty">{t("This summary may be incomplete.")}</p>}
+      </section>
+
+      <section className="call-results-section" aria-label={t("Tasks and events from this meeting")}>
+        <h3>{t("Tasks and events from this meeting")}</h3>
+        {!shown.items && <p className="call-results-empty">{t("No tasks or events were approved in this meeting.")}</p>}
+        <ul className="call-results-items">
+          {outcome.tasks.map((task) => (
+            <li key={task.id} className={task.status === "completed" ? "is-done" : ""}>
+              <ListTodo size={15} />
+              <span>
+                <strong>{task.title}</strong>
+                <small>
+                  {[task.owner, task.deadline && t("Due {date}", { date: formatDateTime(task.deadline) }),
+                    task.status === "completed" && t("Done")].filter(Boolean).join(" · ")}
+                </small>
+              </span>
+            </li>
+          ))}
+          {outcome.events.map((event) => (
+            <li key={event.id}>
+              <Calendar size={15} />
+              <span>
+                <strong>{event.title}</strong>
+                <small>{[formatDateTime(event.start), event.location].filter(Boolean).join(" · ")}</small>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {shown.pending && (
+        <section className="call-results-section" aria-label={t("AI proposals waiting for approval")}>
+          <h3>{t("AI proposals waiting for approval")}</h3>
+          <div className="call-results-pending">
+            {outcome.pending.map((card) => (
+              <LiveProposalCard key={card.id} card={card} meetingId={meetingId} isHost={outcome.isHost} actions={actions} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {error && <p className="chat-error" role="alert">{error}</p>}
+      <div className="call-results-actions">
+        {outcome.tasks.length > 0 && (
+          <button type="button" className="lobby-join-btn" onClick={() => navigate("/workspace?view=tasks")}>
+            {t("Go to tasks")}
+          </button>
+        )}
+        {outcome.events.length > 0 && (
+          <button type="button" className="lobby-join-btn" onClick={() => navigate("/workspace?view=schedule")}>
+            {t("Go to schedule")}
+          </button>
         )}
         {back}
       </div>
-      {error && <p className="chat-error">{error}</p>}
-      {transcripts?.individual?.length > 0 && (
-        <section className="call-results-transcripts">
-          <h3>{t("Transcript per person")}</h3>
-          {transcripts.individual.map((doc) => (
-            <details key={doc.track_id}>
-              <summary>{nameFor(doc.participant_id, directory)} · {doc.status}</summary>
-              {doc.audio_source && doc.playback_allowed && (
-                <audio controls preload="none" src={`${origin}/pilot/${meetingId}/audio/${doc.track_id}`} />
-              )}
-              <PilotSubtitles track={doc} />
-            </details>
-          ))}
-        </section>
-      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
-  activeSpeakersSummary, micPhase, myTurn, nameFor, participantsView, processingState, sharedElapsedSec, transcriptRows,
+  activeSpeakersSummary, micPhase, myTurn, nameFor, participantsView, sharedElapsedSec,
 } from "../src/components/meeting/call/callModel.mjs";
 
 test("mic button: off → waiting / starting → live → stopping, independent of the camera", () => {
@@ -35,24 +35,6 @@ test("participants: roster + connected people with mic, waiting, host and modera
   assert.equal(nameFor("someone@x.test"), "someone");
 });
 
-test("live transcript rows: oldest first, retracted and empty segments dropped, names resolved", () => {
-  const rows = transcriptRows([
-    { track_id: "t1", segment_id: "s2", event_id: 2, start_ms: 2000, participant_id: "a@x.test", text: "second", status: "FINAL" },
-    { track_id: "t1", segment_id: "s1", event_id: 1, start_ms: 1000, participant_id: "a@x.test", text: "first", status: "PARTIAL" },
-    { track_id: "t2", segment_id: "s3", event_id: 3, start_ms: 1500, participant_id: "b@x.test", text: "gone", disposition: "RETRACTED" },
-    { track_id: "t2", segment_id: "s4", event_id: 4, start_ms: 1600, participant_id: "b@x.test", text: "  " },
-  ], { "a@x.test": { name: "Anh" } });
-  assert.deepEqual(rows.map((r) => [r.speaker, r.text, r.final]), [["Anh", "first", false], ["Anh", "second", true]]);
-});
-
-test("post-meeting processing label", () => {
-  assert.equal(processingState({ phase: "OPEN" }), "open");
-  assert.equal(processingState({ phase: "FINALIZING" }), "saving");
-  assert.equal(processingState({ phase: "FINALIZED", job: { status: "RUNNING" } }), "processing");
-  assert.equal(processingState({ phase: "FINALIZED", job: { status: "COMPLETE" } }), "ready");
-  assert.equal(processingState({ phase: "FINALIZED", job: { status: "BLOCKED_CAPACITY" } }), "failed");
-});
-
 test("multi-track meetings open the call screen; ?qa=1 keeps the ASR QA view", () => {
   const entry = fs.readFileSync(new URL("../src/components/meeting/MeetingRoom.jsx", import.meta.url), "utf8");
   assert.ok(entry.includes("<MultiTrackCall") && entry.includes('get("qa") === "1"'));
@@ -78,13 +60,6 @@ test("camera / mic errors become actionable hints, all translated", async () => 
   assert.match(keys[2], /used by another app/);
   assert.match(keys[4], /HTTPS/);
   for (const key of keys) assert.ok(key in vi.strings, key);
-});
-
-test("blocked live transcription is explained instead of an empty panel", async () => {
-  const { asrBlockedReason } = await import("../src/components/meeting/call/callModel.mjs");
-  assert.equal(asrBlockedReason([{ status: "RUNNING" }]), "");
-  assert.match(asrBlockedReason([{ status: "BLOCKED: S01 runtime/model unavailable (sherpa-onnx)" }]), /^S01 runtime/);
-  assert.equal(asrBlockedReason([], { status: "FAILED", error: "worker died" }), "worker died");
 });
 
 test("sharedElapsedSec synchronizes recorded time across skewed client clocks", () => {

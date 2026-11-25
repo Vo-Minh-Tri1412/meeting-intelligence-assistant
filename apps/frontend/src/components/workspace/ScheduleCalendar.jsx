@@ -6,7 +6,6 @@ import {
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
-import { tn } from "../../i18n/I18nProvider";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -158,24 +157,8 @@ export default function ScheduleCalendar({
               raw: task,
             });
           }
-        } else if (approvedKey) {
-          // Tasks without a deadline still show up on the exact date they were approved!
-          entries.push({
-            uid: `task-nodue-${task.id}`,
-            kind: "task_approved",
-            dateKey: approvedKey,
-            sortTime: Date.parse(task.createdAt || task.updatedAt) || 0,
-            timeLabel: formatTimeShort(task.createdAt),
-            title: task.title,
-            owner: task.owner || null,
-            status: task.status || "open",
-            projectId: task.projectId || null,
-            projectName: projName,
-            approvedAt: task.createdAt || task.updatedAt || null,
-            deadline: null,
-            raw: task,
-          });
         }
+        // Tasks without a deadline have no date, so they are not on the calendar.
       }
     }
 
@@ -216,48 +199,9 @@ export default function ScheduleCalendar({
   };
 
   const selectedDayEntries = entriesByDate.get(selectedDateKey) || [];
-  const scheduledEventsCount = events.filter((e) => e.status === "scheduled").length;
-  const activeTasksOnCalendar = tasks.filter((t) => t.status !== "cancelled").length;
 
   return (
     <div className="space-y-5">
-      <section className="status-strip">
-        <div className="status-intro">
-          <span className={`live-pulse ${scheduledEventsCount || activeTasksOnCalendar ? "" : "offline"}`} />
-          <div>
-            <strong>
-              {tn(scheduledEventsCount, "{count} scheduled event", "{count} scheduled events")} · {tn(activeTasksOnCalendar, "{count} approved task", "{count} approved tasks")}
-            </strong>
-            <span>
-              {t("Interactive calendar unifying meeting events, task deadlines, and approval dates across your projects")}
-            </span>
-          </div>
-        </div>
-        <div className="status-metric">
-          <span>{t("EVENTS")}</span>
-          <strong>{scheduledEventsCount}</strong>
-        </div>
-        <div className="status-metric">
-          <span>{t("TASKS ON CALENDAR")}</span>
-          <strong>{activeTasksOnCalendar}</strong>
-        </div>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            className="cancel-button"
-            onClick={() => onOpenNewTask?.(selectedDateKey)}
-          >
-            <Plus size={13} /> {t("Add task")}
-          </button>
-          <button
-            type="button"
-            className="approve-button"
-            onClick={() => onOpenNewEvent?.(selectedDateKey)}
-          >
-            <Plus size={13} /> {t("Schedule event")}
-          </button>
-        </div>
-      </section>
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
