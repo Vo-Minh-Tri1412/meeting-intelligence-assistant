@@ -19,10 +19,10 @@ export const TRANSCRIPT_SIZES = { sm: "Small", md: "Medium", lg: "Large", xl: "E
 export const TRANSCRIPT_PX = { sm: 12, md: 14, lg: 17, xl: 20 };
 export const LAYOUT_PRESETS = {
   side: { label: "Video left, panel right" },
-  bottom: { label: "Transcript below (subtitles)" },
   focus: { label: "Video focus" },
 };
-export const MOTION = { system: "System", reduce: "Reduced motion", full: "Full" };
+// Motion is no longer a setting: the app always runs full animations.
+export const MOTION = { full: "Full" };
 
 export const DEFAULT_PREFS = Object.freeze({
   web: { mode: "light", accent: "navy" },
@@ -41,7 +41,7 @@ export const DEFAULT_PREFS = Object.freeze({
     },
   },
   notifications: { sound: true, toasts: true },
-  motion: "system",
+  motion: "full",
   language: "en",
 });
 

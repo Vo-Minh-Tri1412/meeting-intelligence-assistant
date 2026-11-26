@@ -794,6 +794,8 @@ export default {
     "Not set": "Chưa đặt",
     "Notes / Acceptance criteria": "Ghi chú / Tiêu chí hoàn thành",
     "Notifications & motion": "Thông báo & chuyển động",
+    "Notification": "Thông báo",
+    "Settings": "Cài đặt",
     "Off": "Chưa bật",
     "off by default": "mặc định tắt",
     "Only the creator can delete this project": "Chỉ người tạo mới xóa được dự án",

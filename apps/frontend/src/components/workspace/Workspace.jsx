@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gsap } from "gsap";
 import {
-  FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiCpu,
+  FiCalendar, FiCheckCircle, FiChevronRight, FiCpu,
   FiFileText, FiFolder, FiList, FiPlus,
   FiRefreshCw, FiSearch, FiTrash2, FiUsers, FiX,
 } from "react-icons/fi";
@@ -829,8 +829,9 @@ function Workspace() {
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
         <div className="workspace-brand">
-          <div className="brand-mark"><FiActivity /></div>
-          <div><strong>{t("Connect")}</strong><span>{t("Meeting Intelligence")}</span></div>
+          {/* Same "M" mark as the sign-in page. */}
+          <div className="brand-mark-m" aria-hidden="true">M</div>
+          <strong className="workspace-brand-name">Meeting Intelligence</strong>
         </div>
 
         <div className="workspace-project">

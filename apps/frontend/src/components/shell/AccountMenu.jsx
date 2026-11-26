@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Globe, LogOut, Palette, UserPlus, X } from "lucide-react";
+import { Check, Globe, LogOut, Settings, UserPlus, X } from "lucide-react";
 import SettingsDialog from "../settings/SettingsDialog";
 import { useAuth } from "../conextAPI/authContext";
 import { forgetAccountApiCall, listAccountsApiCall, logoutApiCall, switchAccountApiCall } from "../../service/apiCalls";
@@ -143,7 +143,7 @@ export default function AccountMenu({ className = "" }) {
               )}
               <button type="button" role="menuitem" onClick={() => { setOpen(false); setSettingsOpen(true); }}
                 className="flex w-full items-center gap-3 px-4 py-2 text-sm hover:bg-base-200">
-                <Palette size={16} /> {t("Theme")}
+                <Settings size={16} /> {t("Settings")}
               </button>
             </div>
 

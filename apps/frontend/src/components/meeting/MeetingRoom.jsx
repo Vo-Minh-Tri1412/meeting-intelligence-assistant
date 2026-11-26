@@ -18,7 +18,7 @@ import { useSpeaking } from "../../hooks/useSpeaking.js";
 import { activeSpeakersSummary } from "./call/callModel.mjs";
 import { formatClock } from "../../lib/format";
 import { lookupDirectoryName } from "../../lib/memberDirectory";
-import { Captions, Maximize2, PanelBottom, PanelRight, Settings, Sparkles } from "lucide-react";
+import { Captions, Maximize2, PanelRight, Settings, Sparkles } from "lucide-react";
 import LivePanel, { SoundToggle } from "./live/LivePanel.jsx";
 import LiveToasts from "./live/LiveToasts.jsx";
 import { playChime } from "./live/liveSound.js";
@@ -36,7 +36,6 @@ import { createIceRecovery, createSocketReconnectPolicy, isIceInitiator } from "
 
 const LAYOUT_BUTTONS = [
   { preset: "side", label: "Video left, panel right", Icon: PanelRight },
-  { preset: "bottom", label: "Transcript below (subtitles)", Icon: PanelBottom },
   { preset: "focus", label: "Video focus", Icon: Maximize2 },
 ];
 

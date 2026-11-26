@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Cloud, CloudOff, Loader2, RotateCcw, X } from "lucide-react";
 import { usePreferences } from "../../preferences/PreferencesProvider";
 import {
-  ACCENTS, LAYOUT_PRESETS, MODES, MOTION, TRANSCRIPT_SIZES,
+  ACCENTS, LAYOUT_PRESETS, MODES,
 } from "../../preferences/prefsModel.js";
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
@@ -12,7 +12,7 @@ import { t as i18nT } from "../../i18n/I18nProvider";
 const TABS = [
   { id: "web", label: "Web appearance" },
   { id: "meeting", label: "Meeting room" },
-  { id: "other", label: "Notifications & motion" },
+  { id: "other", label: "Notification" },
 ];
 
 function Segmented({ value, options, onChange, label }) {
@@ -51,12 +51,6 @@ function LayoutThumb({ preset }) {
   return (
     <div className="flex h-14 w-24 gap-1 rounded-md border border-base-300 bg-base-200 p-1">
       {preset === "side" && (<><div className={`${box} flex-1`} /><div className="flex w-7 flex-col gap-1"><div className={`${accent} flex-1`} /><div className={`${box} flex-1`} /></div></>)}
-      {preset === "bottom" && (
-        <div className="flex flex-1 flex-col gap-1">
-          <div className="flex flex-1 gap-1"><div className={`${box} flex-1`} /><div className={`${accent} w-7`} /></div>
-          <div className={`${box} h-3`} />
-        </div>
-      )}
       {preset === "focus" && <div className={`${box} flex-1`} />}
     </div>
   );
@@ -162,14 +156,6 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
                           ))}
                         </div>
                       </Row>
-                      <Row title={t("Merge LLM and transcript into one column")} hint={i18nT("Switch between them with tabs (“Video left, panel right” layout).")}>
-                        <input type="checkbox" className="toggle toggle-primary" checked={layout.merged}
-                          disabled={layout.preset !== "side"} onChange={(e) => setLayout({ merged: e.target.checked })} />
-                      </Row>
-                      <Row title={t("Transcript font size")}>
-                        <Segmented label={t("Transcript font size")} value={meeting.transcriptSize} options={TRANSCRIPT_SIZES}
-                          onChange={(transcriptSize) => update({ meeting: { transcriptSize } })} />
-                      </Row>
                     </>
                   )}
                   {tab === "other" && (
@@ -181,9 +167,6 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
                       <Row title={t("Show pop-up notifications")} hint={i18nT("When off, only the counter badge on ✨ remains.")}>
                         <input type="checkbox" className="toggle toggle-primary" checked={prefs.notifications.toasts}
                           onChange={(e) => update({ notifications: { toasts: e.target.checked } })} />
-                      </Row>
-                      <Row title={t("Motion")} hint={i18nT("“Reduced motion” turns off most animations.")}>
-                        <Segmented label={t("Motion")} value={prefs.motion} options={MOTION} onChange={(value) => update({ motion: value })} />
                       </Row>
                     </>
                   )}

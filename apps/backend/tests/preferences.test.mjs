@@ -20,10 +20,10 @@ test("sanitizePreferences keeps only whitelisted values and clamps sizes", () =>
     web: { mode: "dark", accent: "teal" },
     meeting: {
       accent: "rose", transcriptSize: "lg",
-      layout: { preset: "bottom", tab: "llm", show: { llm: false, script: true }, sidePct: 50, bottomPct: 22.4 },
+      // The "Transcript below" layout and the Motion setting were removed: old values are dropped.
+      layout: { tab: "llm", show: { llm: false, script: true }, sidePct: 50, bottomPct: 22.4 },
     },
     notifications: { sound: false },
-    motion: "reduce",
   });
   assert.deepEqual(sanitizePreferences(null), {});
 });
