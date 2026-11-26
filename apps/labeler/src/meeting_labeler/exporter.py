@@ -12,8 +12,7 @@ import yaml
 
 from meeting_intelligence.ml.data import RouterSample, file_sha256
 from meeting_intelligence.ml.source_policy import approved_training_sources
-from meeting_intelligence.ml.vi_real_holdout import BATCH as REAL_VI_BATCH
-from meeting_intelligence.ml.vi_real_holdout import EXCLUDED_BATCH
+from meeting_intelligence.ml.vi_real_holdout import EXCLUDED_BATCH, REVIEW_BATCHES, verify_real_test
 from meeting_intelligence.ml.vi_real_holdout import SOURCE as REAL_VI_SOURCE
 from meeting_labeler.models import WINDOW_SOURCE, WINDOW_TURN, Anchor, Conversation, Split, position
 from meeting_labeler.store import Store
@@ -90,6 +89,7 @@ def reviewed_windows(store: Store, root: Path, split: Split | None = None, batch
     allowed_sources = approved_training_sources(root, registry)
     records = []
     batches = set()
+    real_batches = {}
     for label in labels:
         conversation = conversations[label["conversation_id"]]
         if conversation["source"] != WINDOW_SOURCE or label["origin"] != "human" or not label["label"]:
@@ -102,12 +102,13 @@ def reviewed_windows(store: Store, root: Path, split: Split | None = None, batch
         if batch and window.get("batch") != batch:
             continue
         batches.add(window.get("batch"))
-        is_real_vi_test = conversation["split"] == "test" and window.get("batch") == REAL_VI_BATCH
-        if window["source"] not in allowed_sources and not (is_real_vi_test and window["source"] == REAL_VI_SOURCE):
+        is_real_vi_test = (conversation["split"] == "test" and window["source"] == REAL_VI_SOURCE
+                           and window.get("batch") in REVIEW_BATCHES)
+        if window["source"] not in allowed_sources and not is_real_vi_test:
             raise ValueError("Có nguồn cửa sổ chưa được cho phép xuất nhãn local.")
         turns = {turn["id"]: turn["text"] for turn in conversation["turns"]}
         call = int(label["label"] != "non")
-        records.append(RouterSample(
+        record = RouterSample(
             sample_id=window["sample_id"], source=window["source"],
             source_id=conversation["source_id"], group_id=conversation["group_id"],
             split=conversation["split"], text=turns[WINDOW_TURN],
@@ -118,9 +119,14 @@ def reviewed_windows(store: Store, root: Path, split: Split | None = None, batch
             annotation={"origin": "human", "input_policy": conversation["derivation_version"],
                         "effort_profile": window["effort_profile"], "revision": label["revision"],
                         "reviewed_from_event_id": label.get("reviewed_from_event_id")},
-        ))
+        )
+        records.append(record)
+        if is_real_vi_test:
+            real_batches.setdefault(window["batch"], []).append(record)
     if split == "test" and not batch and len(batches) > 1:
         raise ValueError("Chọn một đợt duyệt test trước khi xuất.")
+    for batch_id, real_records in real_batches.items():
+        verify_real_test(root, real_records, batch_id=batch_id)
     return sorted(records, key=lambda row: (row.group_id, row.source_id))
 
 
