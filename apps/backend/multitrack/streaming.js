@@ -106,7 +106,7 @@ export class StreamingWorker {
     this.maxStreams=maxStreams;this.admitted=new Set();this.store=store;this.root=root;this.active=new Map();this.journals=new Map();this.running=false;this.callCount=0;
     this.shadow=shadow;
     this.label=shadow?'S02_SHADOW':'S01';
-    this.onCommitted=shadow?undefined:onCommitted;
+    this.onCommitted=onCommitted;
     this.metrics=new Map();
     this.arrivals=new Map();
     this.shadowAdmissionPending=false;
@@ -143,8 +143,9 @@ export class StreamingWorker {
       const journal=new StreamingJournal(this.store.dir(id),this.shadow);
       if(!this.shadow&&this.store.restartIds?.has(id)){
         journal.db.prepare("UPDATE progress SET status='BLOCKED_RESTART' WHERE status='RUNNING'").run();
-        for(const track of this.store.required(id).tracks){
-          if(!journal.mark(track.track_id)&&track.turn_id)journal.commit(track,{rows:[],processed:0,finalized:0},0,0,'BLOCKED_RESTART');
+        const state=this.store.required(id);
+        for(const track of state.tracks){
+          if(!journal.mark(track.track_id)&&track.turn_id&&state.live_asr_mode!=='S02_ONLY')journal.commit(track,{rows:[],processed:0,finalized:0},0,0,'BLOCKED_RESTART');
         }
         this.store.restartIds.delete(id);
       }

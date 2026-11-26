@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 export function createMlSnapshotConsumer({
   store,
   streaming,
+  analysisWorker = () => streaming,
   liveDemo,
   liveAnalyzer = null,
   identity = "mia-ml-snapshot-consumer",
@@ -46,7 +47,7 @@ export function createMlSnapshotConsumer({
       lastError: null,
       polling: null,
     };
-    const db = streaming.journal(meetingId).db;
+    const db = analysisWorker(meetingId).journal(meetingId).db;
     db.exec(`CREATE TABLE IF NOT EXISTS consumer_pages(
         scope TEXT NOT NULL, exchange_id TEXT PRIMARY KEY, request_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS consumer_ack(
@@ -82,7 +83,7 @@ export function createMlSnapshotConsumer({
     let lastError;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        return await liveDemo.pullMlSnapshot(c.meetingId, query, service, checkCapacity);
+        return await liveDemo.pullMlSnapshot(c.meetingId, query, service, checkCapacity, analysisWorker(c.meetingId));
       } catch (error) {
         lastError = error;
         const status = error?.status || 0;
@@ -179,7 +180,7 @@ export function createMlSnapshotConsumer({
     }
     if (!state) return null;
 
-    const journal = streaming.journal(c.meetingId);
+    const journal = analysisWorker(c.meetingId).journal(c.meetingId);
     const journalHead = journal.db.prepare("SELECT coalesce(max(id),0) AS head FROM events").get()?.head || 0;
     const syncRevision = state.sync_revision || 0;
 
@@ -263,7 +264,7 @@ export function createMlSnapshotConsumer({
 
   function markRouterSkipped(meetingId, consumed) {
     const c = ensure(meetingId);
-    const db = streaming.journal(meetingId).db;
+    const db = analysisWorker(meetingId).journal(meetingId).db;
     // Router decisions apply to transcript revisions and survive a clock-only rebuild.
     const save = db.prepare(`INSERT INTO consumer_router_skip VALUES (?, ?, ?)
       ON CONFLICT(scope, segment) DO UPDATE SET revision = MAX(revision, excluded.revision)`);
@@ -288,12 +289,12 @@ export function createMlSnapshotConsumer({
     if(!c)return null;
     const end=c.unconfirmedExchanges.findIndex(ex=>ex.exchange_id===throughExchange);
     if(end<0)return c.lastReceipt?.exchange_id===throughExchange?c.lastReceipt:null;
-    const db=streaming.journal(meetingId).db;
+    const db=analysisWorker(meetingId).journal(meetingId).db;
     db.exec('BEGIN IMMEDIATE');
     let receipt;
     try{
       for(const ex of c.unconfirmedExchanges.slice(0,end+1)){
-        receipt=liveDemo.confirmMlReceipt(meetingId,ex,service);
+        receipt=liveDemo.confirmMlReceipt(meetingId,ex,service,analysisWorker(meetingId));
       }
       for(const [key,seg] of consumed){
         db.prepare('INSERT OR REPLACE INTO consumer_ack VALUES(?,?,?)').run(c.scope,key,seg.revision);

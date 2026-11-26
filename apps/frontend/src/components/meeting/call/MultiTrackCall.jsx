@@ -467,7 +467,7 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
       title: t("Diagnostics"),
       body: <>
         <CallDiagnostics status={status} origin={call.origin} meetingId={meetingId} />
-        {s02Primary && <S01Comparison key={meetingId} origin={call.origin} meetingId={meetingId} />}
+        {s02Primary && !status?.s02_only && <S01Comparison key={meetingId} origin={call.origin} meetingId={meetingId} />}
         {!s02Primary && isHost && status?.s02_shadow_enabled && (
           <S02ShadowPanel key={meetingId} origin={call.origin} meetingId={meetingId} />
         )}
