@@ -473,11 +473,13 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       if(t.s02_shadow_max_seconds&&isSoloS02Room(state))t.s02_shadow_merge_gap_ms=300;
       if(s02Only){t.s02_shadow_max_seconds=10;t.s02_shadow_merge_gap_ms=300;}
       store.save(state);if(t.streaming_requested)streaming.add(r.meeting_id,t);if(t.s02_shadow_max_seconds)shadow.requestShadowAdmission();publish(r.meeting_id);return {track_id:t.track_id,recording_epoch:t.recording_epoch,participant_id:t.participant_id};});
-    handle('pilot:chunk',async r=>{const state=member(r.meeting_id);const [,track]=store.track(r.meeting_id,r.track_id);requireGrant(state,account(),socket.id,track.turn_id);if(state.phase==='FINALIZING'&&Date.now()>=state.flush_deadline)throw Error('Capture flush deadline passed');
+    handle('pilot:chunk',async r=>{const received=store.observe?performance.now():0;const state=member(r.meeting_id);const [,track]=store.track(r.meeting_id,r.track_id);requireGrant(state,account(),socket.id,track.turn_id);if(state.phase==='FINALIZING'&&Date.now()>=state.flush_deadline)throw Error('Capture flush deadline passed');
       if(Number.isFinite(r.prev_ack_rtt_ms))store.onDemoMetric?.({stage:'client_rtt',meetingId:r.meeting_id,rtt_ms:r.prev_ack_rtt_ms});
       const chunk=await store.persistChunk(r.meeting_id,r.track_id,account(),socket.id,r,()=>requireGrant(state,account(),socket.id,track.turn_id));
-      if(track.s02_shadow_max_seconds)shadow?.sourceCommitted(track.track_id,chunk.sequence);
-      wake();return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
+      if(track.s02_shadow_max_seconds&&!chunk.duplicate)shadow?.sourceCommitted(track.track_id,chunk.sequence);
+      wake();
+      store.observe?.({stage:'capture_ack',track:track.track_id,seq:chunk.sequence,duplicate:Boolean(chunk.duplicate),handler_ms:performance.now()-received});
+      return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
     handle('pilot:capture-failed',r=>{const state=member(r.meeting_id),[,t]=store.bind(r.meeting_id,r.track_id,account(),socket.id);
       if(!t.closed&&!t.failure){
         const gap=r.graph_gap;

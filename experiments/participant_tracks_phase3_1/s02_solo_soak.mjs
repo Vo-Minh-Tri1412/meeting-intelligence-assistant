@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate as yieldLoop, setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -61,13 +62,14 @@ extents.clear();
 assert.equal(cursor, original.final_sample);
 const examples = duration >= 600 ? [[20, 50], [156, 187], [198, 218]] : [[20, 50]];
 assert.ok(examples.every(([, end]) => end * rate <= cursor));
-const stepSeconds = duration >= 600 ? 600 : duration;
+const stepSeconds = duration >= 600 ? (speed === 1 ? 120 : 600) : duration;
 const scheduled = [];
 for (let at = 0, i = 0; at < duration; at += stepSeconds, i++) {
   const [from, to] = examples[i % examples.length];
   scheduled.push({ at, from, to: Math.min(to, from + duration - at) });
 }
 if (duration >= 7440) scheduled.push({ at: duration - 110, from: 156, to: 187 });
+scheduled.sort((a, b) => a.at - b.at);
 evidence.schedule = scheduled;
 evidence.fixture_sha256 = createHash('sha256').update(pcm).digest('hex');
 
@@ -83,6 +85,30 @@ const app = express(), server = app.listen(0, '127.0.0.1'), io = new Server(serv
 const capture = new CaptureStore(path.join(output, 'capture'), {
   maxMeetingBytes: 20 * 1024 ** 3, maxTotalBytes: 48 * 1024 ** 3,
 });
+const trace = fs.createWriteStream(path.join(output, 'ack-trace.jsonl'), { flags: 'wx' });
+let traceError;
+trace.on('error', error => { traceError = error; });
+const stageValues = new Map(), retryOutcomes = {};
+function traceRow(row) {
+  trace.write(JSON.stringify({ at_ms: Date.now(), ...row }) + '\n');
+  for (const [key, value] of Object.entries(row)) {
+    if (!(key.endsWith('_ms') || key === 'queue_depth') || !Number.isFinite(value)) continue;
+    const name = row.stage + '.' + key;
+    if (!stageValues.has(name)) stageValues.set(name, []);
+    stageValues.get(name).push(value);
+  }
+  if (row.stage === 'capture_retry') retryOutcomes[row.outcome] = (retryOutcomes[row.outcome] ?? 0) + 1;
+}
+capture.observe = (row) => { if (row.stage.startsWith('capture')) traceRow(row); };
+const eventLoop = monitorEventLoopDelay({ resolution: 20 });
+eventLoop.enable();
+function sampleEventLoop() {
+  if (eventLoop.count) traceRow({ stage: 'event_loop', mean_ms: eventLoop.mean / 1e6,
+    p99_ms: eventLoop.percentile(99) / 1e6, max_ms: eventLoop.max / 1e6 });
+  eventLoop.reset();
+}
+const eventLoopTimer = setInterval(sampleEventLoop, 5000);
+eventLoopTimer.unref();
 const meeting = { meetId: id, captureMode: 'MULTITRACK', owner: { emailId: email }, participants: [email],
   mediaTransport: 'daily', primaryStreaming: true, micCapacity: 1 };
 const getMeeting = async (key) => key === id ? meeting : null;
@@ -173,8 +199,10 @@ const workletErrors = [];
 const stats = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   if (!sorted.length) return {};
-  return { n: sorted.length, p50: sorted[Math.ceil(.50 * sorted.length) - 1], p95: sorted[Math.ceil(.95 * sorted.length) - 1], max: sorted.at(-1) };
+  return { n: sorted.length, p50: sorted[Math.ceil(.50 * sorted.length) - 1],
+    p95: sorted[Math.ceil(.95 * sorted.length) - 1], p99: sorted[Math.ceil(.99 * sorted.length) - 1], max: sorted.at(-1) };
 };
+const summarizedTrace = () => Object.fromEntries([...stageValues].map(([key, values]) => [key, stats(values)]));
 const observe = () => {
   creditMin = Math.min(creditMin, worklet.credits);
   maxBacklog = Math.max(maxBacklog, worklet.backlog.length);
@@ -191,7 +219,8 @@ async function readProgress() {
 function saveProgress(progress) {
   evidence.checkpoints.push({ simulation_s: committedSamples / rate, generated_s: generated / rate, ack_count: acks.length,
     credits_min: creditMin, credits_returned: creditFrames, max_worklet_backlog: maxBacklog,
-    backlog_s: progress?.backlog_s ?? null, recap_versions: evidence.recaps.length, wall_ms: Date.now() - startedAt });
+    backlog_s: progress?.backlog_s ?? null, recap_versions: evidence.recaps.length, wall_ms: Date.now() - startedAt,
+    retries: { ...retryOutcomes } });
   checkpoint();
 }
 let lastReport = 0;
@@ -226,7 +255,11 @@ try {
   // The real controller is exercised with a thin AudioContext adapter that exposes the VM worklet.
   const environment = {
     performance,
-    miaCaptureProfile(step) { acks.push(step.ack_rtt_ms); committedSamples += frames; },
+    miaCaptureProfile(step) {
+      acks.push(step.ack_rtt_ms);
+      committedSamples += frames;
+      traceRow({ stage: 'client_ack', ...step });
+    },
     AudioContext: class {
       sampleRate = rate;
       destination = {};
@@ -261,8 +294,15 @@ try {
   const captureSocket = {
     get connected() { return socket.connected; },
     timeout(ms) {
-      return { emit: (event, ...args) =>
-        socket.timeout(event === 'pilot:chunk' ? chunkAckMs : ms).emit(event, ...args) };
+      return { emit(event, payload, callback) {
+        if (event !== 'pilot:chunk') return socket.timeout(ms).emit(event, payload, callback);
+        const started = performance.now();
+        return socket.timeout(chunkAckMs).emit(event, payload, (err, reply) => {
+          traceRow({ stage: 'client_attempt', seq: payload.sequence,
+            outcome: err ? 'timeout' : reply?.type ?? 'missing_response', attempt_ms: performance.now() - started });
+          callback(err, reply);
+        });
+      } };
     },
   };
   controller = new MultiTrackCapture(captureSocket, id, () => {}, environment);
@@ -274,6 +314,7 @@ try {
   assert.ok(controller.trackId && worklet);
   track = { track_id: controller.trackId };
   const captureWallStart = performance.now();
+  let realTimeNext = captureWallStart;
   captureStarted = true;
   evidence.status = 'CAPTURING';
   checkpoint();
@@ -294,13 +335,13 @@ try {
   const input = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
   let scheduleIndex = 0;
   while (generated < duration * rate) {
-    const expectedWall = captureWallStart + (generated / rate) * 1000 / speed;
-    if (expectedWall > performance.now() + 1) await delay(expectedWall - performance.now());
+    const expectedWall = speed === 1 ? realTimeNext : captureWallStart + (generated / rate) * 1000 / speed;
+    while (performance.now() < expectedWall) await delay(Math.ceil(expectedWall - performance.now()));
     if (backlogLimit && lastBacklog > backlogLimit) {
       backlogWaits++;
       while (lastBacklog > backlogLimit && !controller.failure) await delay(100);
     }
-    if (worklet.credits <= creditFloor) {
+    if (speed !== 1 && worklet.credits <= creditFloor) {
       delays++;
       const pressureStart = performance.now();
       while (worklet.credits <= creditFloor && !controller.failure) await delay(1);
@@ -313,6 +354,7 @@ try {
     const sourceFrame = generated - at * rate + from * rate;
     const chunk = sourceSeconds >= at && sourceFrame < to * rate ? input.subarray(sourceFrame, sourceFrame + frames) : silence;
     worklet.process([[chunk]]);
+    if (speed === 1) realTimeNext = Math.max(expectedWall + packetMs, performance.now() + packetMs - 1);
     generated += frames;
     audioGraph.currentFrame = generated;
     audioGraph.currentTime = generated / rate;
@@ -323,6 +365,7 @@ try {
   flushedAt = performance.now();
   finishedCaptureMs = performance.now() - captureWallStart;
   assert.equal(committedSamples, duration * rate);
+  if (speed === 1) assert.ok(finishedCaptureMs >= (duration * 1000 - packetMs), 'Source ran faster than 1×');
   evidence.status = 'DRAINING';
   saveProgress(await readProgress());
   const deadline = Date.now() + 15 * 60_000;
@@ -371,8 +414,11 @@ try {
   assert.equal(firstSample, duration * rate);
   assert.equal(acks.length, duration * rate / frames);
   assert.equal(creditFrames, acks.length);
+  assert.ifError(traceError);
+  sampleEventLoop();
   Object.assign(evidence, { capture_wall_ms: finishedCaptureMs, drain_ms: caughtUpMs - finishedCaptureMs,
     acks_ms: stats(acks), acks_over_2000_ms: acks.filter(ms => ms > 2000).length,
+    ack_stages: summarizedTrace(), retry_outcomes: retryOutcomes,
     backlog_seconds: stats(polls), min_credits: creditMin, max_worklet_backlog: maxBacklog,
     returned_credits: creditFrames, simulated_source_waits: delays, source_wait_ms: pressureWaitMs, backlog_waits: backlogWaits,
     worklet_errors: workletErrors, pcm_bytes: sealedTrack.bytes, samples: firstSample, commits: sequences,
@@ -386,14 +432,17 @@ try {
   evidence.status = 'FAIL';
   evidence.error = error.stack;
   evidence.last_state = { captureStarted, committedSamples, generated, creditFrames, creditMin, workletErrors,
-    acks_ms: stats(acks), backlog_seconds: stats(polls) };
+    acks_ms: stats(acks), backlog_seconds: stats(polls), ack_stages: summarizedTrace(), retry_outcomes: retryOutcomes };
   checkpoint();
   throw error;
 } finally {
   clearInterval(observePoll);
+  clearInterval(eventLoopTimer);
+  eventLoop.disable();
   await pendingPoll;
   controller?.dispose();
   socket.disconnect();
   pilot.close();
+  await new Promise(resolve => trace.end(resolve));
   await new Promise(resolve => io.close(resolve));
 }

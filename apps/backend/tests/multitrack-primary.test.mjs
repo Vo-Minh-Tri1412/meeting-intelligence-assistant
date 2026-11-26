@@ -54,6 +54,59 @@ test('venue links resolve the persisted mode even with a conflicting query',asyn
   record={meetId:id,captureMode:'INVALID'};assert.equal(await handler(req,response),409);
   assert.equal(await handler({...req,session:{}},response),401);
 });
+test('identical PCM retries share the pending durable commit and verify already saved data',async t=>{
+  const {store,state,id,start}=fixture(t);
+  state.primaryCapture=true;
+  const track=start(0);
+  const append=store.appendSegment.bind(store);
+  const gate=Promise.withResolvers(), entered=Promise.withResolvers();
+  store.appendSegment=async(record,bytes,timing)=>{
+    if(record.c.sequence===0){entered.resolve();await gate.promise;}
+    return append(record,bytes,timing);
+  };
+  const telemetry=[];
+  store.observe=row=>telemetry.push(row);
+  const submit=(sequence,pcm=Buffer.alloc(320),authorize=()=>{})=>
+    store.persistChunk(id,track.track_id,track.participant_id,track.socket_id,{
+      sequence,first_sample:sequence*80,graph_frame:128+sequence*80,pcm,
+    },authorize);
+  const writes=Array.from({length:16},(_,seq)=>submit(seq));
+  await entered.promise;
+  let acknowledged=false, authorized=true;
+  const same=submit(0).then(result=>{acknowledged=true;return result;});
+  const revoked=assert.rejects(submit(0,Buffer.alloc(320),()=>{
+    if(!authorized)throw Error('Grant revoked');
+  }),/Grant revoked/);
+  const settled=Promise.allSettled([...writes,same,revoked]);
+  try{
+    await assert.rejects(submit(16),/Capture write queue full/);
+    await assert.rejects(submit(0,Buffer.alloc(320,1)),/Conflicting chunk retry/);
+    assert.equal(store.writes.get(track.track_id).inFlight.size,16);
+    assert.equal(store.chunkIndex(track).length,0);
+    assert.equal(acknowledged,false);
+    authorized=false;
+  }finally{gate.resolve();await settled;}
+  try{
+    assert.ok((await settled).every(result=>result.status==='fulfilled'));
+    const original=await writes[0],shared=await same;
+    const resend=await submit(0);
+    assert.equal(shared.duplicate,true);
+    assert.equal(resend.duplicate,true);
+    assert.equal(shared.sha256,original.sha256);
+    assert.equal(resend.sha256,original.sha256);
+    assert.equal(store.chunkIndex(track).length,16);
+    assert.equal(track.bytes,16*320);
+    assert.equal(store.writes.has(track.track_id),false);
+    assert.deepEqual(telemetry.filter(row=>row.stage==='capture_retry').map(row=>row.outcome),
+      ['shared','shared','queue_full','already_committed']);
+    assert.ok(telemetry.filter(row=>row.stage==='capture').every(row=>
+      [row.queue_ms,row.pcm_write_ms,row.pcm_fsync_ms,row.index_commit_ms].every(Number.isFinite)));
+  }finally{
+    await store.releaseWriter(track.track_id);
+    store.closeIndexes();
+  }
+});
+
 test('100 listeners compete for five grants without allocating capture for listeners',async t=>{
   const {state,roster}=fixture(t,100);
   const turns=roster.map((user,i)=>requestTurn(state,user,'s'+i));
