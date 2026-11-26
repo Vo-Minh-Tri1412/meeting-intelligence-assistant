@@ -314,7 +314,6 @@ try {
   assert.ok(controller.trackId && worklet);
   track = { track_id: controller.trackId };
   const captureWallStart = performance.now();
-  let realTimeNext = captureWallStart;
   captureStarted = true;
   evidence.status = 'CAPTURING';
   checkpoint();
@@ -335,7 +334,8 @@ try {
   const input = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4);
   let scheduleIndex = 0;
   while (generated < duration * rate) {
-    const expectedWall = speed === 1 ? realTimeNext : captureWallStart + (generated / rate) * 1000 / speed;
+    // Anchor to the source clock. Accumulated timer wake-up lag would otherwise underload a long 1× run.
+    const expectedWall = captureWallStart + (generated / rate) * 1000 / speed;
     while (performance.now() < expectedWall) await delay(Math.ceil(expectedWall - performance.now()));
     if (backlogLimit && lastBacklog > backlogLimit) {
       backlogWaits++;
@@ -354,18 +354,21 @@ try {
     const sourceFrame = generated - at * rate + from * rate;
     const chunk = sourceSeconds >= at && sourceFrame < to * rate ? input.subarray(sourceFrame, sourceFrame + frames) : silence;
     worklet.process([[chunk]]);
-    if (speed === 1) realTimeNext = Math.max(expectedWall + packetMs, performance.now() + packetMs - 1);
     generated += frames;
     audioGraph.currentFrame = generated;
     audioGraph.currentTime = generated / rate;
     observe();
     await yieldLoop();
   }
+  if (speed === 1) {
+    const scheduledEnd = captureWallStart + duration * 1000;
+    while (performance.now() < scheduledEnd) await delay(Math.ceil(scheduledEnd - performance.now()));
+  }
   await controller.stop();
   flushedAt = performance.now();
   finishedCaptureMs = performance.now() - captureWallStart;
   assert.equal(committedSamples, duration * rate);
-  if (speed === 1) assert.ok(finishedCaptureMs >= (duration * 1000 - packetMs), 'Source ran faster than 1×');
+  if (speed === 1) assert.ok(finishedCaptureMs >= duration * 1000, 'Source ran faster than 1×');
   evidence.status = 'DRAINING';
   saveProgress(await readProgress());
   const deadline = Date.now() + 15 * 60_000;
