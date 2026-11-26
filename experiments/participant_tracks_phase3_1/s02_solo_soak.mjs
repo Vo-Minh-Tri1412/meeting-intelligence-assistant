@@ -16,19 +16,21 @@ import { CaptureStore } from '../../apps/backend/multitrack/store.js';
 import { registerLiveHandlers } from '../../apps/backend/live/socketHandlers.js';
 
 const [sourceDir, outputDir, durationArg = '7500', speedArg = '20', inflightArg = '8',
-  packetArg = '100', maxBacklogArg = '0'] = process.argv.slice(2);
+  packetArg = '100', maxBacklogArg = '0', chunkAckArg = '2000'] = process.argv.slice(2);
 const duration = Number(durationArg), speed = Number(speedArg), inflight = Number(inflightArg);
 const packetMs = Number(packetArg), backlogLimit = Number(maxBacklogArg);
+const chunkAckMs = Number(chunkAckArg);
 const rate = 48000, frames = rate * packetMs / 1000, creditFloor = 16 - inflight;
 assert.ok(sourceDir && outputDir && Number.isSafeInteger(duration) && duration >= 45 &&
   Number.isFinite(speed) && speed >= 1 && Number.isInteger(inflight) && inflight >= 1 && inflight <= 16 &&
-  [100, 1000].includes(packetMs) && Number.isFinite(backlogLimit) && backlogLimit >= 0,
-  'Use: node s02_solo_soak.mjs <recorded capture dir> <new evidence dir> <seconds> <speed> <inflight> <packet-ms> <max-backlog-s>');
+  [100, 1000].includes(packetMs) && Number.isFinite(backlogLimit) && backlogLimit >= 0 &&
+  Number.isInteger(chunkAckMs) && chunkAckMs >= 2000 && chunkAckMs <= 30000,
+  'Use: node s02_solo_soak.mjs <recorded capture dir> <new evidence dir> <seconds> <speed> <inflight> <packet-ms> <max-backlog-s> <ack-ms>');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const id = randomUUID(), email = 'solo-soak@local.test', output = path.resolve(outputDir);
 const startedAt = Date.now();
 fs.mkdirSync(output);
-const evidence = { meeting: id, startedAt, duration, speed, inflight, packetMs, backlogLimit,
+const evidence = { meeting: id, startedAt, duration, speed, inflight, packetMs, backlogLimit, chunkAckMs,
   status: 'PREPARING', checkpoints: [], recaps: [], inference: [] };
 function checkpoint() {
   const temporary = path.join(output, 'result.tmp');
@@ -256,7 +258,14 @@ try {
     },
     MediaStream: class {},
   };
-  controller = new MultiTrackCapture(socket, id, () => {}, environment);
+  const captureSocket = {
+    get connected() { return socket.connected; },
+    timeout(ms) {
+      return { emit: (event, ...args) =>
+        socket.timeout(event === 'pilot:chunk' ? chunkAckMs : ms).emit(event, ...args) };
+    },
+  };
+  controller = new MultiTrackCapture(captureSocket, id, () => {}, environment);
   // Accelerated graph time cannot calibrate against a real browser/server clock.
   controller.calibrate = async () => {};
   const inputTrack = { kind: 'audio', readyState: 'live', getSettings: () => ({ channelCount: 1 }),
@@ -363,7 +372,8 @@ try {
   assert.equal(acks.length, duration * rate / frames);
   assert.equal(creditFrames, acks.length);
   Object.assign(evidence, { capture_wall_ms: finishedCaptureMs, drain_ms: caughtUpMs - finishedCaptureMs,
-    acks_ms: stats(acks), backlog_seconds: stats(polls), min_credits: creditMin, max_worklet_backlog: maxBacklog,
+    acks_ms: stats(acks), acks_over_2000_ms: acks.filter(ms => ms > 2000).length,
+    backlog_seconds: stats(polls), min_credits: creditMin, max_worklet_backlog: maxBacklog,
     returned_credits: creditFrames, simulated_source_waits: delays, source_wait_ms: pressureWaitMs, backlog_waits: backlogWaits,
     worklet_errors: workletErrors, pcm_bytes: sealedTrack.bytes, samples: firstSample, commits: sequences,
     s01_calls: capture.streaming.callCount, s01_journal_exists: false,
