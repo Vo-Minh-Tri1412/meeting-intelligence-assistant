@@ -38,7 +38,7 @@ def evaluate(bundle: Path, locked_test: Path) -> dict:
                                      for part in ("train", "validation")}:
         raise ValueError("Development data has changed since the bundle was frozen")
 
-    profile = [config.fast_model, config.deep_model, config.prompt_version]
+    profile = config.effort_profile
     counts = Counter()
     for row in test:
         if (not row.reviewed or row.annotation.get("origin") != "human"
