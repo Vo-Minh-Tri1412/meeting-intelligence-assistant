@@ -1,5 +1,8 @@
 from types import SimpleNamespace
 
+import pytest
+
+from meeting_intelligence.ml.config import TrainConfig
 from meeting_intelligence.ml.metrics import acceptance_report, router_metrics, select_thresholds
 
 
@@ -22,3 +25,15 @@ def test_acceptance_requires_independent_group_and_class_support():
     assert acceptance_report("live-window-v1", rows, metrics)["passed"]
     assert not acceptance_report("anchor-v1", rows, metrics)["passed"]
     assert not acceptance_report("live-window-v1", rows[:-5], metrics)["passed"]
+
+
+def test_effort_provenance_distinguishes_deepseek_profiles_on_the_same_model():
+    fields = dict(data_dir="data/processed/intelligence/fixture", output_dir="artifacts/intelligence/fixture",
+                  fast_model="deepseek-flash", deep_model="deepseek-flash", prompt_version="live-proposals-v3")
+    with pytest.raises(ValueError, match="must be distinct"):
+        TrainConfig(**fields)
+    config = TrainConfig(**fields, fast_provider="deepseek", deep_provider="deepseek", fast_effort="none")
+    assert config.effort_profile == ["deepseek:deepseek-flash:none", "deepseek:deepseek-flash:high",
+                                     "live-proposals-v3"]
+    legacy = TrainConfig(**{**fields, "fast_model": "gemini-fast", "deep_model": "gemini-deep"})
+    assert legacy.effort_profile == ["gemini-fast", "gemini-deep", "live-proposals-v3"]

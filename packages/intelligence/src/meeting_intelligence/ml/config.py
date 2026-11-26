@@ -35,14 +35,33 @@ class TrainConfig(BaseModel):
     min_df: int = Field(default=2, ge=1)
     call_threshold: float = Field(default=0.5, gt=0, lt=1)
     deep_threshold: float = Field(default=0.5, gt=0, lt=1)
+    fast_provider: Literal["gemini", "deepseek"] = "gemini"
     fast_model: str
+    fast_effort: Literal["none", "low"] = "low"
+    deep_provider: Literal["gemini", "deepseek"] = "gemini"
     deep_model: str
+    deep_effort: Literal["high"] = "high"
     prompt_version: str
+
+    @property
+    def profiles(self) -> tuple[tuple[str, str, str], tuple[str, str, str]]:
+        return ((self.fast_provider, self.fast_model, self.fast_effort),
+                (self.deep_provider, self.deep_model, self.deep_effort))
+
+    @property
+    def effort_profile(self) -> list[str]:
+        if (self.fast_provider, self.fast_effort, self.deep_provider) == ("gemini", "low", "gemini"):
+            return [self.fast_model, self.deep_model, self.prompt_version]
+        return [":".join(profile) for profile in self.profiles] + [self.prompt_version]
 
     @model_validator(mode="after")
     def valid_ranges(self) -> "TrainConfig":
-        if self.ngram_max < self.ngram_min or self.fast_model == self.deep_model:
-            raise ValueError("Invalid n-gram range or identical fast/deep models")
+        if self.ngram_max < self.ngram_min:
+            raise ValueError("Invalid n-gram range")
+        if self.fast_provider == "gemini" and self.fast_effort == "none":
+            raise ValueError("Gemini fast profile requires effort low")
+        if self.fast_provider == self.deep_provider == "gemini" and self.fast_model == self.deep_model:
+            raise ValueError("Gemini fast and deep models must be distinct")
         for field, root in (("data_dir", "data/processed/intelligence"),
                             ("output_dir", "artifacts/intelligence")):
             target = (ROOT / getattr(self, field)).resolve()
