@@ -42,7 +42,7 @@ app.use((req,res,next)=>{
 io.use((s,next)=>{s.request.session={user:{emailId:identity(s.request)}};next();});
 app.get('/meeting/:id/capture-mode',captureModeHandler(getMeeting));
 const liveAnalyzer=createLiveAnalyzer({
-  io, loadMeeting:getMeeting, geminiConfigured:false, autoByDefault:false,
+  io, loadMeeting:getMeeting, llmConfigured:false, autoByDefault:false,
   store:{loadCards:async()=>[],listRuns:async()=>[]},
   runJob:async()=>{throw Error('Unexpected external analysis in credential-free QA');},
 });

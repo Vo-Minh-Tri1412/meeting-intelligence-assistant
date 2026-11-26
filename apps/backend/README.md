@@ -85,8 +85,18 @@ loopback and is disabled in production. The public tunnel launcher rejects a
 backend that exposes fixture accounts.
 
 Set `LIVE_MEETING_INSIGHTS_ENABLED=true` in the root `.env` and restart the backend. Use a
-MultiTrack room with live ASR configured and set `FAST_LLM_API_KEY` or `GEMINI_API_KEY`.
+MultiTrack room with live ASR configured and set `FAST_LLM_API_KEY` or the shared key for the
+selected provider (`GEMINI_API_KEY` or `DEEPSEEK_API_KEY`). See the DeepSeek profile example in
+[.env.example](../../.env.example).
 The call toolbar opens the meeting summary. To request advice, turn on the mic, say
 “Trợ lý ơi” followed by the full project question, then pause briefly. The AI panel shows
 the recognized request and the answer to the admitted participants.
+
+In **Projects → Documents**, upload a searchable PDF, DOCX, or UTF-8 TXT file
+(up to 5 MiB per file and 20 files per project). Run `uv sync --locked` to install
+the document parser. The source files and search index are stored in
+`runtime/documents/projects.sqlite3`, with access controlled by project membership.
+In a MultiTrack meeting, ask “Trợ lý ơi, theo tài liệu…” or mention a filename with
+its extension. The advice panel links to each cited file and identifies its page,
+paragraph, or line. Document excerpts are scoped to that request.
 

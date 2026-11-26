@@ -6,7 +6,6 @@ import { listAccessibleProjects, buildMemberDirectory, canAccessProject } from "
 import { validString, validUUID } from "../utils/validatiton.js";
 import hash from "../utils/encryption.js";
 import { projects } from "../config/mongoCollections.js";
-import { getPreferences } from "../data/preferences.js";
 import { safeNotify } from "../notifications/service.js";
 
 export const MAX_MEETING_PURPOSE = 1000;
@@ -50,7 +49,6 @@ export const createMeet = async(req, res)=>{
 
     //adding it to the database; 
     try {
-        const prefs = await getPreferences(emailId);
         await storeMeetId(
             meetId,
             emailId,
@@ -63,7 +61,6 @@ export const createMeet = async(req, res)=>{
                 purpose: cleanMeetingPurpose(req.body.purpose),
                 agenda: req.body.agenda,
                 durationMinutes: req.body.durationMinutes,
-                outputLanguage: prefs.language,
             },
         );
     } catch (error) {

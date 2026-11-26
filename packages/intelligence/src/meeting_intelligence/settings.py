@@ -1,4 +1,4 @@
-"""Local Gemini configuration; credentials are never part of status output."""
+"""Local LLM configuration; credentials are never part of status output."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,14 +10,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[4]
 ProfileName = Literal["fast", "deep"]
+ProviderName = Literal["gemini", "deepseek"]
 
 
 @dataclass(frozen=True)
 class ModelProfile:
     name: ProfileName
     model: str
-    effort: Literal["low", "high"]
+    effort: Literal["none", "low", "high"]
     api_key: SecretStr | None
+    provider: ProviderName
 
 
 class AgentSettings(BaseSettings):
@@ -29,20 +31,25 @@ class AgentSettings(BaseSettings):
     )
 
     gemini_api_key: SecretStr | None = None
+    deepseek_api_key: SecretStr | None = None
+    deepseek_timeout_ms: int = Field(default=60000, ge=1000, le=300000)
+    deepseek_max_output_tokens: int = Field(default=4096, ge=1, le=65536)
     gemini_timeout_ms: int = Field(default=60000, ge=1000, le=300000)
     gemini_max_output_tokens: int = Field(default=4096, ge=1, le=65536)
     gemini_max_history_chars: int = Field(default=60000, ge=1000)
     meeting_timezone: str = "Asia/Ho_Chi_Minh"
-    fast_llm_provider: Literal["gemini"] = "gemini"
+    fast_llm_provider: ProviderName = "gemini"
     fast_llm_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
-    fast_llm_effort: Literal["low"] = "low"
+    fast_llm_effort: Literal["none", "low"] = "low"
     fast_llm_api_key: SecretStr | None = None
-    deep_llm_provider: Literal["gemini"] = "gemini"
+    deep_llm_provider: ProviderName = "gemini"
     deep_llm_model: str = Field(default="gemini-3.5-flash", min_length=1)
     deep_llm_effort: Literal["high"] = "high"
     deep_llm_api_key: SecretStr | None = None
 
-    @field_validator("gemini_api_key", "fast_llm_api_key", "deep_llm_api_key", mode="before")
+    @field_validator(
+        "gemini_api_key", "deepseek_api_key", "fast_llm_api_key", "deep_llm_api_key", mode="before"
+    )
     @classmethod
     def normalize_key(cls, value: object) -> object:
         if isinstance(value, str):
@@ -64,18 +71,26 @@ class AgentSettings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def distinct_models(self) -> "AgentSettings":
-        if self.fast_llm_model == self.deep_llm_model:
-            raise ValueError("FAST_LLM_MODEL and DEEP_LLM_MODEL must be distinct")
+    def validate_profiles(self) -> "AgentSettings":
+        if self.fast_llm_provider == "gemini" and self.fast_llm_effort == "none":
+            raise ValueError("Gemini fast profile requires effort low")
+        if (
+            self.fast_llm_provider == self.deep_llm_provider == "gemini"
+            and self.fast_llm_model == self.deep_llm_model
+        ):
+            raise ValueError("Gemini fast and deep models must be distinct")
         return self
 
     def profile(self, name: ProfileName) -> ModelProfile:
         if name == "fast":
-            return ModelProfile(
-                name, self.fast_llm_model, self.fast_llm_effort,
-                self.fast_llm_api_key or self.gemini_api_key,
+            provider, model, effort, key = (
+                self.fast_llm_provider, self.fast_llm_model,
+                self.fast_llm_effort, self.fast_llm_api_key,
             )
-        return ModelProfile(
-            name, self.deep_llm_model, self.deep_llm_effort,
-            self.deep_llm_api_key or self.gemini_api_key,
-        )
+        else:
+            provider, model, effort, key = (
+                self.deep_llm_provider, self.deep_llm_model,
+                self.deep_llm_effort, self.deep_llm_api_key,
+            )
+        shared_key = self.deepseek_api_key if provider == "deepseek" else self.gemini_api_key
+        return ModelProfile(name, model, effort, key or shared_key, provider)

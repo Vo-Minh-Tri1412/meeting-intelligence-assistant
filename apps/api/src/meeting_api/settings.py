@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     meeting_timezone: str = "Asia/Ho_Chi_Minh"
     fast_llm_provider: str = "unconfigured"
     fast_llm_model: str | None = None
-    fast_llm_effort: Literal["low"] = "low"
+    fast_llm_effort: Literal["none", "low"] = "low"
     fast_llm_api_key: SecretStr | None = None
     deep_llm_provider: str = "unconfigured"
     deep_llm_model: str | None = None
@@ -37,7 +37,7 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def require_distinct_models(self) -> "Settings":
+    def validate_configuration(self) -> "Settings":
         if not 0.1 <= self.live_audio_timeout_s <= 120:
             raise ValueError("live audio timeout must be between 0.1 and 120 seconds")
         if self.live_audio_enabled and (
@@ -48,6 +48,7 @@ class Settings(BaseSettings):
             self.fast_llm_model
             and self.deep_llm_model
             and self.fast_llm_provider == self.deep_llm_provider
+            and self.fast_llm_provider != "deepseek"
             and self.fast_llm_model == self.deep_llm_model
         ):
             raise ValueError("Fast and deep profiles must select distinct models")

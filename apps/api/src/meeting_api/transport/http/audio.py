@@ -1,4 +1,4 @@
-"""Bounded, explicit WAV-to-transcript/Gemini endpoint."""
+"""Bounded, explicit WAV transcription and LLM analysis endpoint."""
 
 from datetime import datetime
 from tempfile import SpooledTemporaryFile

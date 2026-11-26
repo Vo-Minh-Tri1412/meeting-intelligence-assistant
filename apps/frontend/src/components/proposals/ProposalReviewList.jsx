@@ -461,7 +461,7 @@ export default function ProposalReviewList({
           >
             <span className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-900">
               <Brain size={15} className="text-violet-700" />
-              {t("Gemini 3.5 Flash Reasoning · HIGH Thinking")}
+              {t("Analysis summary")}
             </span>
             {showThoughts ? <ChevronDown size={15} className="text-violet-700" /> : <ChevronRight size={15} className="text-violet-700" />}
           </button>
@@ -544,7 +544,7 @@ export default function ProposalReviewList({
         ) : (
           summaryText && (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
-              {t("No structured task or calendar proposals were generated from this transcript. If this recording was analyzed with an older text-only version, click")} <strong>{t("Re-analyze with Gemini")}</strong> {t("to generate structured action cards and reasoning.")}
+              {t("No structured task or calendar proposals were generated from this transcript. If this recording was analyzed with an older text-only version, click")} <strong>{t("Analyze again")}</strong> {t("to generate structured action cards and reasoning.")}
             </p>
           )
         )}

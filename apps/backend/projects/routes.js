@@ -20,10 +20,11 @@ import { addedMemberEmails, safeNotify } from "../notifications/service.js";
  * Soft delete for projects. On purge the project goes away but its meetings, tasks and
  * events stay in the owners' workspaces; only their projectId link is cleared.
  */
-export function createProjectTrash({ collection, linkedCollections = {}, ...options }) {
+export function createProjectTrash({ collection, linkedCollections = {}, purgeDocuments, ...options }) {
   return createSoftDelete({
     collection, idField: "id", ...options,
     onPurge: async (id) => {
+      await purgeDocuments?.(id);
       for (const getCollection of Object.values(linkedCollections)) {
         if (getCollection) await (await getCollection()).updateMany({ projectId: id }, { $set: { projectId: null } });
       }

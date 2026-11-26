@@ -5,6 +5,28 @@ import { t, tServerNow } from "../i18n/translate.js";
 const origin = resolveBackendOrigin();
 const api = axios.create({ baseURL: origin, withCredentials: true, timeout: 15000 });
 const projectsPath = "/api/projects";
+const documentsPath = (projectId) => `${projectsPath}/${encodeURIComponent(projectId)}/documents`;
+
+export function projectDocumentUrl(projectId, documentId) {
+  return `${origin}${documentsPath(projectId)}/${encodeURIComponent(documentId)}`;
+}
+
+export async function listProjectDocuments(projectId, signal) {
+  return (await api.get(documentsPath(projectId), { signal })).data.documents;
+}
+
+export async function uploadProjectDocument(projectId, file) {
+  const response = await api.post(documentsPath(projectId), file, {
+    headers: { "Content-Type": "application/octet-stream" },
+    params: { name: file.name },
+    timeout: 60_000,
+  });
+  return response.data.document;
+}
+
+export async function deleteProjectDocument(projectId, documentId) {
+  await api.delete(`${documentsPath(projectId)}/${encodeURIComponent(documentId)}`);
+}
 
 export const projectsError = (error) => {
   const response = error.response;

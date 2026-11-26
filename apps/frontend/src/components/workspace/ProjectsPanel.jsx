@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { gsap } from "gsap";
 import {
-  Edit3, FolderKanban, LogOut, Plus, Trash2, Users, Video, CheckCircle2, Calendar, MessageCircle,
+  Edit3, FileText, FolderKanban, LogOut, Plus, Trash2, Users, Video, CheckCircle2, Calendar, MessageCircle,
 } from "lucide-react";
 import { useComms } from "../comms/CommsProvider";
 import { initialsOf, projectConversationId } from "../comms/commsModel.mjs";
 import ProjectMembersDialog from "./ProjectMembersDialog";
+import ProjectDocumentsDialog from "./ProjectDocumentsDialog";
 import {
   createProject, updateProject, trashProjects, restoreProjects, projectsError, leaveProject,
 } from "../../service/projectsApi";
@@ -50,6 +51,7 @@ export default function ProjectsPanel({
   const [error, setError] = useState("");
   const [closingModal, setClosingModal] = useState(false);
   const [membersOf, setMembersOf] = useState("");
+  const [documentsOf, setDocumentsOf] = useState("");
   const [leavingId, setLeavingId] = useState("");
   const [answering, setAnswering] = useState("");
   const backdropRef = useRef(null);
@@ -247,6 +249,7 @@ export default function ProjectsPanel({
     }
   };
   const membersProject = projects.find((p) => p.id === membersOf);
+  const documentsProject = projects.find((p) => p.id === documentsOf);
 
   const totalUniqueEmails = new Set(
     projects.flatMap((p) => (p.members || []).map((m) => m.email || m.name).filter(Boolean)),
@@ -439,6 +442,13 @@ export default function ProjectsPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() => setDocumentsOf(proj.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <FileText size={13} /> {t("Documents")}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onSelectProject?.(isSelected ? "" : proj.id)}
                       className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                         isSelected
@@ -480,6 +490,10 @@ export default function ProjectsPanel({
           onMessage={(conversationId) => comms?.openChat(conversationId)}
           onChanged={async () => { await onProjectsChanged?.(); notify?.(t("Admin role handed over.")); }}
         />
+      )}
+
+      {documentsProject && (
+        <ProjectDocumentsDialog key={documentsProject.id} project={documentsProject} onClose={() => setDocumentsOf("")} />
       )}
 
       {(modalOpen || closingModal) && createPortal(

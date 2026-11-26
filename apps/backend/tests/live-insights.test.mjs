@@ -65,7 +65,7 @@ test("an audio gap caps recorded coverage without holding later voice requests o
   assert.equal(afterGap.current, null);
 });
 
-function fixture(t) {
+function fixture(t, options = {}) {
   let time = 0;
   let active = true;
   let segments = [];
@@ -100,6 +100,7 @@ function fixture(t) {
         ], current_topic: payload.segments.at(-1)?.text ?? null,
       } };
     },
+    ...options,
   });
   t.after(() => insight.close());
   insight.open("m1");
@@ -210,6 +211,66 @@ test("a second finalized voice request is saved while inference is busy and answ
   assert.deepEqual(f.calls.map(({ question }) => question), ["câu đầu tiên", "câu thứ hai"]);
   assert.equal(f.saved.advice.answer, "Second");
   assert.deepEqual(f.saved.adviceQueue.pending, []);
+});
+
+test("a document request uses bounded citations without carrying excerpts into later questions or recaps", async (t) => {
+  const searches = [];
+  const f = fixture(t, {
+    searchDocuments: async (project, question) => {
+      searches.push({ project, question });
+      return [{
+        chunkId: "chapter-1", documentId: "d1", name: "Kế hoạch.pdf",
+        kind: "page", start: 3, end: 3, text: "example source excerpt",
+      }];
+    },
+  });
+  f.setSegments([segment("ordinary", "Cuộc họp vừa chốt thứ Sáu")]);
+  f.setRun((payload) => ({
+    status: "completed", output: {
+      kind: "answer", answer: "Thứ Sáu.", directions: [],
+      source_ids: payload.question.includes("bịa") ? ["invalid"] : ["chapter-1"],
+    },
+  }));
+  const ask = async (key, question) => {
+    f.insight.onCommitted("m1", commit([final(key, "Trợ lý ơi, " + question, 0, 900)], 3000));
+    await settled();
+  };
+
+  const question = "theo tài liệu, khi nào kiểm thử?";
+  await ask("first", question);
+  assert.deepEqual(searches, [{ project: "p1", question }]);
+  assert.equal(f.calls[0].documentEvidence[0].text, "example source excerpt");
+  assert.deepEqual(f.saved.advice.citations, [{
+    id: "chapter-1", documentId: "d1", name: "Kế hoạch.pdf", kind: "page", start: 3, end: 3, projectId: "p1",
+  }]);
+  assert.equal(JSON.stringify(f.saved).includes("example source excerpt"), false);
+  assert.equal((await f.insight.snapshot("m1", "guest-without-project@example.test")).advice, null);
+
+  await ask("second", "nãy nhóm chốt ngày nào?");
+  assert.equal(searches.length, 1);
+  assert.equal(Object.hasOwn(f.calls[1], "documentEvidence"), false);
+  assert.equal(JSON.stringify(f.calls[1]).includes("example source excerpt"), false);
+  assert.equal(Object.hasOwn(f.saved.advice, "citations"), false);
+
+  await ask("third", "theo tài liệu, nguồn bịa ghi gì?");
+  assert.equal(f.saved.advice.status, "clarification");
+  assert.equal(Object.hasOwn(f.saved.advice, "citations"), false);
+
+  f.setRun(() => ({ status: "completed", output: { topics: [] } }));
+  await f.tick(0);
+  assert.equal(f.calls.at(-1).analysisMode, "live_recap");
+  assert.equal(JSON.stringify(f.calls.at(-1)).includes("example source excerpt"), false);
+});
+
+test("an explicit document question in a room without shared project access sends no evidence to the model", async (t) => {
+  const f = fixture(t, {
+    loadContext: async () => ({}),
+    searchDocuments: () => assert.fail("The room has no authorized project context"),
+  });
+  f.insight.onCommitted("m1", commit([final("doc", "AI ơi, theo tài liệu ai kiểm thử?", 0, 900)], 3000));
+  await settled();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.saved.advice.status, "clarification");
 });
 
 test("insight sync requires an admitted MultiTrack participant and leaves legacy rooms disabled", async () => {

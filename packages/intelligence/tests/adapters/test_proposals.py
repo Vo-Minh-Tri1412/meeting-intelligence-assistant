@@ -114,7 +114,28 @@ def test_project_advice_sends_the_complete_spoken_question_to_gemini(monkeypatch
     prompt = json.loads(request["contents"][0]["parts"][0]["text"])
     assert prompt["question"] == question
     assert "workspaceContext" not in prompt
+    assert "documentEvidence" not in prompt
     assert "directions" in request["generationConfig"]["responseSchema"]["properties"]
+    assert "source_ids" not in request["generationConfig"]["responseSchema"]["properties"]
+
+
+def test_project_document_advice_passes_evidence_and_requests_source_ids(monkeypatch):
+    answer = {"kind": "answer", "answer": "Bắt đầu thứ Sáu.", "directions": [], "source_ids": ["doc-chunk-1"]}
+    analyzer, requests = make_analyzer(
+        monkeypatch, [httpx.Response(200, json=structured_http_response(answer))]
+    )
+    evidence = [{"id": "doc-chunk-1", "name": "Kế hoạch.pdf", "kind": "page",
+                 "start": 2, "end": 2, "text": "Kiểm thử bắt đầu thứ Sáu."}]
+    result = analyze_insights_payload({
+        "analysisMode": "project_advice", "question": "Theo tài liệu, khi nào kiểm thử?",
+        "documentEvidence": evidence,
+    }, agent_factory=lambda _: analyzer)
+
+    assert result == {"status": "completed", "output": answer}
+    request, = requests
+    prompt = json.loads(request["contents"][0]["parts"][0]["text"])
+    assert prompt["documentEvidence"] == evidence
+    assert "source_ids" in request["generationConfig"]["responseSchema"]["required"]
 
 
 def test_live_recap_has_its_own_schema_and_rejects_invalid_output(monkeypatch):

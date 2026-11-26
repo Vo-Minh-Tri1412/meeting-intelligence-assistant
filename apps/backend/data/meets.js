@@ -38,7 +38,7 @@ export const storeMeetId = async (
   emailId,
   password,
   name = "",
-  { projectId = null, initialParticipants = [], micCapacity, purpose = "", outputLanguage = "en", agenda = [], durationMinutes } = {},
+  { projectId = null, initialParticipants = [], micCapacity, purpose = "", outputLanguage, agenda = [], durationMinutes } = {},
 ) => {
   emailId = validEmail(emailId);
   meetId = validUUID(meetId);
@@ -74,7 +74,7 @@ export const storeMeetId = async (
     purpose: typeof purpose === "string" ? purpose.trim().slice(0, 1000) : "",
     agenda: agendaItems.map((title, index) => ({ id: `agenda-${index + 1}`, title })),
     durationMinutes: durationMinutes ?? null,
-    outputLanguage: outputLanguage === "vi" ? "vi" : "en",
+    outputLanguage: outputLanguage === "en" ? "en" : "vi",
     ...capture,
     ...(process.env.DAILY_API_KEY?.trim() ? { mediaTransport: "daily" } : {}),
     createdAt: new Date().toISOString(),
