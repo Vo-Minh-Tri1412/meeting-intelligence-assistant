@@ -378,6 +378,13 @@ function Workspace() {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         loadActions();
+        // Pick up other people's renamed display names (meeting hosts, member labels).
+        workspaceApiCall()
+          .then(({ data }) => {
+            if (!data?.memberDirectory) return;
+            setWorkspace((prev) => (prev ? { ...prev, memberDirectory: data.memberDirectory } : prev));
+          })
+          .catch(() => {});
       }
     }, 10000);
     return () => window.clearInterval(timer);

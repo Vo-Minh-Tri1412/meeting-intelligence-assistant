@@ -117,7 +117,9 @@ export function cleanPublicProject(project, nameMap = {}, viewerEmail = "") {
     const { role, ...rest } = member;
     return {
       ...rest,
-      name: member.name || accountName || (member.email ? member.email.split("@")[0] : "Member"),
+      // The account's current display name wins over the name saved when the member was added,
+      // so a rename shows up for everyone; people without an account keep the typed name.
+      name: accountName || member.name || (member.email ? member.email.split("@")[0] : "Member"),
       responsibility: memberResponsibility(member),
       isAdmin: isProjectAdmin(project, member.email),
       status: member.status || MEMBER_STATUS.accepted,
@@ -207,7 +209,7 @@ export async function buildMemberDirectory(
       const lower = member.email.toLowerCase();
       const prev = directory[lower] || { name: "", email: lower, aliases: "", role: "" };
       directory[lower] = {
-        name: member.name || prev.name || accountNames[lower] || lower.split("@")[0],
+        name: accountNames[lower] || member.name || prev.name || lower.split("@")[0],
         email: lower,
         aliases: member.aliases || prev.aliases || "",
         role: memberResponsibility(member) || prev.role || "",

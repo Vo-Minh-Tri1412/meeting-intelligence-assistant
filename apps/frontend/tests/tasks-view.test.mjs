@@ -13,8 +13,10 @@ test("Tasks & deadlines and Schedule are one Tasks view: list by default, calend
   assert.match(ws, /useState\(searchParams\.get\("view"\) === "schedule" \? "calendar" : "list"\)/);
   assert.match(ws, /activeView === "Tasks" && taskMode === "calendar" \? \(\s*<>\s*\{taskModeSwitch\}\s*<ScheduleCalendar/);
   assert.match(ws, /onClick=\{\(\) => openNewTaskModal\(\)\}>\s*<FiPlus \/> \{t\("New task"\)\}/);
-  // Only tasks with a deadline link to the calendar.
-  assert.match(ws, /\{task\.deadline && \(\s*<button className="cancel-button" onClick=\{\(\) => showTaskMode\("calendar"\)\}>/);
+  // List rows: To-do shows created + due dates, Completed only the completion date.
+  assert.match(ws, /\{t\("Created:"\)\} \{formatMeetingTime\(task\.createdAt\)\}/);
+  assert.match(ws, /\{t\("Due:"\)\} \{task\.deadline \? formatMeetingTime\(task\.deadline\) : i18nT\("No deadline"\)\}/);
+  assert.match(ws, /\{t\("Completed:"\)\} \{formatMeetingTime\(task\.completedAt \|\| task\.updatedAt\)\}/);
 });
 
 test("tasks without a deadline can be created and never appear on the calendar", () => {
@@ -31,5 +33,6 @@ test("tasks without a deadline can be created and never appear on the calendar",
 test("the List / Calendar switch follows the light / dark theme", () => {
   const theme = read("../src/styles/theme.css");
   assert.match(theme, /html\[data-mia-mode="dark"\] \.task-mode-switch \{ background: #162032; border-color: #2a3954; \}/);
-  assert.match(theme, /html\[data-mia-mode="dark"\] \.task-mode-switch button\.active \{ background: rgb\(var\(--mia-accent\) \/ 0\.2\)/);
+  // The active background is a sliding pill behind the buttons.
+  assert.match(theme, /html\[data-mia-mode="dark"\] \.task-mode-switch > \.seg-pill \{ background: rgb\(var\(--mia-accent\) \/ 0\.2\)/);
 });

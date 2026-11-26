@@ -1,6 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { isAcceptedMember, listAccessibleProjects } from "../data/projects.js";
+import { getDisplayNamesByEmails } from "../data/users.js";
 import { userRoom } from "../notifications/service.js";
 
 /**
@@ -111,6 +112,18 @@ export function createChat({
     return conversation;
   };
 
+  // Messages keep the sender name from when they were sent; show the sender's current name instead.
+  const withCurrentNames = async (docs) => {
+    const rows = docs.filter(Boolean);
+    if (!usersCollection || !rows.length) return docs.map(publicMessage);
+    const names = await getDisplayNamesByEmails(rows.map((m) => m.senderEmail), usersCollection);
+    return docs.map((doc) => {
+      const message = publicMessage(doc);
+      const current = message && names[lower(message.senderEmail)];
+      return current ? { ...message, senderName: current } : message;
+    });
+  };
+
   const lastReadAt = async (email, conversationId) => {
     const row = await (await readsCollection()).findOne({ email: lower(email), conversationId });
     return row?.lastReadAt || "";
@@ -127,7 +140,8 @@ export function createChat({
           ...(since ? { createdAt: { $gt: since } } : {}),
         })
       : 0;
-    return { ...conversation, participants: undefined, lastMessage: publicMessage(last) || null, unread };
+    const [lastMessage] = await withCurrentNames([last]);
+    return { ...conversation, participants: undefined, lastMessage: lastMessage || null, unread };
   };
 
   const listConversations = async (email) => {
@@ -149,7 +163,7 @@ export function createChat({
     const query = { conversationId: conversation.id, ...(before ? { createdAt: { $lt: String(before) } } : {}) };
     const rows = await (await messagesCollection()).find(query).sort({ createdAt: -1 })
       .limit(Math.min(Number(limit) || 50, 100)).toArray();
-    return { conversation: { ...conversation, participants: undefined }, messages: rows.reverse().map(publicMessage) };
+    return { conversation: { ...conversation, participants: undefined }, messages: await withCurrentNames(rows.reverse()) };
   };
 
   const send = async (email, conversationId, text, senderName = "") => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Crown, MessageCircle, X } from "lucide-react";
 import { useT } from "../../i18n/I18nProvider";
 import { transferAdmin, projectsError } from "../../service/projectsApi";
@@ -79,8 +80,10 @@ export default function ProjectMembersDialog({ project, myEmail, onClose, onMess
     );
   };
 
-  return (
-    <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  // Portal to <body>: .workspace-view-content has will-change:transform, which would otherwise
+  // trap this fixed backdrop inside the content block instead of dimming the whole page.
+  return createPortal(
+    <div className="workspace-modal-backdrop beside-sidebar" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="meeting-modal" role="dialog" aria-label={t("Members")}>
         <button type="button" className="modal-close" onClick={onClose} aria-label={t("Close")}><X size={17} /></button>
         <h2>{t("Members")} · {project.name}</h2>
@@ -93,6 +96,7 @@ export default function ProjectMembersDialog({ project, myEmail, onClose, onMess
         </div>
         {error && <p className="chat-error" role="alert">{error}</p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
