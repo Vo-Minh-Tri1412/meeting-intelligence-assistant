@@ -284,10 +284,10 @@ class GeminiSourceJudge:
             return None, ["exceeds_judge_prompt_budget"]
 
         self.budget.check_before_call()
-        api_key = (
-            self.settings.gemini_api_key
-            or self.settings.deep_llm_api_key
-            or self.settings.fast_llm_api_key
+        api_key = self.settings.gemini_api_key or next(
+            (profile.api_key for profile in (self.settings.profile("deep"), self.settings.profile("fast"))
+             if profile.provider == "gemini" and profile.api_key is not None),
+            None,
         )
         if api_key is None:
             raise AgentError("GEMINI_API_KEY missing in .env for sync_isolated judge mode")

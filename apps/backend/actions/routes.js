@@ -89,7 +89,9 @@ export function findOverlaps(existingEvents, startIso, endIso, excludeId = null)
     .map((ev) => ({ id: ev.id, title: ev.title, start: ev.start, end: ev.end }));
 }
 
-export function defaultPythonRunner({ projectRoot }) {
+export function defaultPythonRunner({
+  projectRoot, module = "meeting_api.transcript_job", timeoutMs = 150000, jobName = "Transcript analysis",
+}) {
   const venvDir = process.env.MULTITRACK_RUNTIME_VENV || path.join(projectRoot, ".venv");
   const venvPy = path.join(venvDir, process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
   const python = process.env.MEDIA_PYTHON_EXECUTABLE || (
@@ -102,19 +104,19 @@ export function defaultPythonRunner({ projectRoot }) {
     .concat(process.env.PYTHONPATH ? [process.env.PYTHONPATH] : [])
     .join(path.delimiter);
   return (payload) => new Promise((resolve, reject) => {
-    const child = spawn(python, ["-m", "meeting_api.transcript_job"], {
+    const child = spawn(python, ["-m", module], {
       cwd: projectRoot,
       windowsHide: true,
       env: { ...process.env, MIA_PROJECT_ROOT: projectRoot, PYTHONPATH: pyPath, PYTHONUNBUFFERED: "1" },
     });
     const out = [];
-    const err = [];
     const timer = setTimeout(() => {
       child.kill();
-      reject(new ActionError(504, "Gemini transcript analysis timed out. Please retry."));
-    }, 150000);
+      reject(new ActionError(504, jobName + " timed out. Please retry."));
+    }, timeoutMs);
     child.stdout.on("data", (chunk) => out.push(chunk));
-    child.stderr.on("data", (chunk) => err.push(chunk));
+    child.stderr.resume();
+    child.stdin.on("error", () => { /* close reports worker failures */ });
     child.once("error", () => {
       clearTimeout(timer);
       reject(new ActionError(503, "Python analysis runtime is unavailable on the server."));
@@ -122,13 +124,13 @@ export function defaultPythonRunner({ projectRoot }) {
     child.once("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(new ActionError(502, "Transcript analysis worker failed. Check server configuration and retry."));
+        reject(new ActionError(502, jobName + " worker failed. Check server configuration and retry."));
         return;
       }
       try {
         resolve(JSON.parse(Buffer.concat(out).toString("utf8")));
       } catch {
-        reject(new ActionError(502, "Transcript analysis worker returned invalid JSON."));
+        reject(new ActionError(502, jobName + " worker returned invalid JSON."));
       }
     });
     child.stdin.end(JSON.stringify(payload));
@@ -203,7 +205,7 @@ export function assertAssignableOwner(ownerText, allowedEmails, hasProject) {
   }
 }
 
-/** What the host wrote about this meeting (name, purpose, agenda, length) for Gemini; null when empty. */
+/** What the host wrote about this meeting (name, purpose, agenda, length) for the LLM; null when empty. */
 export function meetingContextFor(meeting) {
   const title = String(meeting?.name || "").trim();
   const purpose = String(meeting?.purpose || "").trim();
@@ -904,7 +906,7 @@ export function actionsRouter({
   router.post("/analyze-transcript", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
     const profile = req.body?.profile || "deep";
-    if (!["fast", "deep"].includes(profile)) throw new ActionError(400, "Invalid Gemini profile.");
+    if (!["fast", "deep"].includes(profile)) throw new ActionError(400, "Invalid LLM profile.");
     const rawText = String(req.body?.rawText || "").trim();
     if (!rawText) throw new ActionError(400, "Please provide a meeting transcript to analyze.");
     if (rawText.length > 55000) {

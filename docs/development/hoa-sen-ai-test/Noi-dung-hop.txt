@@ -1,0 +1,10 @@
+NỘI DUNG HỌP DỰ ÁN HOA SEN
+Biên bản giả lập buổi chuẩn bị triển khai ngày 27/11/2026
+
+Phạm vi triển khai là trang khách hàng Hoa Sen. Nhóm cần kiểm tra ba luồng chính gồm đăng nhập, đặt lịch và hủy lịch.
+
+An phụ trách diễn tập khôi phục phiên bản cũ. An phải hoàn tất bản sao lưu trước 12:00 ngày 01/12/2026; việc khôi phục trong buổi diễn tập phải hoàn thành trong 20 phút.
+
+Bình phụ trách kiểm thử ba luồng chính và gửi kết quả cho Mai trước 11:00 ngày 02/12/2026.
+
+Mai chỉ duyệt triển khai khi cả ba luồng đạt, không còn lỗi nghiêm trọng đang mở và buổi diễn tập khôi phục đạt yêu cầu. Nếu còn lỗi đăng nhập nghiêm trọng, tạm hoãn triển khai. Bình kiểm thử lại sau khi lỗi được sửa, rồi Mai xác nhận có dùng khung dự phòng hay không.

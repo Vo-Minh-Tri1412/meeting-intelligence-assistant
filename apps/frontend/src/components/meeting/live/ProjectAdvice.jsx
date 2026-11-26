@@ -1,4 +1,5 @@
 import { useT } from "../../../i18n/I18nProvider";
+import { projectDocumentUrl } from "../../../service/projectsApi";
 
 export default function ProjectAdvice({ advice, enabled }) {
   const t = useT();
@@ -20,6 +21,20 @@ export default function ProjectAdvice({ advice, enabled }) {
           <p><strong>{t("First step")}</strong> {direction.first_step}</p>
         </section>
       ))}
+      {Boolean(advice.citations?.length) && (
+        <section>
+          <h3>{t("Document sources")}</h3>
+          <ul className="project-advice-sources">
+            {advice.citations.map(({ id, projectId, documentId, name, kind, start, end }) => {
+              const location = kind === "page" ? t("Page {start}", { start })
+                : kind === "paragraph"
+                  ? (start === end ? t("Paragraph {start}", { start }) : t("Paragraphs {start}–{end}", { start, end }))
+                  : (start === end ? t("Line {start}", { start }) : t("Lines {start}–{end}", { start, end }));
+              return <li key={id}><a href={projectDocumentUrl(projectId, documentId)}>{name} · {location}</a></li>;
+            })}
+          </ul>
+        </section>
+      )}
       </>}
     </div>
   );

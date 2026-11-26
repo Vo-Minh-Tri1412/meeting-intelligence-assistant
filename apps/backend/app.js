@@ -22,6 +22,8 @@ import { accountTokens } from "./accounts/defaultTokens.js";
 import { getUser } from "./data/users.js";
 import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps, meetingContextFor } from "./actions/routes.js";
 import { createProjectTrash, projectsRouter } from "./projects/routes.js";
+import { createProjectDocumentStore } from "./projects/documentStore.js";
+import { projectDocumentsRouter } from "./projects/documentRoutes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
   users, meets, tasks, events, transcriptRuns, projects, liveProposals, liveRuns, liveInsights,
@@ -63,6 +65,12 @@ const chat = createChat({
 });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
 const runInference = createInferenceQueue(defaultPythonRunner({ projectRoot }));
+const projectDocuments = createProjectDocumentStore(fixtureModeEnabled()
+  ? ":memory:" : path.join(projectRoot, "runtime", "documents", "projects.sqlite3"));
+const extractProjectDocument = createInferenceQueue(defaultPythonRunner({
+  projectRoot, module: "meeting_api.document_extract", timeoutMs: 20_000, jobName: "Document extraction",
+}), { concurrency: 1, capacity: 3 });
+const loadProject = async (id) => (await projects()).findOne({ id, deletedAt: null });
 async function loadSharedMeetingContext(record, { history: includeHistory = true } = {}) {
   const participants = record?.participants || [];
   const meeting = meetingContextFor(record) || { title: record?.name || null };
@@ -105,6 +113,7 @@ meetingTrash.sweep().catch(() => { /* retried on the next start */ });
 const taskTrash = createSoftDelete({ collection: tasks, idField: "id" });
 taskTrash.sweep().catch(() => { /* retried on the next start */ });
 const projectTrash = createProjectTrash({ collection: projects,
+  purgeDocuments: projectDocuments.purgeProject,
   linkedCollections: { meets, tasks, events } });
 projectTrash.sweep().catch(() => { /* retried on the next start */ });
 
@@ -115,6 +124,9 @@ const routerWorker = liveAnalysisConfig.routerMode === "off" ? null : createRout
   executable: liveAnalysisConfig.routerExecutable,
 });
 if (routerWorker) process.once("exit", routerWorker.close);
+const profilePrefix = liveAnalysisConfig.profile === "deep" ? "DEEP" : "FAST";
+const liveProvider = process.env[profilePrefix + "_LLM_PROVIDER"] || "gemini";
+const sharedKey = liveProvider === "deepseek" ? "DEEPSEEK_API_KEY" : "GEMINI_API_KEY";
 const liveAnalyzer = createLiveAnalyzer({
   io,
   store: createLiveStore({ proposalsCollection: liveProposals, runsCollection: liveRuns }),
@@ -123,7 +135,7 @@ const liveAnalyzer = createLiveAnalyzer({
   loadContext: (_hostEmail, meeting) => loadSharedMeetingContext(meeting, { history: false }),
   findOverlaps,
   profile: liveAnalysisConfig.profile,
-  geminiConfigured: Boolean(process.env[liveAnalysisConfig.profile==="deep"?"DEEP_LLM_API_KEY":"FAST_LLM_API_KEY"]?.trim() || process.env.GEMINI_API_KEY?.trim()),
+  llmConfigured: Boolean(process.env[profilePrefix + "_LLM_API_KEY"]?.trim() || process.env[sharedKey]?.trim()),
   router: routerWorker?.predict,
   routerMode: liveAnalysisConfig.routerMode,
   defaultIntervalMs: liveAnalysisConfig.intervalMs,
@@ -166,6 +178,9 @@ app.get("/projects", (req, res, next) => {
   return next();
 });
 
+app.use("/api/projects", projectDocumentsRouter({
+  loadProject, store: projectDocuments, extractDocument: extractProjectDocument,
+}));
 app.use(["/api/projects", "/projects"], projectsRouter({
   projectsCollection: projects,
   usersCollection: users,
@@ -218,7 +233,6 @@ async function claimProjectParticipant(meeting,email){
   if(!project||!canAccessProject(project,email))return false;
   await updateStoredMeetInfo(meeting.meetId,email);return true;
 }
-const loadProject = async (id) => (await projects()).findOne({ id, deletedAt: null });
 app.get("/meeting/:id/brief", async (req, res) => {
   const email = req.session?.user?.emailId;
   if (!email) return res.sendStatus(401);
@@ -261,6 +275,7 @@ const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
   store: createInsightsStore(liveInsights),
   runJob: runInference,
   canReadProject: async (id, email) => canAccessProject(await loadProject(id), email),
+  searchDocuments: projectDocuments.search,
   async loadContext(meetingId) {
     const record = await getStoredMeetId(meetingId);
     const context = await loadSharedMeetingContext(record);

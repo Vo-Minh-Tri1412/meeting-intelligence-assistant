@@ -71,7 +71,7 @@ export function createLiveAnalyzer({
   routerTimeoutMs = 1000,
   defaultIntervalMs = 60000,
   autoByDefault = true,
-  geminiConfigured = null,
+  llmConfigured = null,
   tickMs = 5000,
   now = () => Date.now(),
   roomSize = (meetingId) =>
@@ -117,7 +117,7 @@ export function createLiveAnalyzer({
       segmentCount: s.segments.size,
       ...(s.isMultiTrack ? {
         captureMode: "MULTITRACK",
-        externalInference: s.externalInference || (geminiConfigured===false?"GEMINI_NOT_CONFIGURED":"NOT_VERIFIED"),
+        externalInference: s.externalInference || (llmConfigured===false?"LLM_NOT_CONFIGURED":"NOT_VERIFIED"),
         policy: mt?.policy || "FINAL_ONLY",
         snapshotStatus: mt?.status || "PARTIAL",
         mappedCount: mt?.segments?.length || 0,
@@ -268,7 +268,7 @@ export function createLiveAnalyzer({
     const history = s.segments.values();
     const segments = recentTranscript(mt ? [...history].filter(hasMeetingTimestamps) : history);
     const totalCount = mt ? ((mt.segments?.length || 0) + (mt.unmapped_segments?.length || 0)) : segments.length;
-    if (mt && geminiConfigured === false) return {ok:false,message:"GEMINI_NOT_CONFIGURED"};
+    if (mt && llmConfigured === false) return {ok:false,message:"LLM_NOT_CONFIGURED"};
     if (!totalCount) return { ok: false, message: "No transcript to analyze yet." };
     if (trigger === "auto" && !s.pending.size) return { ok: false, message: "No new transcript to analyze yet." };
     s.running = true;
@@ -354,7 +354,9 @@ export function createLiveAnalyzer({
       await Promise.all(changes.map((c) => store.saveCard(c.card)));
       if (mt && mlConsumer) {
         const receipt = mlConsumer.confirmPendingReceipts(s.meetingId, consumed, mt.lastExchange?.exchange_id);
-        s.externalInference = mlConsumer.service.fixture ? "FIXTURE_ONLY" : (result.gemini_response_id ? "GEMINI_COMPLETED" : "NOT_VERIFIED");
+        const hasProviderResponse = result.llm_response_id || result.gemini_response_id;
+        s.externalInference = mlConsumer.service.fixture ? "FIXTURE_ONLY"
+          : hasProviderResponse ? "LLM_COMPLETED" : "NOT_VERIFIED";
         run.externalInference = s.externalInference;
         const latestState = mlConsumer.getState(s.meetingId);
         if (latestState) s.multiTrackSnapshot = latestState;

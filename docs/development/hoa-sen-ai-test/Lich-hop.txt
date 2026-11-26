@@ -1,0 +1,10 @@
+LỊCH HỌP DỰ ÁN HOA SEN
+Kế hoạch giả lập · Giờ Việt Nam (UTC+7)
+
+Thứ Sáu, 27/11/2026, 09:00–09:30. Họp chuẩn bị triển khai tại phòng Sen 1. Mai chủ trì để chốt phạm vi kiểm thử và người phụ trách.
+
+Thứ Ba, 01/12/2026, 14:00–14:45. Họp diễn tập triển khai tại phòng Sen 2. An chủ trì, kiểm tra đăng nhập và diễn tập khôi phục phiên bản cũ.
+
+Thứ Tư, 02/12/2026, 15:00–15:30. Họp chốt triển khai tại phòng Sen 2. Mai chủ trì, xem kết quả diễn tập và quyết định có triển khai hay không.
+
+Khung triển khai dự kiến là 09:00–10:00 ngày 03/12/2026, sau khi Mai phê duyệt. Khung dự phòng là 09:00–10:00 ngày 04/12/2026, cần xác nhận lại nếu phải dời lịch.

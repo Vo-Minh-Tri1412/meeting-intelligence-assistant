@@ -1,9 +1,10 @@
-"""An explicit, single-anchor Gemini suggestion, using only causal prefix text up to anchor.end."""
+"""An explicit, single-anchor LLM suggestion, using only causal prefix text up to anchor.end."""
 
 import httpx
 from google import genai
 from google.genai import errors, types
 
+from meeting_intelligence.adapters.llm.providers.deepseek import DeepSeekClient
 from meeting_intelligence.ports.chat import AgentError
 from meeting_intelligence.settings import AgentSettings
 from meeting_labeler.models import (
@@ -45,16 +46,27 @@ def suggest(
 ) -> tuple[AISuggestion, str, ContextSnapshot]:
     profile = settings.profile("fast")
     if profile.api_key is None:
-        raise AgentError("Điền GEMINI_API_KEY trong .env để dùng gợi ý AI.")
+        key_name = "DEEPSEEK_API_KEY" if profile.provider == "deepseek" else "GEMINI_API_KEY"
+        raise AgentError(f"Điền {key_name} trong .env để dùng gợi ý AI.")
     prompt, snapshot = build_prefix_payload_and_snapshot(
         conversation,
         anchor,
         model=profile.model,
         prompt_version=PROMPT_VERSION,
-        thinking_level="LOW",
+        thinking_level=profile.effort.upper(),
     )
     if len(prompt) > 120000:
         raise AgentError("Ngữ cảnh vượt giới hạn 120.000 ký tự. Không tự cắt bỏ hội thoại.")
+    if profile.provider == "deepseek":
+        client = DeepSeekClient(settings, "fast")
+        try:
+            output = client.generate(prompt, INSTRUCTION, schema=AISuggestion, max_tokens=2048)
+            return AISuggestion.model_validate_json(output), profile.model, snapshot
+        except ValueError:
+            raise AgentError("Phản hồi AI không đúng schema; không ghi nhãn.") from None
+        finally:
+            client.close()
+
     try:
         with genai.Client(
             vertexai=False,

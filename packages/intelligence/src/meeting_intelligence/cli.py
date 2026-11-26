@@ -1,4 +1,4 @@
-"""Manual Gemini playground: interactive chat or one text/transcript request."""
+"""Manual LLM playground: interactive chat or one text/transcript request."""
 
 import argparse
 import sys
@@ -6,6 +6,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from meeting_intelligence.adapters.llm.providers.deepseek import DeepSeekSession
 from meeting_intelligence.adapters.llm.providers.gemini import GeminiSession
 from meeting_intelligence.application.agent import MeetingAgent
 from meeting_intelligence.ports.chat import AgentError
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="Module 2: Gemini meeting agent starter")
+    parser = argparse.ArgumentParser(description="Module 2: meeting agent")
     parser.add_argument("--profile", choices=["fast", "deep"], default="fast")
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--prompt", help="Send one message then exit")
@@ -56,7 +57,8 @@ def main(argv: list[str] | None = None) -> int:
             message = args.file.read_text(encoding="utf-8-sig")
         if message is not None and not message.strip():
             raise AgentError("Nội dung rỗng. Hãy nhập prompt hoặc transcript.")
-        agent = MeetingAgent(GeminiSession(settings, args.profile))
+        session = DeepSeekSession if selected.provider == "deepseek" else GeminiSession
+        agent = MeetingAgent(session(settings, args.profile))
         try:
             if message is not None:
                 print(agent.reply(message))

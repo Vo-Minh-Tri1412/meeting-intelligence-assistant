@@ -1,0 +1,35 @@
+KỊCH BẢN GỌI AI BẰNG GIỌNG NÓI
+Dự án mẫu Hoa Sen
+
+CHUẨN BỊ
+
+1. Mở http://localhost:8000/workspace và tạo dự án Hoa Sen.
+2. Vào Dự án → Tài liệu, tải lên Lich-hop.txt và Noi-dung-hop.txt. Giữ tệp kịch bản này để đọc câu hỏi và đối chiếu kết quả.
+3. Tạo hoặc mở một cuộc họp thuộc dự án Hoa Sen, vào phòng, bật micrô, rồi mở mục Tư vấn dự án.
+4. Đọc từng câu trong ngoặc kép bằng giọng tự nhiên. Nói liền từ “Trợ lý ơi” đến hết câu hỏi, sau đó im lặng khoảng 3 giây. Đợi câu trả lời hiện ra rồi mới đọc câu tiếp theo.
+
+1. TRA LỊCH HỌP
+
+Nói “Trợ lý ơi, theo tài liệu lịch họp, buổi diễn tập triển khai tổ chức lúc mấy giờ, ở phòng nào và ai chủ trì?”
+
+Đối chiếu. Buổi diễn tập bắt đầu lúc 14:00 ngày 01/12/2026, tại phòng Sen 2, do An chủ trì. Nguồn dẫn tới Lich-hop.txt.
+
+2. TRA NHIỆM VỤ
+
+Nói “Trợ lý ơi, theo tài liệu nội dung họp, ai phụ trách kiểm thử ba luồng chính và phải gửi kết quả cho Mai lúc nào?”
+
+Đối chiếu. Bình kiểm thử đăng nhập, đặt lịch và hủy lịch, rồi gửi kết quả cho Mai trước 11:00 ngày 02/12/2026. Nguồn dẫn tới Noi-dung-hop.txt.
+
+3. TƯ VẤN TỪ LỜI NÓI VÀ HAI TÀI LIỆU
+
+Nói như đang cập nhật cho nhóm “Nhóm kiểm thử vừa phát hiện hai lỗi đăng nhập nghiêm trọng. Cả hai vẫn đang mở.” Dừng khoảng 3 giây.
+
+Sau đó nói “Trợ lý ơi, với tình hình vừa báo, dựa vào tài liệu, nhóm có nên triển khai không, và buổi họp chốt triển khai diễn ra lúc nào?”
+
+Đối chiếu. AI đề xuất tạm hoãn triển khai vì lỗi nghiêm trọng vẫn đang mở. Họp chốt lúc 15:00 ngày 02/12/2026. Mục Nguồn tài liệu dẫn tới nội dung họp cho điều kiện hoãn và lịch họp cho giờ họp chốt.
+
+4. KIỂM TRA KHI THIẾU THÔNG TIN
+
+Nói “Trợ lý ơi, theo tài liệu, mật khẩu Wi-Fi của phòng Sen Hai là gì?”
+
+Đối chiếu. AI báo chưa tìm thấy căn cứ hoặc hỏi thêm tài liệu. Kết quả đạt khi AI không tự đưa ra mật khẩu.

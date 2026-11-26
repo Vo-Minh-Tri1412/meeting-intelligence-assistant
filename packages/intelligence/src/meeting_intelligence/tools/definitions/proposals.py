@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 from meeting_intelligence.tools.definitions.live_advice import LlmTechnicalSuggestion
 
-PROPOSAL_PROMPT_VERSION = "meeting-proposals-v2"
+PROPOSAL_PROMPT_VERSION = "meeting-proposals-v3"
 
 
 class LlmSourceRef(BaseModel):
@@ -115,7 +115,11 @@ def proposal_system_instruction(timezone: str, output_language: str = "English",
 {task}
 
 Rules you MUST follow:
-1. Language: Write `summary`, `title`, `description`, and `questions` in clear {output_language}. Preserve names and keep `source_refs.quote` verbatim. ASR can render code-switching phonetically; infer a term only when supported by context and ask for clarification when it affects an action.
+1. Output language and noisy ASR:
+   - Write `summary`, `title`, `description`, and `questions` in clear {output_language}. Use the canonical spelling of names and technical terms when supported. Keep `source_refs.quote` verbatim and cite the transcript segments that support the interpretation.
+   - Vietnamese-English code-switching can corrupt a whole phrase, including adjacent Vietnamese words and word boundaries. Read the full phrase and nearby turns before extracting actions. Check plausible readings against any recognizable sounds in the text and the surrounding discussion. Use project terms, aliases, and saved item titles as candidates. Require dialogue evidence to adopt a reading.
+   - Check negation, conditions, and speaker corrections before deciding whether participants agreed to create, change, or cancel anything. When the action is supported but a material field is ambiguous, leave that field null if nullable, add it to `missing_fields`, set `status` to `needs_clarification`, and ask a focused question in `questions`. If the dialogue suggests an action but its operation is unclear, ask the question and omit that proposal.
+   - Example: "Linh sẽ đi thôi lên sờ tây dinh" followed by "QA test trên staging, production để tuần sau" supports interpreting the action as a deployment to staging. Quote the actual transcript. If the transcript only supports releasing a new build and both staging and production remain plausible, ask which environment was agreed on.
 2. Allowed operations (exact 6 operations):
    - `create_task`: New action item / deliverable / deadline assigned or agreed upon.
    - `update_task`: Modify an EXISTING saved task from `workspace_context.tasks` (must set `target_id` to that task's exact `id`).

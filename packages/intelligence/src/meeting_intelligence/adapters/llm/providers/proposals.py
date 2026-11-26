@@ -1,23 +1,24 @@
-"""Gemini structured proposal analyzer with HIGH thinking, schema validation, and non-lite retry."""
+"""Structured meeting analysis and its Gemini transport."""
 
 import json
 import logging
 import random
 import time
-from dataclasses import dataclass, field
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import httpx
 from google import genai
 from google.genai import errors, types
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from meeting_contracts.models.proposals import ProposalBatch
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.application.context import select_workspace_context
 from meeting_intelligence.ports.chat import AgentError
-from meeting_intelligence.settings import AgentSettings, ProfileName
+from meeting_intelligence.settings import AgentSettings, ProfileName, ProviderName
 from meeting_intelligence.tools.definitions.live_advice import (
     LIVE_ADVICE_INSTRUCTION,
     RUNBOOK,
@@ -25,8 +26,10 @@ from meeting_intelligence.tools.definitions.live_advice import (
     TechnicalSuggestion,
 )
 from meeting_intelligence.tools.definitions.live_insights import (
+    DOCUMENT_ADVICE_INSTRUCTION,
     PROJECT_ADVICE_INSTRUCTION,
     RECAP_INSTRUCTION,
+    DocumentAdvice,
     LiveRecap,
     ProjectAdvice,
 )
@@ -92,67 +95,54 @@ def _technical_suggestions(
     return suggestions
 
 
-class GeminiProposalAnalyzer:
-    """Single-turn structured transcript analyzer using Gemini HIGH thinking + JSON schema."""
+@dataclass(frozen=True)
+class AnalysisConfig:
+    system_instruction: str
+    response_schema: type[BaseModel]
+    include_thoughts: bool = True
 
-    def __init__(
-        self,
-        settings: AgentSettings,
-        profile: ProfileName = "deep",
-        *,
-        retry_delays: tuple[float, ...] = (1.0, 2.0, 4.0),
-    ) -> None:
-        selected = settings.profile(profile)
-        if selected.api_key is None:
-            raise AgentError("Missing Gemini API key. Set GEMINI_API_KEY in .env and retry.")
+
+class StructuredProposalAnalyzer(ABC):
+    """Build prompts and validate meeting results independently of the provider."""
+
+    provider: ProviderName
+    provider_label: str
+
+    def __init__(self, settings: AgentSettings) -> None:
         self.last_response_id: str | None = None
-        self._profile = profile
-        # Post-meeting synthesis ("deep") must NEVER call a *-lite model or fall back to *-lite.
-        if profile == "deep" and "lite" in selected.model.lower():
-            self._model = DEFAULT_POST_MEETING_MODEL
-        else:
-            self._model = selected.model
-        self._retry_delays = retry_delays[:3]
         self._limit = settings.gemini_max_history_chars
         self._meeting_timezone = ZoneInfo(settings.meeting_timezone)
-        self._instruction = proposal_system_instruction(settings.meeting_timezone)
-        output_budget = (
-            max(settings.gemini_max_output_tokens, 8192)
-            if profile == "deep"
-            else settings.gemini_max_output_tokens
+        self._config = AnalysisConfig(
+            proposal_system_instruction(settings.meeting_timezone), LlmProposalEnvelope,
         )
-        thinking_level = "HIGH" if profile == "deep" else selected.effort.upper()
-        self._config = types.GenerateContentConfig(
-            system_instruction=self._instruction,
-            max_output_tokens=output_budget,
-            response_mime_type="application/json",
-            response_schema=LlmProposalEnvelope,
-            thinking_config=types.ThinkingConfig(
-                thinking_level=thinking_level,
-                include_thoughts=True,
-            ),
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-        )
-        timeout_ms = (
-            max(settings.gemini_timeout_ms, 90000)
-            if profile == "deep"
-            else settings.gemini_timeout_ms
-        )
-        self._timeout_ms = timeout_ms
-        self._client = genai.Client(
-            vertexai=False,
-            api_key=selected.api_key.get_secret_value(),
-            http_options=types.HttpOptions(
-                timeout=timeout_ms,
-                retry_options=types.HttpRetryOptions(attempts=1),
-            ),
-        )
+
+    @abstractmethod
+    def _generate(
+        self, prompt: str, *, config: AnalysisConfig | None = None
+    ) -> tuple[str, str | None]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def close(self) -> None:
+        raise NotImplementedError
+
+    def _check_prompt(self, prompt: str, config: AnalysisConfig) -> None:
+        if not prompt:
+            raise ValueError("Prompt must not be empty")
+        if len(config.system_instruction) + len(prompt) > self._limit:
+            raise AgentError(
+                f"Transcript exceeds the configured {self.provider_label} input character budget. "
+                "Please analyze a shorter recording or increase GEMINI_MAX_HISTORY_CHARS."
+            )
 
     def analyze_live_insight(self, mode: str, context: dict) -> LiveRecap | ProjectAdvice:
         if mode == "live_recap":
             schema, instruction = LiveRecap, RECAP_INSTRUCTION
         elif mode == "project_advice":
             schema, instruction = ProjectAdvice, PROJECT_ADVICE_INSTRUCTION
+            if context.get("documentEvidence"):
+                schema = DocumentAdvice
+                instruction += "\n\n" + DOCUMENT_ADVICE_INSTRUCTION
             workspace = {**(context.get("workspace") or {})}
             if context.get("project"):
                 workspace["project"] = context["project"]
@@ -162,17 +152,17 @@ class GeminiProposalAnalyzer:
                 context["project"] = selected["project"]
         else:
             raise ValueError(f"Unsupported live insight mode: {mode}")
-        config = self._config.model_copy(update={
-            "system_instruction": f"{instruction}\nWrite the user-facing answer in "
-                                  f"{'English' if context.get('outputLanguage') == 'en' else 'Vietnamese'}.",
-            "response_schema": schema,
-            "thinking_config": self._config.thinking_config.model_copy(update={"include_thoughts": False}),
-        })
+        language = "English" if context.get("outputLanguage") == "en" else "Vietnamese"
+        config = AnalysisConfig(
+            f"{instruction}\nWrite the user-facing answer in {language}.",
+            schema,
+            include_thoughts=False,
+        )
         raw, _ = self._generate(json.dumps(context, ensure_ascii=False), config=config)
         try:
             return schema.model_validate_json(raw)
         except ValidationError:
-            raise AgentError("Gemini returned an invalid live insight.") from None
+            raise AgentError(f"{self.provider_label} returned an invalid live insight.") from None
 
     def analyze_meeting(
         self,
@@ -214,14 +204,11 @@ class GeminiProposalAnalyzer:
         instruction = proposal_system_instruction(
             str(self._meeting_timezone), language, live=include_technical_suggestions
         )
-        config = self._config.model_copy(update={"system_instruction": instruction})
+        config = replace(self._config, system_instruction=instruction)
         if include_technical_suggestions:
             payload["deployment_runbook"] = RUNBOOK
-            config = self._config.model_copy(
-                update={
-                    "response_schema": LlmLiveProposalEnvelope,
-                    "system_instruction": f"{instruction}\n{LIVE_ADVICE_INSTRUCTION}",
-                }
+            config = AnalysisConfig(
+                f"{instruction}\n{LIVE_ADVICE_INSTRUCTION}", LlmLiveProposalEnvelope
             )
         available = self._limit - len(config.system_instruction or "") - 1000
         evidence_chars = len(json.dumps({**payload, "workspace_context": {}}, ensure_ascii=False))
@@ -255,7 +242,7 @@ class GeminiProposalAnalyzer:
             envelope = LlmProposalEnvelope.model_validate_json(raw_json)
         except ValidationError as exc:
             raise AgentError(
-                "Gemini returned malformed structured output. Please retry or switch profile."
+                f"{self.provider_label} returned malformed structured output. Please retry or switch profile."
             ) from exc
 
         structured_steps = "\n".join(
@@ -291,9 +278,66 @@ class GeminiProposalAnalyzer:
         try:
             envelope = LlmProposalEnvelope.model_validate_json(raw_json)
         except ValidationError as exc:
-            raise AgentError("Gemini returned malformed structured output.") from exc
+            raise AgentError(f"{self.provider_label} returned malformed structured output.") from exc
         batch = normalize_proposal_batch(envelope, meeting_id="ad-hoc")
         return render_batch_markdown(batch)
+
+
+class GeminiProposalAnalyzer(StructuredProposalAnalyzer):
+    """Single-turn structured transcript analyzer using Gemini HIGH thinking + JSON schema."""
+
+    provider_label = "Gemini"
+    provider = "gemini"
+
+    def __init__(
+        self,
+        settings: AgentSettings,
+        profile: ProfileName = "deep",
+        *,
+        retry_delays: tuple[float, ...] = (1.0, 2.0, 4.0),
+    ) -> None:
+        selected = settings.profile(profile)
+        if selected.provider != self.provider:
+            raise AgentError("Select the Gemini provider to use the Gemini adapter.")
+        if selected.api_key is None:
+            raise AgentError("Missing Gemini API key. Set GEMINI_API_KEY in .env and retry.")
+        super().__init__(settings)
+        self._profile = profile
+        # Post-meeting synthesis ("deep") must NEVER call a *-lite model or fall back to *-lite.
+        if profile == "deep" and "lite" in selected.model.lower():
+            self._model = DEFAULT_POST_MEETING_MODEL
+        else:
+            self._model = selected.model
+        self._retry_delays = retry_delays[:3]
+        output_budget = (
+            max(settings.gemini_max_output_tokens, 8192)
+            if profile == "deep"
+            else settings.gemini_max_output_tokens
+        )
+        thinking_level = "HIGH" if profile == "deep" else selected.effort.upper()
+        self._generation_config = types.GenerateContentConfig(
+            max_output_tokens=output_budget,
+            response_mime_type="application/json",
+            thinking_config=types.ThinkingConfig(
+                thinking_level=thinking_level,
+                include_thoughts=True,
+            ),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+        )
+        timeout_ms = (
+            max(settings.gemini_timeout_ms, 90000)
+            if profile == "deep"
+            else settings.gemini_timeout_ms
+        )
+        self._timeout_ms = timeout_ms
+        self._client = genai.Client(
+            vertexai=False,
+            api_key=selected.api_key.get_secret_value(),
+            http_options=types.HttpOptions(
+                timeout=timeout_ms,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
 
     def _call_model(self, model_name: str, user: types.Content, config: types.GenerateContentConfig):
         started = time.monotonic()
@@ -317,23 +361,24 @@ class GeminiProposalAnalyzer:
         return response
 
     def _generate(
-        self, prompt: str, *, config: types.GenerateContentConfig | None = None
+        self, prompt: str, *, config: AnalysisConfig | None = None
     ) -> tuple[str, str | None]:
         config = config or self._config
-        if not prompt:
-            raise ValueError("Prompt must not be empty")
-        if len(config.system_instruction or "") + len(prompt) > self._limit:
-            raise AgentError(
-                "Transcript exceeds the configured Gemini input character budget. "
-                "Please analyze a shorter recording or increase GEMINI_MAX_HISTORY_CHARS."
-            )
+        self._check_prompt(prompt, config)
+        generation_config = self._generation_config.model_copy(update={
+            "system_instruction": config.system_instruction,
+            "response_schema": config.response_schema,
+            "thinking_config": self._generation_config.thinking_config.model_copy(
+                update={"include_thoughts": config.include_thoughts},
+            ),
+        })
         user = types.Content(role="user", parts=[types.Part.from_text(text=prompt)])
         response = None
         total_attempts = 1 + len(self._retry_delays)
         for attempt in range(total_attempts):
             started = time.monotonic()
             try:
-                response = self._call_model(self._model, user, config)
+                response = self._call_model(self._model, user, generation_config)
                 break
             except errors.APIError as exc:
                 status = exc.status if exc.status in UPSTREAM_STATUS else "UNCLASSIFIED"

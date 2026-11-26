@@ -1,4 +1,4 @@
-"""Standalone clean-transcript analysis job for independent Gemini testing (0 ASR wait)."""
+"""Standalone clean-transcript analysis job for independent LLM testing (0 ASR wait)."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from meeting_api.orchestration.audio_analysis import AudioAnalysisResult, gemini_agent
+from meeting_api.orchestration.audio_analysis import AudioAnalysisResult, proposal_agent
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.ports.chat import AgentError
 from meeting_intelligence.tools.definitions.live_advice import TechnicalSuggestion
@@ -18,6 +18,8 @@ TIMESTAMP_LINE_RE = re.compile(
 
 
 class LiveTranscriptAnalysisResult(AudioAnalysisResult):
+    llm_provider: str | None = None
+    llm_response_id: str | None = None
     gemini_response_id: str | None = None
     technical_suggestions: list[TechnicalSuggestion]
 
@@ -339,7 +341,7 @@ def extract_transcript_coverage(
     }
 
 
-def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> AudioAnalysisResult:
+def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -> AudioAnalysisResult:
     source = _resolve_snapshot_source(payload)
     meeting_id = (
         str(source.get("meetingId") or source.get("meeting_id") or "transcript-lab").strip()
@@ -454,8 +456,10 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
         result.assistant_response = structured.markdown_response
         if isinstance(result, LiveTranscriptAnalysisResult):
             result.technical_suggestions = structured.technical_suggestions
-            if agent_factory is gemini_agent:
-                result.gemini_response_id = getattr(agent, "last_response_id", None)
+            result.llm_provider = getattr(agent, "provider", None)
+            result.llm_response_id = getattr(agent, "last_response_id", None)
+            if result.llm_provider == "gemini":
+                result.gemini_response_id = result.llm_response_id
         result.assistant_status = "completed"
     except AgentError as exc:
         result.assistant_status = "failed"
@@ -466,12 +470,15 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=gemini_agent) -> 
     return result
 
 
-def analyze_insights_payload(payload: dict, *, agent_factory=gemini_agent) -> dict:
+def analyze_insights_payload(payload: dict, *, agent_factory=proposal_agent) -> dict:
     mode = payload["analysisMode"]
     if mode == "live_recap":
         fields = ("previousRecap", "segments", "partial", "outputLanguage", "agenda")
     elif mode == "project_advice":
-        fields = ("question", "recap", "segments", "meeting", "project", "workspace", "partial", "outputLanguage")
+        fields = (
+            "question", "recap", "segments", "meeting", "project", "workspace",
+            "partial", "outputLanguage", "documentEvidence",
+        )
     else:
         raise ValueError(f"Unsupported live insight mode: {mode}")
     context = {key: payload[key] for key in fields if key in payload}
