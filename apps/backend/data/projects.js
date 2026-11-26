@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { projects as defaultProjectsCollection, users as defaultUsersCollection } from "../config/mongoCollections.js";
-import { cleanDisplayName, getDisplayNamesByEmails } from "./users.js";
+import { cleanDisplayName, getDisplayNamesByEmails, getProfilesByEmails } from "./users.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -107,7 +107,7 @@ export function hasPendingInvite(project, email) {
  * Public shape: `members` = accepted people only (what the AI, chat, tasks and meetings use);
  * `pendingMembers` only for the Admin; `isAdmin` for the viewer.
  */
-export function cleanPublicProject(project, nameMap = {}, viewerEmail = "") {
+export function cleanPublicProject(project, nameMap = {}, viewerEmail = "", profileMap = {}) {
   if (!project) return null;
   const copy = { ...project };
   delete copy._id;
@@ -124,6 +124,8 @@ export function cleanPublicProject(project, nameMap = {}, viewerEmail = "") {
       isAdmin: isProjectAdmin(project, member.email),
       status: member.status || MEMBER_STATUS.accepted,
       accountDisplayName: accountName || undefined,
+      avatarVersion: (emailKey && profileMap[emailKey]?.avatarVersion) || null,
+      profileColor: (emailKey && profileMap[emailKey]?.profileColor) || null,
     };
   };
   const all = (project.members || []).map(shape);
@@ -145,8 +147,11 @@ export async function listAccessibleProjects(
   const allEmails = accessible.flatMap((proj) =>
     (proj.members || []).map((m) => m.email).filter(Boolean),
   );
-  const nameMap = usersCollection ? await getDisplayNamesByEmails(allEmails, usersCollection) : {};
-  return accessible.map((proj) => cleanPublicProject(proj, nameMap, email));
+  const profileMap = usersCollection ? await getProfilesByEmails(allEmails, usersCollection) : {};
+  const nameMap = Object.fromEntries(
+    Object.entries(profileMap).filter(([, p]) => p.name).map(([key, p]) => [key, p.name]),
+  );
+  return accessible.map((proj) => cleanPublicProject(proj, nameMap, email, profileMap));
 }
 
 /** Projects that invited `email` and are waiting for an answer (name, Admin, inviter). */
@@ -186,19 +191,28 @@ export async function buildMemberDirectory(
 ) {
   const projectEmails = projectsList.flatMap((p) => (p.members || []).filter(isAcceptedMember).map((m) => m.email).filter(Boolean));
   const combinedEmails = Array.from(new Set([...emails, ...projectEmails].filter(Boolean)));
-  const accountNames = usersCollection
-    ? await getDisplayNamesByEmails(combinedEmails, usersCollection)
+  const profiles = usersCollection
+    ? await getProfilesByEmails(combinedEmails, usersCollection)
     : {};
+  const accountNames = Object.fromEntries(
+    Object.entries(profiles).filter(([, p]) => p.name).map(([email, p]) => [email, p.name]),
+  );
+  // Avatar version + profile colour travel with every directory entry (meeting tiles, menus).
+  const look = (lower) => ({
+    avatarVersion: profiles[lower]?.avatarVersion || null,
+    profileColor: profiles[lower]?.profileColor || null,
+  });
 
   const directory = {};
   for (const email of combinedEmails) {
     const lower = String(email).toLowerCase();
-    if (accountNames[lower]) {
+    if (profiles[lower]) {
       directory[lower] = {
-        name: accountNames[lower],
+        name: accountNames[lower] || lower.split("@")[0],
         email: lower,
         aliases: "",
         role: "",
+        ...look(lower),
       };
     }
   }
@@ -213,6 +227,7 @@ export async function buildMemberDirectory(
         email: lower,
         aliases: member.aliases || prev.aliases || "",
         role: memberResponsibility(member) || prev.role || "",
+        ...look(lower),
       };
     }
   }

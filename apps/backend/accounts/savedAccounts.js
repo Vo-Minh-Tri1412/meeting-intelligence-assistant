@@ -96,7 +96,15 @@ export function savedAccountsRouter({ tokens, getUser }) {
       const accounts = [];
       for (const item of valid) {
         const user = await getUser(item.e).catch(() => null);
-        if (user) accounts.push({ emailId: user.emailId, displayName: user.displayName || "", current: item.e === sessionEmail });
+        if (user) {
+          accounts.push({
+            emailId: user.emailId,
+            displayName: user.displayName || "",
+            avatarVersion: user.avatar?.updatedAt || null,
+            profileColor: user.profileColor || null,
+            current: item.e === sessionEmail,
+          });
+        }
       }
       res.json({ accounts });
     } catch {

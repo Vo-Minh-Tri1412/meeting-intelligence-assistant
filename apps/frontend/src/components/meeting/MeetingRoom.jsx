@@ -25,6 +25,7 @@ import { playChime } from "./live/liveSound.js";
 import MeetingLayout from "./layout/MeetingLayout.jsx";
 import { isPanelVisible, revealPanel, togglePanel } from "./layout/layoutActions.js";
 import TranscriptPanel from "./TranscriptPanel.jsx";
+import ProfileTilePlaceholder from "./ProfileTilePlaceholder.jsx";
 import SettingsDialog from "../settings/SettingsDialog.jsx";
 import { usePreferences } from "../../preferences/PreferencesProvider";
 import { accentVars, TRANSCRIPT_PX } from "../../preferences/prefsModel.js";
@@ -58,14 +59,7 @@ function formatSpeakerLabel(email, displayName) {
   return cleanName || cleanEmail;
 }
 
-function initialsFromLabel(name, email) {
-  const src = String(name || email || "U").trim();
-  const parts = src.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-  return src.slice(0, 2).toUpperCase();
-}
-
-function RemoteTile({ peer, onSpeakingChange }) {
+function RemoteTile({ peer, onSpeakingChange, profile }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasLiveVideo, setHasLiveVideo] = useState(false);
@@ -112,10 +106,9 @@ function RemoteTile({ peer, onSpeakingChange }) {
       />
       <audio ref={audioRef} autoPlay />
       {!hasLiveVideo && (
-        <div className="video-tile-placeholder">
-          <div className="video-tile-avatar">{initialsFromLabel(peer.displayName, peer.name)}</div>
-          <span>{peer.stream ? i18nT("Audio connected · Camera off") : i18nT("Connecting to {title}…", { title })}</span>
-        </div>
+        <ProfileTilePlaceholder email={String(peer.name || "").toLowerCase()} name={title} profile={profile}>
+          {peer.stream ? i18nT("Audio connected · Camera off") : i18nT("Connecting to {title}…", { title })}
+        </ProfileTilePlaceholder>
       )}
       <label title={peer.name || title}>
         {title}
@@ -143,6 +136,8 @@ function MeetingRoom() {
   const displayNameRef = useRef("");
   const initialSavedNameRef = useRef("");
   const directoryRef = useRef({});
+  // Avatar version + profile colour per email (a render-time copy of the directory).
+  const [profiles, setProfiles] = useState({});
   const isHostRef = useRef(true);
   const hostEmailRef = useRef("");
   const remoteEverJoinedRef = useRef(false);
@@ -213,6 +208,7 @@ function MeetingRoom() {
         setDisplayName(savedName);
         if (data?.memberDirectory) {
           directoryRef.current = { ...directoryRef.current, ...data.memberDirectory };
+          setProfiles({ ...directoryRef.current });
         }
         const matched = (data?.meetings || []).find((m) => m.meetId === meetingId);
         if (matched) {
@@ -656,6 +652,7 @@ function MeetingRoom() {
       if (hostEmail) hostEmailRef.current = hostEmail;
       if (directory && typeof directory === "object") {
         directoryRef.current = { ...directoryRef.current, ...directory };
+        setProfiles({ ...directoryRef.current });
       }
       if (roomTitle) setMeetingTitle(roomTitle);
       if (me) {
@@ -1036,10 +1033,10 @@ function MeetingRoom() {
               className={cameraEnabled ? "" : "video-hidden"}
             />
             {!cameraEnabled && (
-              <div className="video-tile-placeholder">
-                <div className="video-tile-avatar">{initialsFromLabel(displayName, selfEmail)}</div>
-                <span>{t("Camera is off ·")} {micEnabled ? i18nT("Microphone ready") : i18nT("Microphone muted")}</span>
-              </div>
+              <ProfileTilePlaceholder email={String(selfEmail || "").toLowerCase()} name={displayName || selfEmail}
+                profile={profiles[String(selfEmail || "").toLowerCase()]}>
+                {t("Camera is off ·")} {micEnabled ? i18nT("Microphone ready") : i18nT("Microphone muted")}
+              </ProfileTilePlaceholder>
             )}
           </div>
 
@@ -1233,10 +1230,10 @@ function MeetingRoom() {
                 className={cameraEnabled ? "" : "video-hidden"}
               />
               {!cameraEnabled && (
-                <div className="video-tile-placeholder">
-                  <div className="video-tile-avatar">{initialsFromLabel(displayName, selfEmail)}</div>
-                  <span>{micEnabled ? i18nT("Camera off · Mic active") : i18nT("Camera off · Mic muted")}</span>
-                </div>
+                <ProfileTilePlaceholder email={String(selfEmail || "").toLowerCase()} name={displayName || selfEmail}
+                  profile={profiles[String(selfEmail || "").toLowerCase()]}>
+                  {micEnabled ? i18nT("Camera off · Mic active") : i18nT("Camera off · Mic muted")}
+                </ProfileTilePlaceholder>
               )}
               <label title={selfEmail}>
                 {selfTitle} {t("(You)")}
@@ -1245,7 +1242,8 @@ function MeetingRoom() {
               </label>
             </div>
             {remotePeers.slice(0, 5).map((peer) => (
-              <RemoteTile key={peer.socketId} peer={peer} onSpeakingChange={handlePeerSpeakingChange} />
+              <RemoteTile key={peer.socketId} peer={peer} onSpeakingChange={handlePeerSpeakingChange}
+                profile={profiles[String(peer.name || "").toLowerCase()]} />
             ))}
           </main>
         )}

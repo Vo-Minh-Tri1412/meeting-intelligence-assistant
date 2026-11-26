@@ -59,7 +59,27 @@ const updateProfileApiCall = async (data) => {
   return response.data;
 };
 
+// Avatar: the page uploads an already resized square image as a data URL.
+const uploadAvatarApiCall = async (dataUrl, profileColor) =>
+  (await backend.put("/user/avatar", { dataUrl, profileColor }, { timeout: 20000 })).data;
+const removeAvatarApiCall = async () => (await backend.delete("/user/avatar")).data;
+/** Your last 6 uploads: [{ id, color, createdAt }] (newest first). */
+const listRecentAvatarsApiCall = async () => (await backend.get("/user/avatar/recent")).data.recent || [];
+const reuseAvatarApiCall = async (recentId) => (await backend.put("/user/avatar", { recentId })).data;
+const recentAvatarSrc = (id) => `${resolveBackendOrigin()}/user/avatar/recent/${encodeURIComponent(id)}`;
+
+/** Image URL for someone's avatar, or "" when they have none. The version busts the cache. */
+const avatarSrc = (email, version) => (email && version
+  ? `${resolveBackendOrigin()}/user/avatar/${encodeURIComponent(String(email).toLowerCase())}?v=${encodeURIComponent(version)}`
+  : "");
+
 export {
+  uploadAvatarApiCall,
+  removeAvatarApiCall,
+  listRecentAvatarsApiCall,
+  reuseAvatarApiCall,
+  recentAvatarSrc,
+  avatarSrc,
   loginApiCall,
   signUpApiCall,
   createMeetApiCall,

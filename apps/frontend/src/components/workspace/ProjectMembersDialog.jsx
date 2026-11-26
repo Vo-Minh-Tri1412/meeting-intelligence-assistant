@@ -3,7 +3,8 @@ import { createPortal } from "react-dom";
 import { Crown, MessageCircle, X } from "lucide-react";
 import { useT } from "../../i18n/I18nProvider";
 import { transferAdmin, projectsError } from "../../service/projectsApi";
-import { initialsOf, dmConversationId } from "../comms/commsModel.mjs";
+import { dmConversationId } from "../comms/commsModel.mjs";
+import UserAvatar from "../shell/UserAvatar";
 
 /**
  * Who is in the project. Only the Admin is labelled; the Admin also sees pending invitations and can
@@ -42,7 +43,8 @@ export default function ProjectMembersDialog({ project, myEmail, onClose, onMess
     const isMe = String(member.email || "").toLowerCase() === myEmail;
     return (
       <div key={member.id || member.email} className="member-row">
-        <span className="chat-avatar">{initialsOf(member.name)}</span>
+        <UserAvatar email={member.email} name={member.name} avatarVersion={member.avatarVersion}
+          profileColor={member.profileColor} size={36} />
         <span className="member-row-main">
           <strong>
             {member.name}{isMe ? ` ${t("(You)")}` : ""}

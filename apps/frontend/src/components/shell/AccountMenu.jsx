@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Globe, LogOut, Settings, UserPlus, X } from "lucide-react";
+import { Check, Globe, LogOut, Pencil, Settings, UserPlus, X } from "lucide-react";
 import SettingsDialog from "../settings/SettingsDialog";
+import ProfileDialog from "./ProfileDialog";
+import UserAvatar from "./UserAvatar";
+import { PROFILE_EVENT } from "../../lib/avatarImage";
 import { useAuth } from "../conextAPI/authContext";
 import { forgetAccountApiCall, listAccountsApiCall, logoutApiCall, switchAccountApiCall } from "../../service/apiCalls";
 import { LANGUAGES } from "../../preferences/prefsModel";
 import { LANGUAGE_SWITCH_ENABLED, useI18n } from "../../i18n/I18nProvider";
-import { accountInitials, accountLabel, otherAccounts } from "./accounts";
+import { accountLabel, otherAccounts } from "./accounts";
 
 /** Avatar (top right) → signed-in accounts for quick switching, add account, language, theme, sign out. */
 export default function AccountMenu({ className = "" }) {
@@ -16,6 +19,7 @@ export default function AccountMenu({ className = "" }) {
   const { t, tServer, lang, setLanguage } = useI18n();
   const [open, setOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [accounts, setAccounts] = useState([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -26,6 +30,20 @@ export default function AccountMenu({ className = "" }) {
 
   // Load once on mount (avatar shows the right name) and again whenever the menu opens.
   useEffect(() => { listAccountsApiCall().then(setAccounts).catch(() => {}); }, []);
+
+  // Profile edits (here, in the sidebar or the profile card) update the avatar right away.
+  useEffect(() => {
+    const onProfile = (event) => {
+      const patch = event.detail || {};
+      setAccounts((list) => list.map((account) => (account.current
+        ? { ...account, ...("displayName" in patch ? { displayName: patch.displayName } : {}),
+          ...("avatarVersion" in patch ? { avatarVersion: patch.avatarVersion } : {}),
+          ...("profileColor" in patch ? { profileColor: patch.profileColor } : {}) }
+        : account)));
+    };
+    window.addEventListener(PROFILE_EVENT, onProfile);
+    return () => window.removeEventListener(PROFILE_EVENT, onProfile);
+  }, []);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -72,23 +90,25 @@ export default function AccountMenu({ className = "" }) {
     <div ref={rootRef} className={`relative ${className}`}>
       <button type="button" onClick={() => setOpen((value) => !value)} aria-haspopup="menu" aria-expanded={open}
         aria-label={t("Account menu for {name}", { name })}
-        className="grid h-9 w-9 place-items-center rounded-full bg-primary-300 text-xs font-bold text-neutral outline-none ring-offset-2 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-primary-300">
-        {accountInitials(current)}
+        className="grid h-9 w-9 place-items-center rounded-full outline-none ring-offset-2 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-primary-300">
+        <UserAvatar email={current.emailId} name={current.displayName} avatarVersion={current.avatarVersion}
+          profileColor={current.profileColor} size={36} />
       </button>
       <AnimatePresence>
         {open && (
           <motion.div role="menu" initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }} transition={{ type: "spring", stiffness: 500, damping: 34 }}
             className="absolute right-0 top-11 z-50 w-72 overflow-hidden rounded-2xl border border-base-300 bg-base-100 text-left text-base-content shadow-xl">
-            <div className="flex items-center gap-3 border-b border-base-300 p-4">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-300 text-sm font-bold text-neutral">
-                {accountInitials(current)}
+            <button type="button" role="menuitem" className="account-menu-profile border-b border-base-300"
+              onClick={() => { setOpen(false); setProfileOpen(true); }} title={t("Edit profile")}>
+              <UserAvatar email={current.emailId} name={current.displayName} avatarVersion={current.avatarVersion}
+                profileColor={current.profileColor} size={40} />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-semibold">{name}</span>
+                <span className="block truncate text-xs opacity-60">{current.emailId}</span>
               </span>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{name}</p>
-                <p className="truncate text-xs opacity-60">{current.emailId}</p>
-              </div>
-            </div>
+              <Pencil size={14} className="account-menu-edit" aria-hidden="true" />
+            </button>
 
             {others.length > 0 && (
               <div className="border-b border-base-300 py-1">
@@ -97,9 +117,8 @@ export default function AccountMenu({ className = "" }) {
                   <div key={account.emailId} className="group flex items-center gap-1 pr-2 hover:bg-base-200">
                     <button type="button" role="menuitem" disabled={Boolean(busy)} onClick={() => switchTo(account)}
                       className="flex min-w-0 flex-1 items-center gap-3 px-4 py-2 text-left disabled:opacity-50">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-base-300 text-xs font-bold">
-                        {accountInitials(account)}
-                      </span>
+                      <UserAvatar email={account.emailId} name={account.displayName} avatarVersion={account.avatarVersion}
+                        profileColor={account.profileColor} size={32} />
                       <span className="min-w-0">
                         <span className="block truncate text-sm">{accountLabel(account)}</span>
                         <span className="block truncate text-xs opacity-60">
@@ -158,6 +177,8 @@ export default function AccountMenu({ className = "" }) {
         )}
       </AnimatePresence>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} profile={current}
+        onChange={(next) => setAccounts((list) => list.map((account) => (account.current ? { ...account, ...next } : account)))} />
     </div>
   );
 }

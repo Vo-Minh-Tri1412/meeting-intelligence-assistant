@@ -48,6 +48,8 @@ if (fixtureModeEnabled() && process.env.NODE_ENV === "production") {
 }
 const app = express();
 app.set("trust proxy", 1);
+// Avatar uploads carry a small base64 image; everything else keeps the default 100 kB limit.
+app.use("/user/avatar", express.json({ limit: "300kb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

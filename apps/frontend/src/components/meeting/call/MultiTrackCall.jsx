@@ -23,7 +23,7 @@ import { playChime } from "../live/liveSound.js";
 import SettingsDialog from "../../settings/SettingsDialog.jsx";
 import { CommsProvider } from "../../comms/CommsProvider";
 import ChatThread from "../../comms/ChatThread";
-import { initialsOf } from "../../comms/commsModel.mjs";
+import ProfileTilePlaceholder from "../ProfileTilePlaceholder";
 import { useMultiTrackCall } from "./useMultiTrackCall.js";
 import { activeSpeakersSummary, micPhase, nameFor, participantsView, sharedElapsedSec } from "./callModel.mjs";
 import CallParticipants from "./CallParticipants.jsx";
@@ -40,7 +40,7 @@ const LAYOUT_BUTTONS = [
   { preset: "focus", label: "Video focus", Icon: Maximize2 },
 ];
 
-function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted, micOn, waiting, self = false, t }) {
+function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted, micOn, waiting, self = false, t, profile }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
   const [hasVideo, setHasVideo] = useState(false);
@@ -75,11 +75,7 @@ function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted,
     <div className={`video-tile ${speaking ? "is-speaking" : ""}`}>
       <video ref={videoRef} autoPlay muted playsInline className={hasVideo ? "" : "video-hidden"} />
       {!self && <audio ref={audioRef} autoPlay muted={muted} />}
-      {!hasVideo && (
-        <div className="video-tile-placeholder">
-          <div className="video-tile-avatar">{initialsOf(title)}</div>
-        </div>
-      )}
+      {!hasVideo && <ProfileTilePlaceholder email={speakerKey} name={title} profile={profile} />}
       <label>
         <span className={`call-tile-mic ${micOn ? "is-on" : ""}`}>
           {waiting ? <Hourglass size={12} /> : micOn ? <Mic size={12} /> : <MicOff size={12} />}
@@ -360,9 +356,8 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
           <div className="lobby-preview">
             <video ref={lobbyVideoRef} autoPlay muted playsInline className={call.camOn ? "" : "video-hidden"} />
             {!call.camOn && (
-              <div className="video-tile-placeholder">
-                <div className="video-tile-avatar">{initialsOf(nameFor(me, directory))}</div>
-              </div>
+              <ProfileTilePlaceholder email={String(me || "").toLowerCase()} name={nameFor(me, directory)}
+                profile={directory[String(me || "").toLowerCase()]} />
             )}
           </div>
           <div className="lobby-toggles">
@@ -532,12 +527,13 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
             <main className={`video-grid tiles-${tileCount}`}>
               <Tile self stream={call.camStream} audioStream={call.micStream} speakerKey={String(me || "").toLowerCase()}
                 onSpeakingChange={handleSpeakingChange} title={nameFor(me, directory)}
+                profile={directory[String(me || "").toLowerCase()]}
                 micOn={phase === "live"} waiting={phase === "waiting"} t={t} />
               {call.peers.slice(0, 5).map((peer) => {
                 const email = String(peer.name || "").toLowerCase();
                 return (
                   <Tile key={peer.id} stream={peer.stream} speakerKey={email} onSpeakingChange={handleSpeakingChange}
-                    title={nameFor(email, directory)} t={t}
+                    title={nameFor(email, directory)} t={t} profile={directory[email]}
                     muted={!audible.has(peer.id)} micOn={micOnEmails.has(email)}
                     waiting={(status?.waiting || []).includes(email)} />
                 );

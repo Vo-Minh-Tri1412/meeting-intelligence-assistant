@@ -7,7 +7,7 @@ import {
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  createMeetApiCall, joinMeetApiCall, updateProfileApiCall, workspaceApiCall,
+  createMeetApiCall, joinMeetApiCall, workspaceApiCall,
   trashMeetingsApiCall, restoreMeetingsApiCall,
 } from "../../service/apiCalls";
 import { trashLabel } from "../../service/trashLabel";
@@ -22,11 +22,7 @@ import {
 import { listProjects } from "../../service/projectsApi";
 import { decideLiveProposal, listCalendarDrafts } from "../../service/liveApi";
 import { applyPayloadFromCard } from "../meeting/live/liveState.js";
-import {
-  formatDirectoryName,
-  lookupDirectoryName,
-  upsertDirectoryDisplayName,
-} from "../../lib/memberDirectory";
+import { formatDirectoryName } from "../../lib/memberDirectory";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
 import AccountMenu from "../shell/AccountMenu";
@@ -35,6 +31,8 @@ import TranscriptLabPanel from "./TranscriptLabPanel";
 import ProjectsPanel from "./ProjectsPanel";
 import ScheduleCalendar from "./ScheduleCalendar";
 import ProjectScopeDropdown from "./ProjectScopeDropdown";
+import { PROFILE_EVENT } from "../../lib/avatarImage";
+import UserAvatar from "../shell/UserAvatar";
 import useSlidingPill from "./useSlidingPill";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
@@ -53,7 +51,6 @@ const formatMeetingTime = (value) => {
     : i18nT("No date set");
 };
 
-const initials = (label = "") => (label || "U").trim().slice(0, 2).toUpperCase();
 
 const VIEW_MAP = {
   projects: "Projects",
@@ -111,8 +108,6 @@ function Workspace() {
   const [showNewTask, setShowNewTask] = useState(false);
   const [showNewEvent, setShowNewEvent] = useState(false);
   // Display name: double-click the name in the sidebar to rename inline.
-  const [editingName, setEditingName] = useState(false);
-  const [displayNameDraft, setDisplayNameDraft] = useState("");
 
   // Modal shared project scope
   const [modalProjectId, setModalProjectId] = useState("");
@@ -164,6 +159,25 @@ function Workspace() {
   // List/Calendar and To-do/Completed switches: the active highlight slides between buttons.
   const modeSwitchRef = useSlidingPill([activeView, taskMode]);
   const taskTabsRef = useSlidingPill([activeView, taskMode, taskTab]);
+
+  // Profile card / sidebar rename: apply the signed-in user's new name, avatar and colour here too.
+  useEffect(() => {
+    const onProfile = (event) => {
+      const patch = event.detail || {};
+      setWorkspace((prev) => {
+        if (!prev?.user) return prev;
+        const email = String(prev.user.emailId || "").toLowerCase();
+        const user = { ...prev.user };
+        const entry = { ...(prev.memberDirectory?.[email] || { email, aliases: "", role: "" }) };
+        if ("displayName" in patch && patch.displayName) { user.displayName = patch.displayName; entry.name = patch.displayName; }
+        if ("avatarVersion" in patch) { user.avatarVersion = patch.avatarVersion; entry.avatarVersion = patch.avatarVersion; }
+        if ("profileColor" in patch) { user.profileColor = patch.profileColor; entry.profileColor = patch.profileColor; }
+        return { ...prev, user, memberDirectory: { ...(prev.memberDirectory || {}), [email]: entry } };
+      });
+    };
+    window.addEventListener(PROFILE_EVENT, onProfile);
+    return () => window.removeEventListener(PROFILE_EVENT, onProfile);
+  }, []);
 
   // Sidebar nav: a single highlight pill sits behind the active item and slides to the new one.
   const navRef = useRef(null);
@@ -342,7 +356,6 @@ function Workspace() {
       setTranscriptRuns(actionState.transcriptRuns || []);
       const mergedProjects = projectItems || actionState.projects || wsData?.projects || [];
       setProjects(mergedProjects);
-      setDisplayNameDraft(wsData?.user?.displayName || "");
     } catch (requestError) {
       if (requestError.response?.status === 403) {
         logoutHandle();
@@ -604,44 +617,6 @@ function Workspace() {
     setShowNewMeeting(true);
   };
 
-  const handleSaveDisplayName = async (event) => {
-    event?.preventDefault();
-    const trimmed = displayNameDraft.trim();
-    if (trimmed === (workspace?.user?.displayName || "")) {
-      setEditingName(false);
-      return;
-    }
-    if (trimmed.length < 2) {
-      setError(t("Display name must be at least 2 characters."));
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const res = await updateProfileApiCall({ displayName: trimmed });
-      const updatedName = res.data?.displayName || trimmed;
-      setWorkspace((prev) =>
-        prev
-          ? {
-              ...prev,
-              user: { ...prev.user, displayName: updatedName },
-              memberDirectory: upsertDirectoryDisplayName(
-                prev.memberDirectory,
-                prev.user?.emailId,
-                updatedName,
-              ),
-            }
-          : prev,
-      );
-      setEditingName(false);
-      notify(i18nT("Display name updated to \"{updatedName}\".", { updatedName }));
-    } catch (err) {
-      setError((err.response?.data?.msg ? tServer(err.response.data.msg) : t("Unable to update display name.")));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleToggleTaskStatus = async (task, nextStatus) => {
     setError("");
     try {
@@ -805,11 +780,6 @@ function Workspace() {
   };
 
 
-  const signedInName =
-    workspace?.user?.displayName ||
-    lookupDirectoryName(memberDirectory, workspace?.user?.emailId) ||
-    (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
-
   const taskModeSwitch = (
     <div className="task-mode-switch" role="group" aria-label={t("Task view")} ref={modeSwitchRef}>
       <span className="seg-pill" aria-hidden="true" />
@@ -835,34 +805,7 @@ function Workspace() {
         </div>
 
         <div className="workspace-project">
-          {editingName ? (
-            <form onSubmit={handleSaveDisplayName}>
-              <input
-                autoFocus
-                className="sidebar-name-input"
-                aria-label={t("Display name")}
-                maxLength={80}
-                disabled={saving}
-                value={displayNameDraft}
-                onChange={(e) => setDisplayNameDraft(e.target.value)}
-                onBlur={() => handleSaveDisplayName()}
-                onKeyDown={(e) => { if (e.key === "Escape") setEditingName(false); }}
-              />
-            </form>
-          ) : (
-            <span
-              className="sidebar-name"
-              title={t("Double-click to rename")}
-              onDoubleClick={() => {
-                setDisplayNameDraft(workspace?.user?.displayName || signedInName);
-                setEditingName(true);
-              }}
-            >
-              {signedInName}
-            </span>
-          )}
-
-          <div style={{ marginTop: 14 }}>
+          <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span className="eyebrow">{t("PROJECT SCOPE")}</span>
               <button
@@ -1190,7 +1133,12 @@ function Workspace() {
                     <p className="proposal-detail">{t("Host:")} {ownerLabel}</p>
                     <p className="meeting-card-date"><FiCalendar /> {formatMeetingTime(meeting.createdAt)}</p>
                     <div className="proposal-meta">
-                      <span><span className="avatar avatar-violet">{initials(ownerLabel)}</span>{ownerLabel}</span>
+                      <span className="meeting-host">
+                        <UserAvatar email={meeting.owner?.emailId} name={ownerLabel} size={22}
+                          avatarVersion={memberDirectory[String(meeting.owner?.emailId || "").toLowerCase()]?.avatarVersion}
+                          profileColor={memberDirectory[String(meeting.owner?.emailId || "").toLowerCase()]?.profileColor} />
+                        {ownerLabel}
+                      </span>
                       <span><FiUsers />{count} {t("/ 6 participants")}</span>
                     </div>
                     <div className="card-actions" style={{ flexWrap: "wrap" }}>
