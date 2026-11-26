@@ -34,6 +34,8 @@ import { useI18n } from "../../i18n/I18nProvider";
 import TranscriptLabPanel from "./TranscriptLabPanel";
 import ProjectsPanel from "./ProjectsPanel";
 import ScheduleCalendar from "./ScheduleCalendar";
+import ProjectScopeDropdown from "./ProjectScopeDropdown";
+import useSlidingPill from "./useSlidingPill";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
 import { tn } from "../../i18n/I18nProvider";
@@ -159,6 +161,32 @@ function Workspace() {
       .to(backdrop, { opacity: 0, duration: 0.16, ease: "power1.in" }, "-=0.1");
   }, [closingModal]);
 
+  // List/Calendar and To-do/Completed switches: the active highlight slides between buttons.
+  const modeSwitchRef = useSlidingPill([activeView, taskMode]);
+  const taskTabsRef = useSlidingPill([activeView, taskMode, taskTab]);
+
+  // Sidebar nav: a single highlight pill sits behind the active item and slides to the new one.
+  const navRef = useRef(null);
+  const navIndicatorRef = useRef(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const pill = navIndicatorRef.current;
+    if (!nav || !pill) return undefined;
+    const place = () => {
+      const active = nav.querySelector("button.active");
+      if (!active) { pill.style.opacity = "0"; return; }
+      pill.style.opacity = "1";
+      pill.style.height = `${active.offsetHeight}px`;
+      pill.style.transform = `translateY(${active.offsetTop}px)`;
+    };
+    place();
+    // First placement jumps into position; later changes slide.
+    const enable = requestAnimationFrame(() => nav.classList.add("nav-ready"));
+    const observer = new ResizeObserver(place);
+    observer.observe(nav);
+    return () => { cancelAnimationFrame(enable); observer.disconnect(); };
+  }, [activeView]);
+
   useLayoutEffect(() => {
     const root = document.querySelector(".workspace-shell");
     if (!root || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
@@ -185,12 +213,12 @@ function Workspace() {
           clearProps: "transform",
         }, "-=0.16");
 
-      gsap.utils.toArray(".proposal-card, .status-strip, .new-meeting-button, .workspace-nav button, .view-toggle, .icon-button")
+      // Sidebar nav items animate in CSS (label grows, highlight slides), so they are not listed here.
+      gsap.utils.toArray(".proposal-card, .status-strip, .new-meeting-button, .view-toggle, .icon-button")
         .forEach((element) => {
           const target = element;
-          const isNavItem = target.closest(".workspace-nav");
           const lift = target.classList.contains("proposal-card") ? -5 : 0;
-          const hoverScale = isNavItem ? 1 : target.classList.contains("proposal-card") ? 1.01 : 1;
+          const hoverScale = target.classList.contains("proposal-card") ? 1.01 : 1;
           const onEnter = () => {
             gsap.to(target, { y: lift, scale: hoverScale, duration: 0.22, ease: "power2.out", overwrite: true });
           };
@@ -776,7 +804,8 @@ function Workspace() {
     (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
 
   const taskModeSwitch = (
-    <div className="task-mode-switch" role="group" aria-label={t("Task view")}>
+    <div className="task-mode-switch" role="group" aria-label={t("Task view")} ref={modeSwitchRef}>
+      <span className="seg-pill" aria-hidden="true" />
       <button type="button" aria-pressed={taskMode === "list"} className={taskMode === "list" ? "active" : ""}
         onClick={() => showTaskMode("list")}>
         <FiList /> {t("List")}
@@ -836,23 +865,18 @@ function Workspace() {
                 {t("Manage")}
               </button>
             </div>
-            <select
-              aria-label={t("Workspace project filter")}
-              className="sidebar-scope-select"
+            <ProjectScopeDropdown
+              projects={projects}
               value={selectedProjectId}
-              onChange={(e) => handleSelectProject(e.target.value)}
-            >
-              <option value="">{t("All projects (")}{projects.length})</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({(p.members || []).length})
-                </option>
-              ))}
-            </select>
+              onChange={handleSelectProject}
+              allLabel={t("All projects (")}
+              ariaLabel={t("Workspace project filter")}
+            />
           </div>
         </div>
 
-        <nav className="workspace-nav" aria-label={t("Workspace views")}>
+        <nav className="workspace-nav" aria-label={t("Workspace views")} ref={navRef}>
+          <span className="nav-indicator" aria-hidden="true" ref={navIndicatorRef} />
           {[
             ["Projects", FiFolder, projects.length],
             ["Tasks", FiCheckCircle, openTasksCount],
@@ -862,10 +886,10 @@ function Workspace() {
             <button
               key={label}
               className={activeView === label ? "active" : ""}
+              aria-current={activeView === label ? "page" : undefined}
               onClick={() => selectView(label)}
             >
-              <Icon />
-              <span>{t(label)}</span>
+              <span className="nav-label"><Icon /><span>{t(label)}</span></span>
               {count ? <b>{count}</b> : null}
             </button>
           ))}
@@ -984,7 +1008,8 @@ function Workspace() {
           <>
             {taskModeSwitch}
             <div className="content-toolbar">
-              <div className="task-tabs" role="tablist" aria-label={t("Task status")}>
+              <div className="task-tabs" role="tablist" aria-label={t("Task status")} ref={taskTabsRef}>
+                <span className="seg-pill" aria-hidden="true" />
                 <button type="button" role="tab" aria-selected={taskTab === "todo"}
                   className={taskTab === "todo" ? "active" : ""} onClick={() => setTaskTab("todo")}>
                   {t("To-do")} <span className="task-tab-count">{todoTasks.length}</span>

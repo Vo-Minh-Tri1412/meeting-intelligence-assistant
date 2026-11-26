@@ -1,8 +1,8 @@
 .workspace-shell{min-height:calc(100vh - 48px);display:flex;background:#f7f8fc;color:#17233d;text-align:left;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 .workspace-sidebar{width:244px;background:#152442;color:#aebbd0;display:flex;flex-direction:column;padding:26px 16px 20px;flex-shrink:0;overflow:visible}
 .workspace-brand{display:flex;align-items:center;gap:11px;padding:0 12px 34px;color:#fff}.workspace-brand strong{display:block;font-size:17px;letter-spacing:-.3px}.workspace-brand span{display:block;color:#91a2be;font-size:10px;margin-top:2px}.brand-mark{width:32px;height:32px;border-radius:10px;background:#5d6ee9;display:grid;place-items:center;color:#fff;font-size:18px}
-.workspace-project{padding:0 12px 20px}.eyebrow{display:block;font-size:10px;letter-spacing:1.1px;font-weight:700;color:#8c9dbb}.project-picker{border:0;background:none;color:#fff;padding:8px 0 0;width:100%;display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;cursor:pointer}.account-email-sub{display:block;font-size:11px;color:#8ea0bf;margin-top:2px;word-break:break-all}.edit-name-btn{border:1px solid #2e436d;background:#1d3056;color:#cbd7ec;border-radius:6px;padding:4px 8px;font-size:10px;font-weight:600;display:inline-flex;align-items:center;gap:4px;cursor:pointer;flex-shrink:0}.edit-name-btn:hover{background:#294272;color:#fff}.sidebar-scope-select{margin-top:7px;width:100%;background:#1d3056;color:#fff;border:1px solid #2f4570;border-radius:7px;padding:7px 9px;font-size:12px;font-weight:600;outline:none;cursor:pointer}.sidebar-scope-select option{background:#152442;color:#fff}
-.workspace-nav{display:grid;gap:7px;overflow:visible}.workspace-nav button{position:relative;z-index:0;border:1px solid transparent;background:transparent;color:#c2cbe0;border-radius:11px;padding:11px 12px;display:flex;align-items:center;gap:12px;text-align:left;font-size:13px;cursor:pointer;transform-origin:left center;will-change:transform,background-color,box-shadow}.workspace-nav button:hover,.workspace-nav button.active{z-index:2;background:#fff;border-color:#fff;color:#17233d;box-shadow:0 10px 24px rgb(22 31 68 / 0.24);transform:scale(1.06)}.workspace-nav button svg{font-size:17px;flex-shrink:0}.workspace-nav b{margin-left:auto;background:#8b83ed;color:white;border-radius:10px;font-size:10px;padding:2px 7px}
+.workspace-project{padding:0 12px 20px}.eyebrow{display:block;font-size:10px;letter-spacing:1.1px;font-weight:700;color:#8c9dbb}.project-picker{border:0;background:none;color:#fff;padding:8px 0 0;width:100%;display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;cursor:pointer}.account-email-sub{display:block;font-size:11px;color:#8ea0bf;margin-top:2px;word-break:break-all}.edit-name-btn{border:1px solid #2e436d;background:#1d3056;color:#cbd7ec;border-radius:6px;padding:4px 8px;font-size:10px;font-weight:600;display:inline-flex;align-items:center;gap:4px;cursor:pointer;flex-shrink:0}.edit-name-btn:hover{background:#294272;color:#fff}
+.workspace-nav{position:relative;display:grid;gap:7px;overflow:visible}.workspace-nav button{position:relative;z-index:0;border:1px solid transparent;background:transparent;color:#c2cbe0;border-radius:11px;padding:11px 12px;display:flex;align-items:center;gap:12px;text-align:left;font-size:13px;cursor:pointer;transition:color .3s ease}.workspace-nav button svg{font-size:17px;flex-shrink:0}.workspace-nav b{margin-left:auto;background:#8b83ed;color:white;border-radius:10px;font-size:10px;padding:2px 7px}
 .sidebar-footer{margin-top:auto;border-top:1px solid #2b3b59;padding:22px 12px 0}.team-label{font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:#8c9dbb;display:flex;gap:8px;align-items:center;margin-bottom:17px}.mini-person{display:flex;gap:9px;align-items:center;color:#c4cede;font-size:12px;margin:12px 0}.mini-person i{margin-left:auto;width:6px;height:6px;background:#43c798;border-radius:50%}.invite-button{border:0;background:none;color:#91a4c3;font-size:11px;padding:8px 0;display:flex;gap:9px;align-items:center;cursor:pointer}
 .workspace-main{flex:1;min-width:0;padding:38px 5.5% 70px}.workspace-view-content{min-height:0;will-change:opacity,transform}.workspace-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:32px}.breadcrumb{color:#8290a9;font-size:11px;display:flex;align-items:center;gap:8px;margin:0 0 17px}.breadcrumb svg{font-size:13px}.workspace-header h1{font-size:28px;line-height:1;margin:0;letter-spacing:-.8px}.header-subtitle{color:#8290a9;font-size:12px;margin:9px 0 0}.header-actions{display:flex;align-items:center;gap:15px}.icon-button{position:relative;border:0;background:none;color:#71809c;padding:8px;cursor:pointer;font-size:18px}.notification-dot{position:absolute;right:6px;top:5px;width:5px;height:5px;border-radius:50%;background:#ed7183}
 .new-meeting-button,.approve-button{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:7px;background:#596be4;color:#fff;padding:11px 16px;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 4px 10px #596be429}.new-meeting-button:hover,.approve-button:hover{background:#485bd5}.avatar{width:27px;height:27px;border-radius:50%;display:inline-grid;place-items:center;font-size:9px;font-weight:700;flex-shrink:0}.avatar-indigo{background:#dfe2ff;color:#5664cf}.avatar-violet,.avatar-purple{background:#e7e4ff;color:#6963c9}.avatar-cyan,.avatar-blue{background:#dcf5f8;color:#2899a5}.avatar-amber,.avatar-orange{background:#ffeed5;color:#ca8837}
@@ -46,8 +46,8 @@
 .workspace-header{position:relative;z-index:2}
 .proposal-card h3.meeting-card-title{font-size:15px;font-weight:800;margin:14px 0 6px}
 .meeting-card-date{display:flex;align-items:center;gap:6px;margin:10px 0 14px;font-size:11px;color:#6f7d95}.meeting-card-date svg{font-size:13px;flex-shrink:0}
-.workspace-nav button:hover,.workspace-nav button.active{transform:none}
-.task-mode-switch{display:inline-flex;gap:4px;padding:4px;margin:0 0 16px;background:#fff;border:1px solid #e0e5ee;border-radius:9px}.task-mode-switch button{display:flex;align-items:center;gap:6px;height:30px;padding:0 14px;border:0;border-radius:6px;background:transparent;color:#748198;font-size:12px;font-weight:600;cursor:pointer}.task-mode-switch button.active{background:#eef0ff;color:#4d5fd6}
+
+.task-mode-switch{position:relative;display:inline-flex;gap:4px;padding:4px;margin:0 0 16px;background:#fff;border:1px solid #e0e5ee;border-radius:9px}.task-mode-switch button{display:flex;align-items:center;gap:6px;height:30px;padding:0 14px;border:0;border-radius:6px;background:transparent;color:#748198;font-size:12px;font-weight:600;cursor:pointer}.task-mode-switch button.active{color:#4d5fd6}
 .meeting-ended-tag{font-size:10px;font-weight:800;letter-spacing:.06em;color:rgb(var(--mia-accent-600))}
 .card-delete-button{display:inline-flex;align-items:center;justify-content:center;padding:6px 8px;border:1px solid #fecdd3;border-radius:8px;background:transparent;color:#e11d48;font-size:13px;line-height:1;cursor:pointer;flex-shrink:0}.card-delete-button:hover:not(:disabled){background:#fff1f2}.card-delete-button:disabled{opacity:.5;cursor:default}
 .card-topline-end{display:flex;align-items:center;gap:8px;flex-shrink:0}
@@ -56,10 +56,10 @@
 
 /* ---- Tasks list: To-do / Completed tabs + one row per task ------------------ */
 .task-mode-switch + .content-toolbar{margin-top:6px}
-.task-tabs{display:inline-flex;gap:4px;padding:4px;background:#fff;border:1px solid #e0e5ee;border-radius:10px}
+.task-tabs{position:relative;display:inline-flex;gap:4px;padding:4px;background:#fff;border:1px solid #e0e5ee;border-radius:10px}
 .task-tabs button{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:#748198;font-size:13px;font-weight:600;cursor:pointer}
 .task-tabs button:hover{color:#273653}
-.task-tabs button.active{background:rgb(var(--mia-accent) / .1);color:rgb(var(--mia-accent))}
+.task-tabs button.active{color:rgb(var(--mia-accent))}
 .task-tab-count{min-width:20px;height:18px;padding:0 6px;border-radius:9px;background:#eef1f6;color:#748198;font-size:11px;line-height:18px;text-align:center}
 .task-tabs button.active .task-tab-count{background:rgb(var(--mia-accent));color:rgb(var(--mia-accent-content))}
 
@@ -108,3 +108,47 @@
   0%,86%{grid-template-rows:1fr;padding-bottom:8px}
   100%{grid-template-rows:0fr;padding-bottom:0}
 }
+
+/* ---- Sidebar project scope dropdown ---------------------------------------- */
+.scope-dropdown{margin-top:7px}
+.scope-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#1d3056;color:#fff;border:1px solid #2f4570;border-radius:7px;padding:7px 9px;font-size:12px;font-weight:600;text-align:left;cursor:pointer;outline:none}
+.scope-trigger:focus-visible{border-color:rgb(var(--mia-accent-300))}
+.scope-trigger-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scope-chevron{flex:0 0 auto;font-size:15px;color:#8c9dbb;transform-origin:50% 50%;transition:transform .22s cubic-bezier(.34,1.56,.64,1),color .18s ease,filter .18s ease}
+.scope-trigger:hover .scope-chevron,.scope-trigger:focus-visible .scope-chevron{transform:scale(1.35);color:#fff;filter:drop-shadow(0 0 4px rgb(var(--mia-accent-300))) drop-shadow(0 0 9px rgb(var(--mia-accent-300) / .75))}
+.scope-dropdown.is-open .scope-chevron{transform:rotate(180deg);color:#fff}
+.scope-dropdown.is-open .scope-trigger:hover .scope-chevron{transform:rotate(180deg) scale(1.35)}
+/* the global button press/hover feedback would otherwise scale the whole box */
+html[data-motion="full"] .scope-trigger:not(:disabled):active{transform:none}
+
+/* Unfolds top → bottom: the row track grows while the panel is wiped open from the top. */
+.scope-panel{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .2s ease,margin-top .32s ease}
+.scope-panel>.scope-list{min-height:0;overflow:hidden;clip-path:inset(0 0 100% 0 round 8px);transition:clip-path .32s cubic-bezier(.2,.8,.2,1)}
+.scope-dropdown.is-open .scope-panel{grid-template-rows:1fr;opacity:1;margin-top:6px}
+.scope-dropdown.is-open .scope-panel>.scope-list{clip-path:inset(0 0 0 0 round 8px);overflow-y:auto;max-height:240px}
+.scope-list{list-style:none;margin:0;padding:0;background:#152442;border:1px solid #2f4570;border-radius:8px}
+.scope-list li{opacity:0;transform:translateY(-6px);transition:opacity .18s ease,transform .22s ease}
+.scope-dropdown.is-open .scope-list li{opacity:1;transform:none;transition-delay:calc(var(--i) * 35ms + 60ms)}
+.scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:0;background:transparent;color:#c9d3e6;font-size:12px;font-weight:600;text-align:left;cursor:pointer;outline:none}
+.scope-option span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scope-option:hover,.scope-option:focus-visible{background:rgb(var(--mia-accent) / .35);color:#fff}
+.scope-option.is-current{color:#fff}
+.scope-option svg{flex:0 0 auto;color:rgb(var(--mia-accent-300))}
+
+/* ---- Sidebar nav: label grows on hover/active, one highlight slides between items ---- */
+.workspace-nav button{z-index:1}
+.workspace-nav .nav-label{display:inline-flex;align-items:center;gap:12px;transform-origin:left center;transition:transform .28s cubic-bezier(.34,1.56,.64,1),color .3s ease}
+.workspace-nav button:hover .nav-label,.workspace-nav button:focus-visible .nav-label{transform:scale(1.1);color:#fff}
+.workspace-nav button.active .nav-label{transform:scale(1.1)}
+.workspace-nav button.active{color:#17233d}
+.workspace-nav button.active:hover .nav-label{color:#17233d}
+.nav-indicator{position:absolute;top:0;left:0;right:0;z-index:0;border-radius:11px;background:#fff;box-shadow:0 10px 24px rgb(22 31 68 / .24),0 0 0 1px rgb(var(--mia-accent-300) / .35);pointer-events:none;opacity:0}
+.workspace-nav.nav-ready .nav-indicator{transition:transform .3s cubic-bezier(.65,0,.25,1.15),height .3s cubic-bezier(.65,0,.25,1.15),opacity .2s ease}
+
+
+/* ---- Segmented switches (List/Calendar, To-do/Completed): sliding highlight ---- */
+.task-mode-switch>button,.task-tabs>button{position:relative;z-index:1;transition:color .3s ease}
+.seg-pill{position:absolute;top:0;left:0;z-index:0;border-radius:6px;pointer-events:none;opacity:0}
+.task-mode-switch>.seg-pill{background:#eef0ff}
+.task-tabs>.seg-pill{border-radius:7px;background:rgb(var(--mia-accent) / .1)}
+.seg-ready>.seg-pill{transition:transform .3s cubic-bezier(.65,0,.25,1.15),width .3s cubic-bezier(.65,0,.25,1.15),height .3s ease,opacity .2s ease}

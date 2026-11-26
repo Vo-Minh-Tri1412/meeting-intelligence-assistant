@@ -51,8 +51,6 @@ html .workspace-shell {
 }
 
 .workspace-modal-backdrop.project-modal-backdrop { z-index: 60; padding: 12px; }
-.workspace-nav button:hover,
-.workspace-nav button:focus-visible { box-shadow: 0 8px 24px rgb(var(--mia-accent) / 0.24); }
 
 .brand-mark,
 .new-meeting-button,
@@ -79,11 +77,6 @@ html .workspace-shell {
   box-shadow: 0 16px 34px rgb(117 105 190 / 0.14);
 }
 
-.workspace-nav button:hover,
-.workspace-nav button.active {
-  background: #fff;
-  color: #17233d;
-}
 
 .type-pill.purple,
 .empty-icon,
@@ -208,7 +201,8 @@ html[data-mia-mode="dark"] .view-toggle.selected { background: rgb(var(--mia-acc
 html[data-mia-mode="dark"] .task-mode-switch { background: #162032; border-color: #2a3954; }
 html[data-mia-mode="dark"] .task-mode-switch button { color: #94a3b8; }
 html[data-mia-mode="dark"] .task-mode-switch button:hover { color: #e2e8f0; }
-html[data-mia-mode="dark"] .task-mode-switch button.active { background: rgb(var(--mia-accent) / 0.2); color: rgb(var(--mia-accent-300)); }
+html[data-mia-mode="dark"] .task-mode-switch button.active { color: rgb(var(--mia-accent-300)); }
+html[data-mia-mode="dark"] .task-mode-switch > .seg-pill { background: rgb(var(--mia-accent) / 0.2); }
 html[data-mia-mode="dark"] .meeting-card-date { color: #94a3b8; }
 html[data-mia-mode="dark"] .meeting-ended-tag { color: rgb(var(--mia-accent-300)); }
 html[data-mia-mode="dark"] .meeting-project-tag { color: #cbd5e1; }
@@ -219,7 +213,8 @@ html[data-mia-mode="dark"] .card-delete-button:hover:not(:disabled) { background
 html[data-mia-mode="dark"] .task-tabs { background: #162032; border-color: #2a3954; }
 html[data-mia-mode="dark"] .task-tabs button { color: #94a3b8; }
 html[data-mia-mode="dark"] .task-tabs button:hover { color: #e2e8f0; }
-html[data-mia-mode="dark"] .task-tabs button.active { background: rgb(var(--mia-accent) / 0.22); color: rgb(var(--mia-accent-300)); }
+html[data-mia-mode="dark"] .task-tabs button.active { color: rgb(var(--mia-accent-300)); }
+html[data-mia-mode="dark"] .task-tabs > .seg-pill { background: rgb(var(--mia-accent) / 0.22); }
 html[data-mia-mode="dark"] .task-tab-count { background: #22304a; color: #94a3b8; }
 html[data-mia-mode="dark"] .task-row { background: #162032; border-color: #2a3954; box-shadow: none; }
 html[data-mia-mode="dark"] .task-row:hover { border-color: rgb(var(--mia-accent-300) / 0.5); box-shadow: 0 10px 26px rgb(0 0 0 / 0.35); }
@@ -235,3 +230,20 @@ html[data-mia-mode="dark"] .task-row-wrap.is-leaving .task-row { animation-name:
   58% { transform: translateX(56px); opacity: 1; }
   88%, 100% { transform: translateX(96px); opacity: 0; }
 }
+
+/* ---- Scrollbars follow the theme accent ------------------------------------ */
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:rgb(var(--mia-accent) / .35);border-radius:999px;border:3px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-thumb:hover{background-color:rgb(var(--mia-accent) / .6)}
+*::-webkit-scrollbar-corner{background:transparent}
+.workspace-sidebar ::-webkit-scrollbar-thumb,.workspace-sidebar::-webkit-scrollbar-thumb{background-color:rgb(var(--mia-accent-300) / .45)}
+.workspace-sidebar ::-webkit-scrollbar-thumb:hover,.workspace-sidebar::-webkit-scrollbar-thumb:hover{background-color:rgb(var(--mia-accent-300) / .75)}
+@supports not selector(::-webkit-scrollbar){
+  *{scrollbar-width:thin;scrollbar-color:rgb(var(--mia-accent) / .45) transparent}
+  .workspace-sidebar,.workspace-sidebar *{scrollbar-color:rgb(var(--mia-accent-300) / .55) transparent}
+}
+
+/* Scrollbars (dark) */
+html[data-mia-mode="dark"] *::-webkit-scrollbar-thumb { background-color: rgb(var(--mia-accent-300) / 0.35); }
+html[data-mia-mode="dark"] *::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--mia-accent-300) / 0.6); }
