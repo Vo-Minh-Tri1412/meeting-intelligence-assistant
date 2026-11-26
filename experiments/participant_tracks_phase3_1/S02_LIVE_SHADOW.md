@@ -47,9 +47,12 @@ $env:MULTITRACK_RUNTIME_VENV = 'C:/file/meeting-intelligence-assistant/.venv'
 $env:MIA_ASR_MODELS_DIR = 'C:/file/VAD_ASR_Diarization/ASR_Benchmark/Models'
 $room = Get-Content -Raw runtime/host/daily-solo-primary-room.json | ConvertFrom-Json
 node experiments/participant_tracks_phase3_1/s02_solo_soak.mjs "runtime/multitrack/$($room.MeetId)" runtime/host/s02-only-local-125m 7500 20 8
+node experiments/participant_tracks_phase3_1/s02_solo_soak.mjs "runtime/multitrack/$($room.MeetId)" runtime/host/s02-only-local-125m-packed 7500 40 4 1000 60
 ```
 
 Use a fresh output directory for each run. The lab runs over loopback, exercises the browser capture controller and AudioWorklet code in a VM audio graph, takes real durable ACKs, and runs S02 and local recap inference. It uses scheduled recorded speech amid silence and advances the recap clock with committed source audio. The simulator paces input at the selected acceleration and caps its own in-flight chunks below the 16-credit browser window by default. It records waits for that cap. The run does not measure Daily media relay, physical microphones, wall-clock duration, or post-meeting Batch.
+
+The first command uses normal 100 ms chunks. The second uses lab-only one-second chunks to reduce disk and IPC pressure while verifying full-duration source coverage and the recap path. It pauses input when the sampled S02 backlog exceeds 60 source seconds. Report the two sets of credit and backlog measurements separately.
 
 `result.json` is replaced atomically at checkpoints, on recaps and on completion. `insight.json` stores the latest recap and its inputs. The capture directory holds the PCM index and S02 journal. An interrupted run leaves its committed evidence available and requires a fresh run for a complete acceptance result.
 

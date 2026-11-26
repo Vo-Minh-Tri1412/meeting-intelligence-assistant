@@ -15,17 +15,21 @@ import { installMultiTrack } from '../../apps/backend/multitrack/service.js';
 import { CaptureStore } from '../../apps/backend/multitrack/store.js';
 import { registerLiveHandlers } from '../../apps/backend/live/socketHandlers.js';
 
-const [sourceDir, outputDir, durationArg = '7500', speedArg = '20', inflightArg = '8'] = process.argv.slice(2);
+const [sourceDir, outputDir, durationArg = '7500', speedArg = '20', inflightArg = '8',
+  packetArg = '100', maxBacklogArg = '0'] = process.argv.slice(2);
 const duration = Number(durationArg), speed = Number(speedArg), inflight = Number(inflightArg);
-const rate = 48000, frames = rate / 10, creditFloor = 16 - inflight;
+const packetMs = Number(packetArg), backlogLimit = Number(maxBacklogArg);
+const rate = 48000, frames = rate * packetMs / 1000, creditFloor = 16 - inflight;
 assert.ok(sourceDir && outputDir && Number.isSafeInteger(duration) && duration >= 45 &&
-  Number.isFinite(speed) && speed >= 1 && Number.isInteger(inflight) && inflight >= 1 && inflight <= 16,
-  'Use: node s02_solo_soak.mjs <recorded capture dir> <new evidence dir> <seconds> <speed> <inflight>');
+  Number.isFinite(speed) && speed >= 1 && Number.isInteger(inflight) && inflight >= 1 && inflight <= 16 &&
+  [100, 1000].includes(packetMs) && Number.isFinite(backlogLimit) && backlogLimit >= 0,
+  'Use: node s02_solo_soak.mjs <recorded capture dir> <new evidence dir> <seconds> <speed> <inflight> <packet-ms> <max-backlog-s>');
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const id = randomUUID(), email = 'solo-soak@local.test', output = path.resolve(outputDir);
 const startedAt = Date.now();
 fs.mkdirSync(output);
-const evidence = { meeting: id, startedAt, duration, speed, inflight, status: 'PREPARING', checkpoints: [], recaps: [], inference: [] };
+const evidence = { meeting: id, startedAt, duration, speed, inflight, packetMs, backlogLimit,
+  status: 'PREPARING', checkpoints: [], recaps: [], inference: [] };
 function checkpoint() {
   const temporary = path.join(output, 'result.tmp');
   const fd = fs.openSync(temporary, 'w');
@@ -161,6 +165,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const socket = connect(origin, { transports: ['websocket'], reconnection: false });
 const acks = [], polls = [], clock = { currentFrame: 0, currentTime: 0 };
 let track, worklet, controller, maxBacklog = 0, creditMin = 16, creditFrames = 0, delays = 0, pressureWaitMs = 0;
+let backlogWaits = 0, lastBacklog = 0;
 let captureStarted = false, generated = 0, finishedCaptureMs = 0;
 const workletErrors = [];
 const stats = (values) => {
@@ -233,6 +238,11 @@ try {
     AudioWorkletNode: class {
       constructor(_context, _name, options) {
         worklet = new Worklet(options);
+        // The lab can batch one second per ACK. The browser keeps its normal 100 ms size.
+        if (packetMs === 1000) {
+          worklet.size = frames;
+          worklet.buffer = new Float32Array(frames * worklet.channels);
+        }
         const toWorklet = towardController.onmessage;
         this.port = { onmessage: null, postMessage(data) {
           toWorklet({ data });
@@ -261,7 +271,10 @@ try {
   observePoll = setInterval(() => {
     if (pendingPoll) return;
     pendingPoll = readProgress().then(result => {
-      if (Number.isFinite(result.backlog_s)) polls.push(result.backlog_s);
+      if (Number.isFinite(result.backlog_s)) {
+        lastBacklog = result.backlog_s;
+        polls.push(lastBacklog);
+      }
       if (committedSamples / rate - lastReport >= Math.min(300, duration / 3)) {
         lastReport = committedSamples / rate;
         saveProgress(result);
@@ -274,6 +287,10 @@ try {
   while (generated < duration * rate) {
     const expectedWall = captureWallStart + (generated / rate) * 1000 / speed;
     if (expectedWall > performance.now() + 1) await delay(expectedWall - performance.now());
+    if (backlogLimit && lastBacklog > backlogLimit) {
+      backlogWaits++;
+      while (lastBacklog > backlogLimit && !controller.failure) await delay(100);
+    }
     if (worklet.credits <= creditFloor) {
       delays++;
       const pressureStart = performance.now();
@@ -343,11 +360,11 @@ try {
     firstSample += chunk.sample_count;
   }
   assert.equal(firstSample, duration * rate);
-  assert.equal(acks.length, duration * 10);
+  assert.equal(acks.length, duration * rate / frames);
   assert.equal(creditFrames, acks.length);
   Object.assign(evidence, { capture_wall_ms: finishedCaptureMs, drain_ms: caughtUpMs - finishedCaptureMs,
     acks_ms: stats(acks), backlog_seconds: stats(polls), min_credits: creditMin, max_worklet_backlog: maxBacklog,
-    returned_credits: creditFrames, simulated_source_waits: delays, source_wait_ms: pressureWaitMs,
+    returned_credits: creditFrames, simulated_source_waits: delays, source_wait_ms: pressureWaitMs, backlog_waits: backlogWaits,
     worklet_errors: workletErrors, pcm_bytes: sealedTrack.bytes, samples: firstSample, commits: sequences,
     s01_calls: capture.streaming.callCount, s01_journal_exists: false,
     s02_final_rows: rows.length, s02_final_nonempty: rows.filter(r => r.text.trim()).length,
