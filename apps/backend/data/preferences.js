@@ -38,7 +38,7 @@ export function sanitizePreferences(raw) {
       accent: pick(meeting.accent, ACCENTS),
       transcriptSize: pick(meeting.transcriptSize, ["sm", "md", "lg", "xl"]),
       layout: {
-        preset: pick(layout.preset, ["side", "bottom", "focus"]),
+        preset: pick(layout.preset, ["side", "focus"]),
         merged: bool(layout.merged),
         tab: pick(layout.tab, ["llm", "script"]),
         show: { llm: bool(show.llm), script: bool(show.script) },
@@ -48,7 +48,7 @@ export function sanitizePreferences(raw) {
       },
     },
     notifications: { sound: bool(notifications.sound), toasts: bool(notifications.toasts) },
-    motion: pick(p.motion, ["system", "reduce", "full"]),
+    motion: pick(p.motion, ["full"]),
     language: pick(p.language, ["en", "vi"]),
   });
 }

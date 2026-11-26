@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Crown, Hourglass, Mic, MicOff, Shield, ShieldOff } from "lucide-react";
 import { useT } from "../../../i18n/I18nProvider";
-import { initialsOf } from "../../comms/commsModel.mjs";
+import UserAvatar from "../../shell/UserAvatar";
 
 /**
  * Who is in the call and whose microphone is open. The host can turn a microphone off and make
@@ -27,7 +27,7 @@ export default function CallParticipants({ people, status, canModerate, isHost, 
         const isTalking = Boolean(p.connected && p.micOn && speakingEmails?.has(p.email));
         return (
         <div key={p.email} className={`call-person ${p.connected ? "" : "is-offline"} ${isTalking ? "is-speaking" : ""}`}>
-          <span className="chat-avatar">{initialsOf(p.name)}</span>
+          <UserAvatar email={p.email} name={p.name} avatarVersion={p.avatarVersion} profileColor={p.profileColor} size={32} />
           <span className="call-person-main">
             <strong>
               {p.name}{p.isMe ? ` ${t("(You)")}` : ""}

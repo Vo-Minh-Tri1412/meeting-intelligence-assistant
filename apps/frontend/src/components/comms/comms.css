@@ -140,3 +140,8 @@
 .member-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .member-row-main strong { font-size: 13px; color: var(--c-text-strong); display: flex; gap: 6px; align-items: center; }
 .member-row-main small { font-size: 11.5px; color: var(--c-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each stacked avatar sits in its own wrapper (title tooltip), so the overlap is on the wrapper. */
+.member-stack-item { display: inline-flex; margin-left: -6px; border-radius: 50%; }
+.member-stack-item:first-child { margin-left: 0; }
+.member-stack .member-stack-item .chat-avatar { margin-left: 0; }
+.meeting-host { display: inline-flex; align-items: center; gap: 6px; }

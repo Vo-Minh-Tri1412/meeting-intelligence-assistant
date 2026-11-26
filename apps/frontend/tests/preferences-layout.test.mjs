@@ -11,7 +11,9 @@ test("normalizePrefs fills defaults and drops invalid values", () => {
   assert.equal(p.web.accent, "teal");
   assert.equal(p.meeting.layout.sidePct, 50);
   assert.equal(p.meeting.layout.show.llm, true);
-  assert.equal(p.motion, "reduce");
+  // Motion is no longer a setting: saved "reduce" falls back to full animations.
+  assert.equal(p.motion, "full");
+  assert.equal(normalizePrefs({ meeting: { layout: { preset: "bottom" } } }).meeting.layout.preset, "side");
   assert.deepEqual(normalizePrefs(undefined), normalizePrefs(DEFAULT_PREFS));
 });
 

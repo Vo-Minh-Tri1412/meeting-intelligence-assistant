@@ -67,16 +67,19 @@ test("meeting cards: name as the heading, OWNER tag only for the meeting's owner
   // Below the name only the creation time; no room description, no "current meeting members" sidebar.
   assert.match(workspace, /<p className="meeting-card-date"><FiCalendar \/> \{formatMeetingTime\(meeting\.createdAt\)\}<\/p>/);
   assert.doesNotMatch(workspace, /WebRTC room with pre-join lobby|Current meeting members|nav-members/);
-  // Sidebar buttons stay inside the sidebar (no scale-up on hover / active).
-  assert.match(read("../src/components/workspace/Workspace.css"), /\.workspace-nav button:hover,\.workspace-nav button\.active\{transform:none\}/);
+  // Sidebar: only the icon + label grow (hover / active); one highlight slides behind the active item.
+  const css = read("../src/components/workspace/Workspace.css");
+  assert.match(css, /\.workspace-nav button\.active \.nav-label\{transform:scale\(1\.1\)\}/);
+  assert.match(css, /\.nav-indicator\{position:absolute;/);
+  assert.match(workspace, /<span className="nav-indicator" aria-hidden="true" ref=\{navIndicatorRef\} \/>/);
 });
 
 test("meeting and task cards: delete button top-right like projects; project name then OWNER on the left; ENDED bottom-left", () => {
   const ws = read("../src/components/workspace/Workspace.jsx");
   // Meeting: [project name][OWNER] ... [delete]
   assert.match(ws, /<span className="meeting-project-tag"[^>]*>\{proj\.name\}<\/span>\}\s*\{meetingDeletable && <span className="type-pill purple">\{t\("OWNER"\)\}<\/span>\}\s*<\/div>\s*\{!selectingMeetings && meetingDeletable && \(\s*<button type="button" className="card-delete-button"[^>]*\s*onClick=\{\(\) => deleteMeetings\(\[meeting\.meetId\]\)\}/);
-  // Task: delete in the top-right corner next to the version.
-  assert.match(ws, /<div className="card-topline-end">\s*<span className="proposal-id">v\{task\.version \|\| 1\}<\/span>\s*\{!selectingTasks && canManageTask && \(\s*<button type="button" className="card-delete-button"[^>]*\s*onClick=\{\(\) => deleteTasks\(\[task\.id\]\)\}/);
+  // Task rows: delete button at the right end of the row.
+  assert.match(ws, /\{!selectingTasks && canManageTask && \(\s*<button type="button" className="card-delete-button task-row-delete"[^>]*\s*onClick=\{\(\) => deleteTasks\(\[task\.id\]\)\}/);
   assert.match(ws, /const deleteSelectedMeetings = \(\) => deleteMeetings\(\[\.\.\.selectedMeetingIds\]\);/);
   assert.match(ws, /const deleteSelectedTasks = \(\) => deleteTasks\(\[\.\.\.selectedTaskIds\]\);/);
   // Same look as the project delete button.

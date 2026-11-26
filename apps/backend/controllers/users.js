@@ -1,4 +1,8 @@
-import { getUser, addUser, updateUserProfile, cleanDisplayName } from "../data/users.js";
+import {
+    getUser, addUser, updateUserProfile, cleanDisplayName, publicProfileFields,
+    updateUserAvatar, clearUserAvatar, getUserAvatar, updateUserProfileColor, cleanProfileColor,
+    listRecentAvatars, getRecentAvatar, useRecentAvatar,
+} from "../data/users.js";
 import hash from "../utils/encryption.js";
 import { validEmail, validPassword } from "../utils/validatiton.js";
 import { forgetAccount, rememberAccount } from "../accounts/savedAccounts.js";
@@ -151,7 +155,7 @@ export const getProfile = async (req, res) => {
     try {
         const user = await getUser(req.session.user.emailId);
         return res.status(200).json({
-            user: { emailId: user.emailId, displayName: user.displayName || "" },
+            user: { emailId: user.emailId, displayName: user.displayName || "", ...publicProfileFields(user) },
         });
     } catch {
         return res.status(500).json({ msg: "Unable to load profile." });
@@ -162,19 +166,86 @@ export const patchProfile = async (req, res) => {
     if (!req.session?.user?.emailId) {
         return res.status(403).json({ msg: "Please sign in." });
     }
+    const email = req.session.user.emailId;
+    const hasName = req.body?.displayName !== undefined;
+    const hasColor = req.body?.profileColor !== undefined;
     const displayName = cleanDisplayName(req.body?.displayName);
-    if (!displayName) {
+    if (hasName && !displayName) {
         return res.status(400).json({ msg: "Display name cannot be empty." });
     }
+    if (!hasName && !hasColor) {
+        return res.status(400).json({ msg: "Display name cannot be empty." });
+    }
+    if (hasColor && req.body.profileColor !== null && !cleanProfileColor(req.body.profileColor)) {
+        return res.status(400).json({ msg: "Pick a valid color." });
+    }
     try {
-        const updated = await updateUserProfile(req.session.user.emailId, { displayName });
+        if (hasColor) await updateUserProfileColor(email, req.body.profileColor);
+        const updated = hasName ? await updateUserProfile(email, { displayName }) : await getUser(email);
         req.session.user.displayName = updated.displayName || "";
         return res.status(200).json({
-            user: { emailId: updated.emailId, displayName: updated.displayName || "" },
+            user: { emailId: updated.emailId, displayName: updated.displayName || "", ...publicProfileFields(updated) },
         });
     } catch {
         return res.status(500).json({ msg: "Unable to update display name." });
     }
+};
+
+/**
+ * PUT /user/avatar { dataUrl, profileColor } — a new picture (already cropped/resized by the browser), or
+ * PUT /user/avatar { recentId } — switch back to one of the last 6 uploads.
+ */
+export const putAvatar = async (req, res) => {
+    if (!req.session?.user?.emailId) return res.status(403).json({ msg: "Please sign in." });
+    try {
+        const email = req.session.user.emailId;
+        const saved = req.body?.recentId
+            ? await useRecentAvatar(email, String(req.body.recentId))
+            : await updateUserAvatar(email, { dataUrl: req.body?.dataUrl, profileColor: req.body?.profileColor });
+        return res.status(200).json({ user: { emailId: email, ...saved } });
+    } catch (error) {
+        const known = ["Upload a PNG, JPEG or WebP image.", "The picture is too large.", "That picture is no longer available."];
+        if (known.includes(error?.message)) return res.status(400).json({ msg: error.message });
+        return res.status(500).json({ msg: "Unable to save the picture." });
+    }
+};
+
+export const deleteAvatar = async (req, res) => {
+    if (!req.session?.user?.emailId) return res.status(403).json({ msg: "Please sign in." });
+    try {
+        await clearUserAvatar(req.session.user.emailId);
+        return res.status(200).json({ user: { emailId: req.session.user.emailId, avatarVersion: null } });
+    } catch {
+        return res.status(500).json({ msg: "Unable to remove the picture." });
+    }
+};
+
+/** GET /user/avatar/:email?v=<version> — any signed-in user; the versioned URL is cached for a long time. */
+export const getAvatar = async (req, res) => {
+    if (!req.session?.user?.emailId) return res.status(403).json({ msg: "Please sign in." });
+    const avatar = await getUserAvatar(req.params.email).catch(() => null);
+    if (!avatar) return res.status(404).json({ msg: "No picture." });
+    res.set("Content-Type", avatar.type);
+    res.set("Cache-Control", req.query.v ? "private, max-age=31536000, immutable" : "private, no-cache");
+    res.set("X-Content-Type-Options", "nosniff");
+    return res.status(200).send(avatar.buffer);
+};
+
+/** GET /user/avatar/recent — your last uploads (ids + colours; images via /user/avatar/recent/:id). */
+export const getRecentAvatars = async (req, res) => {
+    if (!req.session?.user?.emailId) return res.status(403).json({ msg: "Please sign in." });
+    const recent = await listRecentAvatars(req.session.user.emailId).catch(() => []);
+    return res.set("Cache-Control", "no-store").status(200).json({ recent });
+};
+
+export const getRecentAvatarImage = async (req, res) => {
+    if (!req.session?.user?.emailId) return res.status(403).json({ msg: "Please sign in." });
+    const item = await getRecentAvatar(req.session.user.emailId, req.params.id).catch(() => null);
+    if (!item) return res.status(404).json({ msg: "No picture." });
+    res.set("Content-Type", item.type);
+    res.set("Cache-Control", "private, max-age=31536000, immutable");
+    res.set("X-Content-Type-Options", "nosniff");
+    return res.status(200).send(item.buffer);
 };
 
 export const getLogout = async (req, res) => {

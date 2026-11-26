@@ -5,7 +5,8 @@ import {
   Edit3, FileText, FolderKanban, LogOut, Plus, Trash2, Users, Video, CheckCircle2, Calendar, MessageCircle,
 } from "lucide-react";
 import { useComms } from "../comms/CommsProvider";
-import { initialsOf, projectConversationId } from "../comms/commsModel.mjs";
+import { projectConversationId } from "../comms/commsModel.mjs";
+import UserAvatar from "../shell/UserAvatar";
 import ProjectMembersDialog from "./ProjectMembersDialog";
 import ProjectDocumentsDialog from "./ProjectDocumentsDialog";
 import {
@@ -410,7 +411,10 @@ export default function ProjectsPanel({
                 >
                   <span className="member-stack">
                     {(proj.members || []).slice(0, 5).map((m) => (
-                      <span key={m.id || m.email} className="chat-avatar" title={m.name}>{initialsOf(m.name)}</span>
+                      <span key={m.id || m.email} title={m.name} className="member-stack-item">
+                        <UserAvatar email={m.email} name={m.name} avatarVersion={m.avatarVersion}
+                          profileColor={m.profileColor} size={28} className="chat-avatar" />
+                      </span>
                     ))}
                   </span>
                   <span className="inline-flex items-center gap-1 font-semibold">

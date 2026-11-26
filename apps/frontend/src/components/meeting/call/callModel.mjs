@@ -56,6 +56,8 @@ export function participantsView(status, peers = [], me = "", directory = {}, ho
     .map((email) => ({
       email,
       name: nameFor(email, directory),
+      avatarVersion: directory[email]?.avatarVersion || null,
+      profileColor: directory[email]?.profileColor || null,
       isMe: email === lower(me),
       isHost: email === lower(host),
       isModerator: moderators.has(email),

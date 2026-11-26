@@ -1,7 +1,7 @@
 import { createMeetingJoin } from "./meetingJoin.js";
 import { v4 as uuidV4 } from "uuid";
 import { storeMeetId, getStoredMeetId, updateStoredMeetInfo, getMeetingsForUser, getMeetingParticipants } from "../data/meets.js";
-import { getUser } from "../data/users.js";
+import { getUser, publicProfileFields } from "../data/users.js";
 import { listAccessibleProjects, buildMemberDirectory, canAccessProject } from "../data/projects.js";
 import { validString, validUUID } from "../utils/validatiton.js";
 import hash from "../utils/encryption.js";
@@ -104,6 +104,7 @@ export const getWorkspace = async (req, res) => {
             user: {
                 emailId,
                 displayName: user.displayName || "",
+                ...publicProfileFields(user),
             },
             projects,
             memberDirectory,

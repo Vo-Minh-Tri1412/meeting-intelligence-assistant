@@ -72,7 +72,10 @@ test("workspace header is trimmed: no breadcrumb, no sidebar e-mail or Edit name
   assert.ok(!src.includes('className="breadcrumb"'));
   assert.ok(!src.includes("account-email-sub"));
   assert.ok(!src.includes('"Edit name"'));
-  assert.ok(src.includes("onDoubleClick"), "rename by double-clicking the name");
+  // No name under the logo any more: renaming happens in the profile card (avatar menu).
+  assert.ok(!src.includes("handleSaveDisplayName") && !src.includes("sidebar-name"));
+  const menu = fs.readFileSync(new URL("../src/components/shell/AccountMenu.jsx", import.meta.url), "utf8");
+  assert.ok(menu.includes("<ProfileDialog"), "the avatar menu opens the profile card");
   const projects = fs.readFileSync(new URL("../src/components/workspace/ProjectsPanel.jsx", import.meta.url), "utf8");
   assert.ok(!projects.includes("passed to Gemini"));
 });

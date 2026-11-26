@@ -850,6 +850,8 @@ export function actionsRouter({
     const updates = { updatedAt: new Date().toISOString(), version: (current.version || 1) + 1 };
     if (req.body.status && ["open", "completed", "cancelled"].includes(req.body.status)) {
       updates.status = req.body.status;
+      if (updates.status === "completed" && current.status !== "completed") updates.completedAt = updates.updatedAt;
+      if (updates.status !== "completed") updates.completedAt = null;
     }
     if (canManage) {
       if (req.body.title !== undefined && String(req.body.title).trim()) {

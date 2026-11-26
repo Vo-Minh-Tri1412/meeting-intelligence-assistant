@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gsap } from "gsap";
 import {
-  FiActivity, FiCalendar, FiCheckCircle, FiChevronRight, FiClock, FiCpu,
+  FiCalendar, FiCheckCircle, FiChevronRight, FiCpu,
   FiFileText, FiFolder, FiList, FiPlus,
   FiRefreshCw, FiSearch, FiTrash2, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  createMeetApiCall, joinMeetApiCall, updateProfileApiCall, workspaceApiCall,
+  createMeetApiCall, joinMeetApiCall, workspaceApiCall,
   trashMeetingsApiCall, restoreMeetingsApiCall,
 } from "../../service/apiCalls";
 import { trashLabel } from "../../service/trashLabel";
@@ -22,11 +22,7 @@ import {
 import { listProjects } from "../../service/projectsApi";
 import { decideLiveProposal, listCalendarDrafts } from "../../service/liveApi";
 import { applyPayloadFromCard } from "../meeting/live/liveState.js";
-import {
-  formatDirectoryName,
-  lookupDirectoryName,
-  upsertDirectoryDisplayName,
-} from "../../lib/memberDirectory";
+import { formatDirectoryName } from "../../lib/memberDirectory";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
 import AccountMenu from "../shell/AccountMenu";
@@ -34,6 +30,10 @@ import { useI18n } from "../../i18n/I18nProvider";
 import TranscriptLabPanel from "./TranscriptLabPanel";
 import ProjectsPanel from "./ProjectsPanel";
 import ScheduleCalendar from "./ScheduleCalendar";
+import ProjectScopeDropdown from "./ProjectScopeDropdown";
+import { PROFILE_EVENT } from "../../lib/avatarImage";
+import UserAvatar from "../shell/UserAvatar";
+import useSlidingPill from "./useSlidingPill";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
 import { tn } from "../../i18n/I18nProvider";
@@ -44,12 +44,6 @@ import MessagesPage from "../comms/MessagesPage";
 import NotificationsPage from "../comms/NotificationsPage";
 import "../comms/comms.css";
 
-const formatDate = (value) => {
-  if (!value) return i18nT("No date set");
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? i18nT("Invalid date") : date.toLocaleString(uiLocale());
-};
-
 const formatMeetingTime = (value) => {
   const date = new Date(value);
   return value && !Number.isNaN(date.getTime())
@@ -57,7 +51,6 @@ const formatMeetingTime = (value) => {
     : i18nT("No date set");
 };
 
-const initials = (label = "") => (label || "U").trim().slice(0, 2).toUpperCase();
 
 const VIEW_MAP = {
   projects: "Projects",
@@ -99,6 +92,10 @@ function Workspace() {
   const [selectedTaskIds, setSelectedTaskIds] = useState(() => new Set());
   const [deletingTasks, setDeletingTasks] = useState(false);
   const [tasks, setTasks] = useState([]);
+  const [taskTab, setTaskTab] = useState("todo"); // list mode: "todo" | "done"
+  // Rows playing the flash → slide-right → fade exit before their status flips.
+  const [leavingTaskIds, setLeavingTaskIds] = useState(() => new Set());
+  const leavingTaskRef = useRef(new Set());
   const [events, setEvents] = useState([]);
   const [calendarDrafts, setCalendarDrafts] = useState([]);
   const [savingDraft, setSavingDraft] = useState(null);
@@ -111,8 +108,6 @@ function Workspace() {
   const [showNewTask, setShowNewTask] = useState(false);
   const [showNewEvent, setShowNewEvent] = useState(false);
   // Display name: double-click the name in the sidebar to rename inline.
-  const [editingName, setEditingName] = useState(false);
-  const [displayNameDraft, setDisplayNameDraft] = useState("");
 
   // Modal shared project scope
   const [modalProjectId, setModalProjectId] = useState("");
@@ -161,6 +156,51 @@ function Workspace() {
       .to(backdrop, { opacity: 0, duration: 0.16, ease: "power1.in" }, "-=0.1");
   }, [closingModal]);
 
+  // List/Calendar and To-do/Completed switches: the active highlight slides between buttons.
+  const modeSwitchRef = useSlidingPill([activeView, taskMode]);
+  const taskTabsRef = useSlidingPill([activeView, taskMode, taskTab]);
+
+  // Profile card / sidebar rename: apply the signed-in user's new name, avatar and colour here too.
+  useEffect(() => {
+    const onProfile = (event) => {
+      const patch = event.detail || {};
+      setWorkspace((prev) => {
+        if (!prev?.user) return prev;
+        const email = String(prev.user.emailId || "").toLowerCase();
+        const user = { ...prev.user };
+        const entry = { ...(prev.memberDirectory?.[email] || { email, aliases: "", role: "" }) };
+        if ("displayName" in patch && patch.displayName) { user.displayName = patch.displayName; entry.name = patch.displayName; }
+        if ("avatarVersion" in patch) { user.avatarVersion = patch.avatarVersion; entry.avatarVersion = patch.avatarVersion; }
+        if ("profileColor" in patch) { user.profileColor = patch.profileColor; entry.profileColor = patch.profileColor; }
+        return { ...prev, user, memberDirectory: { ...(prev.memberDirectory || {}), [email]: entry } };
+      });
+    };
+    window.addEventListener(PROFILE_EVENT, onProfile);
+    return () => window.removeEventListener(PROFILE_EVENT, onProfile);
+  }, []);
+
+  // Sidebar nav: a single highlight pill sits behind the active item and slides to the new one.
+  const navRef = useRef(null);
+  const navIndicatorRef = useRef(null);
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const pill = navIndicatorRef.current;
+    if (!nav || !pill) return undefined;
+    const place = () => {
+      const active = nav.querySelector("button.active");
+      if (!active) { pill.style.opacity = "0"; return; }
+      pill.style.opacity = "1";
+      pill.style.height = `${active.offsetHeight}px`;
+      pill.style.transform = `translateY(${active.offsetTop}px)`;
+    };
+    place();
+    // First placement jumps into position; later changes slide.
+    const enable = requestAnimationFrame(() => nav.classList.add("nav-ready"));
+    const observer = new ResizeObserver(place);
+    observer.observe(nav);
+    return () => { cancelAnimationFrame(enable); observer.disconnect(); };
+  }, [activeView]);
+
   useLayoutEffect(() => {
     const root = document.querySelector(".workspace-shell");
     if (!root || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
@@ -187,12 +227,12 @@ function Workspace() {
           clearProps: "transform",
         }, "-=0.16");
 
-      gsap.utils.toArray(".proposal-card, .status-strip, .new-meeting-button, .workspace-nav button, .view-toggle, .icon-button")
+      // Sidebar nav items animate in CSS (label grows, highlight slides), so they are not listed here.
+      gsap.utils.toArray(".proposal-card, .status-strip, .new-meeting-button, .view-toggle, .icon-button")
         .forEach((element) => {
           const target = element;
-          const isNavItem = target.closest(".workspace-nav");
           const lift = target.classList.contains("proposal-card") ? -5 : 0;
-          const hoverScale = isNavItem ? 1 : target.classList.contains("proposal-card") ? 1.01 : 1;
+          const hoverScale = target.classList.contains("proposal-card") ? 1.01 : 1;
           const onEnter = () => {
             gsap.to(target, { y: lift, scale: hoverScale, duration: 0.22, ease: "power2.out", overwrite: true });
           };
@@ -316,7 +356,6 @@ function Workspace() {
       setTranscriptRuns(actionState.transcriptRuns || []);
       const mergedProjects = projectItems || actionState.projects || wsData?.projects || [];
       setProjects(mergedProjects);
-      setDisplayNameDraft(wsData?.user?.displayName || "");
     } catch (requestError) {
       if (requestError.response?.status === 403) {
         logoutHandle();
@@ -352,6 +391,13 @@ function Workspace() {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         loadActions();
+        // Pick up other people's renamed display names (meeting hosts, member labels).
+        workspaceApiCall()
+          .then(({ data }) => {
+            if (!data?.memberDirectory) return;
+            setWorkspace((prev) => (prev ? { ...prev, memberDirectory: data.memberDirectory } : prev));
+          })
+          .catch(() => {});
       }
     }, 10000);
     return () => window.clearInterval(timer);
@@ -480,9 +526,17 @@ function Workspace() {
     }),
   [scopedTasks, projectsById, query]);
 
+  // List mode splits tasks into "To-do" (anything not completed) and "Completed".
+  const todoTasks = useMemo(() => filteredTasks.filter((task) => task.status !== "completed"), [filteredTasks]);
+  const doneTasks = useMemo(() => filteredTasks
+    .filter((task) => task.status === "completed")
+    .sort((a, b) => String(b.completedAt || b.updatedAt || "").localeCompare(String(a.completedAt || a.updatedAt || ""))),
+  [filteredTasks]);
+  const visibleTasks = taskTab === "done" ? doneTasks : todoTasks;
+
   // Tasks: delete is allowed for the task owner or the project owner (server flag canManage).
-  const taskRows = useMemo(() => filteredTasks.map((task) => ({ id: task.id, isHost: task.canManage !== false })),
-    [filteredTasks]);
+  const taskRows = useMemo(() => visibleTasks.map((task) => ({ id: task.id, isHost: task.canManage !== false })),
+    [visibleTasks]);
   useEffect(() => {
     setSelectedTaskIds((current) => (current.size ? pruneSelection(current, taskRows) : current));
   }, [taskRows]);
@@ -563,44 +617,6 @@ function Workspace() {
     setShowNewMeeting(true);
   };
 
-  const handleSaveDisplayName = async (event) => {
-    event?.preventDefault();
-    const trimmed = displayNameDraft.trim();
-    if (trimmed === (workspace?.user?.displayName || "")) {
-      setEditingName(false);
-      return;
-    }
-    if (trimmed.length < 2) {
-      setError(t("Display name must be at least 2 characters."));
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      const res = await updateProfileApiCall({ displayName: trimmed });
-      const updatedName = res.data?.displayName || trimmed;
-      setWorkspace((prev) =>
-        prev
-          ? {
-              ...prev,
-              user: { ...prev.user, displayName: updatedName },
-              memberDirectory: upsertDirectoryDisplayName(
-                prev.memberDirectory,
-                prev.user?.emailId,
-                updatedName,
-              ),
-            }
-          : prev,
-      );
-      setEditingName(false);
-      notify(i18nT("Display name updated to \"{updatedName}\".", { updatedName }));
-    } catch (err) {
-      setError((err.response?.data?.msg ? tServer(err.response.data.msg) : t("Unable to update display name.")));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleToggleTaskStatus = async (task, nextStatus) => {
     setError("");
     try {
@@ -612,14 +628,30 @@ function Workspace() {
     }
   };
 
-  const handleAssignTaskProject = async (task, nextProjectId) => {
+  // Round check button: play the exit animation first, then move the task to the other tab.
+  const startTaskExit = (task) => {
+    if (leavingTaskRef.current.has(task.id)) return;
+    leavingTaskRef.current.add(task.id);
+    setLeavingTaskIds(new Set(leavingTaskRef.current));
+    // Fallback in case animationend never fires (e.g. the row is unmounted mid-animation).
+    window.setTimeout(() => finishTaskExit(task), 1600);
+  };
+  const finishTaskExit = async (task) => {
+    if (!leavingTaskRef.current.has(task.id)) return;
+    leavingTaskRef.current.delete(task.id);
+    setLeavingTaskIds(new Set(leavingTaskRef.current));
+    const nextStatus = task.status === "completed" ? "open" : "completed";
+    const now = new Date().toISOString();
+    setTasks((list) => list.map((row) => (row.id === task.id
+      ? { ...row, status: nextStatus, completedAt: nextStatus === "completed" ? now : null, updatedAt: now }
+      : row)));
     setError("");
     try {
-      await updateTaskItem(task.id, { projectId: nextProjectId || null });
+      await updateTaskItem(task.id, { status: nextStatus });
       await loadActions();
-      notify(nextProjectId ? "Task linked to project." : "Task moved to personal workspace.");
     } catch (err) {
       setError(actionsError(err));
+      await loadActions().catch(() => {});
     }
   };
 
@@ -748,13 +780,9 @@ function Workspace() {
   };
 
 
-  const signedInName =
-    workspace?.user?.displayName ||
-    lookupDirectoryName(memberDirectory, workspace?.user?.emailId) ||
-    (workspace?.user?.emailId ? workspace.user.emailId.split("@")[0] : "Loading account");
-
   const taskModeSwitch = (
-    <div className="task-mode-switch" role="group" aria-label={t("Task view")}>
+    <div className="task-mode-switch" role="group" aria-label={t("Task view")} ref={modeSwitchRef}>
+      <span className="seg-pill" aria-hidden="true" />
       <button type="button" aria-pressed={taskMode === "list"} className={taskMode === "list" ? "active" : ""}
         onClick={() => showTaskMode("list")}>
         <FiList /> {t("List")}
@@ -771,39 +799,13 @@ function Workspace() {
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
         <div className="workspace-brand">
-          <div className="brand-mark"><FiActivity /></div>
-          <div><strong>{t("Connect")}</strong><span>{t("Meeting Intelligence")}</span></div>
+          {/* Same "M" mark as the sign-in page. */}
+          <div className="brand-mark-m" aria-hidden="true">M</div>
+          <strong className="workspace-brand-name">Meeting Intelligence</strong>
         </div>
 
         <div className="workspace-project">
-          {editingName ? (
-            <form onSubmit={handleSaveDisplayName}>
-              <input
-                autoFocus
-                className="sidebar-name-input"
-                aria-label={t("Display name")}
-                maxLength={80}
-                disabled={saving}
-                value={displayNameDraft}
-                onChange={(e) => setDisplayNameDraft(e.target.value)}
-                onBlur={() => handleSaveDisplayName()}
-                onKeyDown={(e) => { if (e.key === "Escape") setEditingName(false); }}
-              />
-            </form>
-          ) : (
-            <span
-              className="sidebar-name"
-              title={t("Double-click to rename")}
-              onDoubleClick={() => {
-                setDisplayNameDraft(workspace?.user?.displayName || signedInName);
-                setEditingName(true);
-              }}
-            >
-              {signedInName}
-            </span>
-          )}
-
-          <div style={{ marginTop: 14 }}>
+          <div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span className="eyebrow">{t("PROJECT SCOPE")}</span>
               <button
@@ -814,23 +816,18 @@ function Workspace() {
                 {t("Manage")}
               </button>
             </div>
-            <select
-              aria-label={t("Workspace project filter")}
-              className="sidebar-scope-select"
+            <ProjectScopeDropdown
+              projects={projects}
               value={selectedProjectId}
-              onChange={(e) => handleSelectProject(e.target.value)}
-            >
-              <option value="">{t("All projects (")}{projects.length})</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({(p.members || []).length})
-                </option>
-              ))}
-            </select>
+              onChange={handleSelectProject}
+              allLabel={t("All projects (")}
+              ariaLabel={t("Workspace project filter")}
+            />
           </div>
         </div>
 
-        <nav className="workspace-nav" aria-label={t("Workspace views")}>
+        <nav className="workspace-nav" aria-label={t("Workspace views")} ref={navRef}>
+          <span className="nav-indicator" aria-hidden="true" ref={navIndicatorRef} />
           {[
             ["Projects", FiFolder, projects.length],
             ["Tasks", FiCheckCircle, openTasksCount],
@@ -840,10 +837,10 @@ function Workspace() {
             <button
               key={label}
               className={activeView === label ? "active" : ""}
+              aria-current={activeView === label ? "page" : undefined}
               onClick={() => selectView(label)}
             >
-              <Icon />
-              <span>{t(label)}</span>
+              <span className="nav-label"><Icon /><span>{t(label)}</span></span>
               {count ? <b>{count}</b> : null}
             </button>
           ))}
@@ -961,25 +958,17 @@ function Workspace() {
         ) : activeView === "Tasks" ? (
           <>
             {taskModeSwitch}
-            <section className="status-strip">
-              <div className="status-intro">
-                <span className={`live-pulse ${openTasksCount ? "" : "offline"}`} />
-                <div>
-                  <strong>{openTasksCount ? `${openTasksCount} open tasks in progress` : i18nT("All tasks clear")}</strong>
-                </div>
-              </div>
-              <div className="status-metric"><span>{t("OPEN")}</span><strong>{openTasksCount}</strong></div>
-              <div className="status-metric">
-                <span>{t("COMPLETED")}</span>
-                <strong>{scopedTasks.filter((t) => t.status === "completed").length}</strong>
-              </div>
-              <button className="open-meeting" onClick={() => openNewTaskModal()}><FiPlus /> {t("Add task")}</button>
-            </section>
-
             <div className="content-toolbar">
-              <div>
-                <h2>{t("Tasks")}</h2>
-                <span className="section-count">{filteredTasks.length} {t("records")}</span>
+              <div className="task-tabs" role="tablist" aria-label={t("Task status")} ref={taskTabsRef}>
+                <span className="seg-pill" aria-hidden="true" />
+                <button type="button" role="tab" aria-selected={taskTab === "todo"}
+                  className={taskTab === "todo" ? "active" : ""} onClick={() => setTaskTab("todo")}>
+                  {t("To-do")} <span className="task-tab-count">{todoTasks.length}</span>
+                </button>
+                <button type="button" role="tab" aria-selected={taskTab === "done"}
+                  className={taskTab === "done" ? "active" : ""} onClick={() => setTaskTab("done")}>
+                  {t("Completed")} <span className="task-tab-count">{doneTasks.length}</span>
+                </button>
               </div>
               <div className="toolbar-controls">
                 <label className="search-field">
@@ -999,120 +988,80 @@ function Workspace() {
               </div>
             </div>
 
-            <div className="proposal-grid">
-              {filteredTasks.map((task) => {
-                const proj = task.projectId ? projectsById[task.projectId] : null;
+            <ul className="task-rows" key={taskTab}>
+              {visibleTasks.map((task) => {
                 const canManageTask = task.canManage !== false;
                 const taskChecked = selectedTaskIds.has(task.id);
+                const isDone = task.status === "completed";
+                const leaving = leavingTaskIds.has(task.id);
                 return (
-                  <article className={`proposal-card ${task.status === "completed" ? "approved" : ""} ${taskChecked ? "is-selected" : ""}`} key={task.id}>
-                    <div className="proposal-topline" style={{ gap: 6, flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        {selectingTasks && (
-                          <SelectBox checked={taskChecked} disabled={!canManageTask}
-                            disabledHint={i18nT("Only the task creator or project owner can delete this")}
-                            onToggle={() => setSelectedTaskIds((current) => toggleId(current, task.id))} />
-                        )}
-                        <span className={`type-pill ${task.status === "completed" ? "blue" : task.status === "cancelled" ? "orange" : "purple"}`}>
-                          {(task.status || "open").toUpperCase()}
+                  <li key={task.id}
+                    className={`task-row-wrap ${leaving ? "is-leaving" : ""}`}
+                    onAnimationEnd={(e) => { if (e.animationName === "task-row-collapse") finishTaskExit(task); }}>
+                    <div className="task-row-clip">
+                    <div className={`task-row ${isDone ? "is-done" : ""} ${taskChecked ? "is-selected" : ""}`}>
+                      {selectingTasks && (
+                        <SelectBox checked={taskChecked} disabled={!canManageTask}
+                          disabledHint={i18nT("Only the task creator or project owner can delete this")}
+                          onToggle={() => setSelectedTaskIds((current) => toggleId(current, task.id))} />
+                      )}
+                      <button type="button" className="task-check" disabled={leaving}
+                        onClick={() => startTaskExit(task)}
+                        aria-label={isDone ? t("Mark as not done") : t("Mark as done")}
+                        title={isDone ? t("Mark as not done") : t("Mark as done")}>
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
+                      </button>
+                      <div className="task-row-main">
+                        <strong className="task-row-title">{task.title}</strong>
+                        <span className="task-row-dates">
+                          {isDone ? (
+                            <span>{t("Completed:")} {formatMeetingTime(task.completedAt || task.updatedAt)}</span>
+                          ) : (
+                            <>
+                              <span>{t("Created:")} {formatMeetingTime(task.createdAt)}</span>
+                              <span className={task.deadline && new Date(task.deadline) < new Date() ? "is-overdue" : ""}>
+                                {t("Due:")} {task.deadline ? formatMeetingTime(task.deadline) : i18nT("No deadline")}
+                              </span>
+                            </>
+                          )}
                         </span>
-                        {proj && (
-                          <span className="type-pill blue" title={i18nT("Project: {name}", { name: proj.name })}>
-                            📁 {proj.name}
-                          </span>
-                        )}
-                        {task.isShared && (
-                          <span className="type-pill orange" title={t("Approved by meeting host and synced to you")}>
-                            {t("SYNCED FROM HOST")}
-                          </span>
-                        )}
                       </div>
-                      <div className="card-topline-end">
-                        <span className="proposal-id">v{task.version || 1}</span>
-                        {!selectingTasks && canManageTask && (
-                          <button type="button" className="card-delete-button" disabled={deletingTasks}
-                            onClick={() => deleteTasks([task.id])} title={t("Delete task (can be undone for a few seconds)")}
-                            aria-label={t("Delete task")}>
-                            <FiTrash2 />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <h3>{task.title}</h3>
-                    <p className="proposal-detail">
-                      {task.description || i18nT("Approved workspace deliverable.")}
-                    </p>
-                    <div className="evidence">
-                      <FiClock />
-                      <div>
-                        <q>{t("Deadline:")} {task.deadline ? formatDate(task.deadline) : i18nT("No deadline specified")}</q>
-                        <small>
-                          {t("Assignee:")} {task.owner || i18nT("Unassigned")} {t("· Approved:")} {formatDate(task.createdAt || task.updatedAt)}
-                        </small>
-                      </div>
-                    </div>
-                    <div className="proposal-meta" style={{ flexWrap: "wrap", gap: 8 }}>
-                      <span>{task.sourceRunId ? i18nT("Source: Transcript lab") : i18nT("Source: Manual")}</span>
-                      {canManageTask && projects.length > 0 && (
-                        <select
-                          aria-label={t("Assign task project")}
-                          value={task.projectId || ""}
-                          onChange={(e) => handleAssignTaskProject(task, e.target.value)}
-                          style={{
-                            border: "1px solid #dfe4ed",
-                            borderRadius: 5,
-                            padding: "2px 6px",
-                            fontSize: 10,
-                            background: "#f8fafc",
-                            color: "#334155",
-                          }}
-                        >
-                          <option value="">{t("Personal (no project)")}</option>
-                          {projects.map((p) => (
-                            <option key={p.id} value={p.id}>{p.name}</option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                    <div className="card-actions" style={{ flexWrap: "wrap" }}>
-                      {task.deadline && (
-                        <button className="cancel-button" onClick={() => showTaskMode("calendar")}>
-                          {t("View on calendar")}
-                        </button>
-                      )}
-                      {canManageTask && task.status !== "cancelled" && (
-                        <button className="cancel-button" onClick={() => handleToggleTaskStatus(task, "cancelled")}>
-                          {t("Cancel")}
-                        </button>
-                      )}
-                      {task.status !== "completed" ? (
-                        <button className="approve-button" onClick={() => handleToggleTaskStatus(task, "completed")}>
-                          {t("Mark done")}
-                        </button>
-                      ) : (
-                        <button className="approve-button" onClick={() => handleToggleTaskStatus(task, "open")}>
-                          {t("Reopen")}
+                      {!selectingTasks && canManageTask && (
+                        <button type="button" className="card-delete-button task-row-delete" disabled={deletingTasks || leaving}
+                          onClick={() => deleteTasks([task.id])} title={t("Delete task (can be undone for a few seconds)")}
+                          aria-label={t("Delete task")}>
+                          <FiTrash2 />
                         </button>
                       )}
                     </div>
-                  </article>
+                    </div>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
 
-            {!filteredTasks.length && (
+            {!visibleTasks.length && (
               <section className="empty-state-panel">
                 <div className="empty-icon"><FiCheckCircle /></div>
-                <h2>{t("No tasks yet")}</h2>
-                <p>{t("Approved AI suggestions and tasks you add show up here.")}</p>
-                <div style={{ display: "inline-flex", gap: 10 }}>
-                  <button className="new-meeting-button" onClick={() => selectView("Projects")}>
-                    <FiFolder /> {t("Configure Project")}
-                  </button>
-                  <button className="new-meeting-button" onClick={() => openNewTaskModal()}>
-                    <FiPlus /> {t("Create task manually")}
-                  </button>
-                </div>
+                {taskTab === "done" ? (
+                  <>
+                    <h2>{t("No completed tasks yet")}</h2>
+                    <p>{t("Tick the circle next to a task to move it here.")}</p>
+                  </>
+                ) : (
+                  <>
+                    <h2>{t("Nothing to do")}</h2>
+                    <p>{t("Approved AI suggestions and tasks you add show up here.")}</p>
+                    <div style={{ display: "inline-flex", gap: 10 }}>
+                      <button className="new-meeting-button" onClick={() => selectView("Projects")}>
+                        <FiFolder /> {t("Configure Project")}
+                      </button>
+                      <button className="new-meeting-button" onClick={() => openNewTaskModal()}>
+                        <FiPlus /> {t("Create task manually")}
+                      </button>
+                    </div>
+                  </>
+                )}
               </section>
             )}
           </>
@@ -1184,7 +1133,12 @@ function Workspace() {
                     <p className="proposal-detail">{t("Host:")} {ownerLabel}</p>
                     <p className="meeting-card-date"><FiCalendar /> {formatMeetingTime(meeting.createdAt)}</p>
                     <div className="proposal-meta">
-                      <span><span className="avatar avatar-violet">{initials(ownerLabel)}</span>{ownerLabel}</span>
+                      <span className="meeting-host">
+                        <UserAvatar email={meeting.owner?.emailId} name={ownerLabel} size={22}
+                          avatarVersion={memberDirectory[String(meeting.owner?.emailId || "").toLowerCase()]?.avatarVersion}
+                          profileColor={memberDirectory[String(meeting.owner?.emailId || "").toLowerCase()]?.profileColor} />
+                        {ownerLabel}
+                      </span>
                       <span><FiUsers />{count} {t("/ 6 participants")}</span>
                     </div>
                     <div className="card-actions" style={{ flexWrap: "wrap" }}>

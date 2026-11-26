@@ -1,0 +1,6 @@
+/* Camera off: avatar on the person's profile colour (set in the profile card). */
+.video-tile-placeholder.has-profile-color{inset:0;justify-content:center;padding:0;background:var(--tile-color)}
+.video-tile-placeholder .user-avatar.video-tile-avatar{box-shadow:0 0 0 3px rgb(255 255 255 / .85),0 10px 26px rgb(0 0 0 / .35)}
+.video-tile.is-speaking .video-tile-placeholder .user-avatar.video-tile-avatar{box-shadow:0 0 0 3px #22c55e,0 0 0 8px rgb(34 197 94 / .28),0 10px 26px rgb(0 0 0 / .35)}
+.video-tile-placeholder.has-profile-color .video-tile-status{color:rgb(255 255 255 / .85);text-shadow:0 1px 3px rgb(0 0 0 / .45)}
+.video-tile-placeholder.has-profile-color.is-light .video-tile-status{color:rgb(17 24 39 / .8);text-shadow:none}

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Crown, MessageCircle, X } from "lucide-react";
 import { useT } from "../../i18n/I18nProvider";
 import { transferAdmin, projectsError } from "../../service/projectsApi";
-import { initialsOf, dmConversationId } from "../comms/commsModel.mjs";
+import { dmConversationId } from "../comms/commsModel.mjs";
+import UserAvatar from "../shell/UserAvatar";
 
 /**
  * Who is in the project. Only the Admin is labelled; the Admin also sees pending invitations and can
@@ -41,7 +43,8 @@ export default function ProjectMembersDialog({ project, myEmail, onClose, onMess
     const isMe = String(member.email || "").toLowerCase() === myEmail;
     return (
       <div key={member.id || member.email} className="member-row">
-        <span className="chat-avatar">{initialsOf(member.name)}</span>
+        <UserAvatar email={member.email} name={member.name} avatarVersion={member.avatarVersion}
+          profileColor={member.profileColor} size={36} />
         <span className="member-row-main">
           <strong>
             {member.name}{isMe ? ` ${t("(You)")}` : ""}
@@ -79,8 +82,10 @@ export default function ProjectMembersDialog({ project, myEmail, onClose, onMess
     );
   };
 
-  return (
-    <div className="workspace-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  // Portal to <body>: .workspace-view-content has will-change:transform, which would otherwise
+  // trap this fixed backdrop inside the content block instead of dimming the whole page.
+  return createPortal(
+    <div className="workspace-modal-backdrop beside-sidebar" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="meeting-modal" role="dialog" aria-label={t("Members")}>
         <button type="button" className="modal-close" onClick={onClose} aria-label={t("Close")}><X size={17} /></button>
         <h2>{t("Members")} · {project.name}</h2>
@@ -93,6 +98,7 @@ export default function ProjectMembersDialog({ project, myEmail, onClose, onMess
         </div>
         {error && <p className="chat-error" role="alert">{error}</p>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
