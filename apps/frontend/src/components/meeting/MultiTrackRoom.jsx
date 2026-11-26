@@ -25,7 +25,7 @@ export default function MultiTrackRoom(){
   const [downloadMeeting,setDownloadMeeting]=useState(null);
   const liveProposals=useLiveProposals(socket,meetingId,Boolean(joined&&status?.operator));
   const proposalCards=sortedCards(liveProposals.state);
-  const latestSummary=liveProposals.state.runs.find(run=>run.externalInference==='GEMINI_COMPLETED'&&run.summary)?.summary;
+  const latestSummary=liveProposals.state.runs.find(run=>['LLM_COMPLETED','GEMINI_COMPLETED'].includes(run.externalInference)&&run.summary)?.summary;
   const seekS01Segment=segmentId=>{
     if(!segmentId)return;
     const el=document.querySelector(`[data-segment-id="${CSS.escape(segmentId)}"]`);
@@ -207,7 +207,7 @@ export default function MultiTrackRoom(){
             Policy: <strong>{liveProposals.state.status?.policy||'FINAL_ONLY'}</strong> ·
             S01 Segments: <strong>{liveProposals.state.status?.segmentCount??0}</strong> ({liveProposals.state.status?.pendingSegments??0} pending) ·
             Snapshot: <strong>{liveProposals.state.status?.snapshotStatus||'PARTIAL'}</strong> ·
-            Gemini: <strong>{liveProposals.state.status?.externalInference||'NOT_VERIFIED'}</strong> ·
+            LLM: <strong>{liveProposals.state.status?.externalInference||'NOT_VERIFIED'}</strong> ·
             Receipt: <strong data-testid="ml-receipt-status">{liveProposals.state.status?.lastReceipt?.delivery_status||exchangesMeta?.ml_integration_gate||'PENDING'}</strong>
           </p>
           {liveProposals.state.status?.lastError&&(
@@ -241,7 +241,7 @@ export default function MultiTrackRoom(){
               </button>
             </div>
           )}
-          {latestSummary&&!privacyMask&&<p aria-label="Gemini summary">{latestSummary}</p>}
+          {latestSummary&&!privacyMask&&<p aria-label="LLM summary">{latestSummary}</p>}
           {proposalCards.length===0?(
             <p>No live proposals yet. Tasks and events are never auto-applied without host approval.</p>
           ):(

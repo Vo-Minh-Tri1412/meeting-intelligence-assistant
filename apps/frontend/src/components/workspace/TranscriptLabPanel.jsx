@@ -160,7 +160,7 @@ export default function TranscriptLabPanel({
         </div>
 
         <p className="text-xs leading-relaxed text-slate-500">
-          {t("Bypass microphone & ASR noise to independently evaluate Gemini’s reasoning summary and 6-operation proposals on gold transcripts (QMSum, AMI, MeetingBank, or bilingual meeting notes). Active workspace tasks (")}{tasks.filter((t) => t.status !== "cancelled").length}{t(") and scheduled events (")}{events.filter((e) => e.status !== "cancelled").length}{t(") are automatically passed as context.")}
+          {t("Analyze a prepared transcript with the deep profile. Active workspace tasks (")}{tasks.filter((t) => t.status !== "cancelled").length}{t(") and scheduled events (")}{events.filter((e) => e.status !== "cancelled").length}{t(") are automatically passed as context.")}
         </p>
 
         <div className="flex flex-wrap gap-2">
@@ -219,7 +219,7 @@ export default function TranscriptLabPanel({
 
         <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-900">
           <span className="inline-flex items-center gap-1.5 font-semibold">
-            <Brain size={14} className="text-indigo-700" /> {t("Gemini 3.5 Flash · HIGH Thinking (non-lite locked)")}
+            <Brain size={14} className="text-indigo-700" /> {t("Deep profile · high thinking")}
           </span>
           {runProjectId && (
             <span className="font-medium text-indigo-700">
@@ -257,7 +257,7 @@ export default function TranscriptLabPanel({
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow hover:bg-indigo-700 disabled:opacity-60"
           >
             <Play size={14} />
-            {busy ? i18nT("Running Gemini reasoning…") : i18nT("Run Gemini analysis")}
+            {busy ? i18nT("Analyzing transcript…") : i18nT("Analyze transcript")}
           </button>
         </div>
 
@@ -292,9 +292,9 @@ export default function TranscriptLabPanel({
             <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-indigo-50 text-indigo-600">
               <Brain size={24} />
             </div>
-            <h3 className="text-base font-bold text-slate-900">{t("Ready to inspect Gemini reasoning & proposals")}</h3>
+            <h3 className="text-base font-bold text-slate-900">{t("Review analysis and proposals")}</h3>
             <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
-              {t("Pick one of the benchmark presets on the left or paste any transcript, then click")} <strong>{t("Run Gemini analysis")}</strong> {t("to see step-by-step model reasoning and interactive action proposals.")}
+              {t("Pick one of the benchmark presets on the left or paste any transcript, then click")} <strong>{t("Analyze transcript")}</strong> {t("to review the summary and proposed actions.")}
             </p>
           </div>
         ) : (

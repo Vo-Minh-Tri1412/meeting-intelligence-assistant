@@ -1,4 +1,4 @@
-"""One audio-analysis request: authoritative transcript, then an explicit Gemini call."""
+"""One audio-analysis request: authoritative transcript, then an explicit LLM call."""
 
 import json
 import threading
@@ -13,7 +13,11 @@ from meeting_audio.application.wav_transcription import transcribe_wav
 from meeting_audio.settings import AudioSettings
 from meeting_contracts.models.proposals import ProposalBatch
 from meeting_contracts.models.transcript import TranscriptSegment
-from meeting_intelligence.adapters.llm.providers.proposals import GeminiProposalAnalyzer
+from meeting_intelligence.adapters.llm.providers.deepseek import DeepSeekProposalAnalyzer
+from meeting_intelligence.adapters.llm.providers.proposals import (
+    GeminiProposalAnalyzer,
+    StructuredProposalAnalyzer,
+)
 from meeting_intelligence.ports.chat import AgentError
 from meeting_intelligence.settings import AgentSettings, ProfileName
 
@@ -36,12 +40,15 @@ class AudioAnalysisResult(BaseModel):
     participants: list[str] | None = None
 
 
-def gemini_agent(profile: ProfileName) -> GeminiProposalAnalyzer:
-    return GeminiProposalAnalyzer(AgentSettings(), profile)
+def proposal_agent(profile: ProfileName) -> StructuredProposalAnalyzer:
+    settings = AgentSettings()
+    if settings.profile(profile).provider == "deepseek":
+        return DeepSeekProposalAnalyzer(settings, profile)
+    return GeminiProposalAnalyzer(settings, profile)
 
 
 class AudioAnalysisService:
-    def __init__(self, transcriber=None, agent_factory=gemini_agent, audio_settings=None):
+    def __init__(self, transcriber=None, agent_factory=proposal_agent, audio_settings=None):
         self.audio_settings = audio_settings or AudioSettings()
         self._transcribe = transcriber or partial(transcribe_wav, settings=self.audio_settings)
         self._agent_factory = agent_factory

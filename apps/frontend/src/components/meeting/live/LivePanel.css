@@ -25,6 +25,8 @@
 .meeting-insight p { margin: 0; font-size: 13px; line-height: 1.5; white-space: pre-line; }
 .meeting-insight section + section { border-top: 1px solid var(--mt-border); padding-top: 10px; }
 .meeting-insight .meeting-insight-meta { color: var(--mt-text-muted); font-size: 12px; }
+.project-advice-sources { display: grid; gap: 5px; font-size: 13px; }
+.project-advice-sources a { text-decoration: underline; text-underline-offset: 2px; }
 .meeting-recap-sources { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .meeting-recap-sources button { color: inherit; font-size: 12px; background: none; border: 0; padding: 2px; cursor: pointer; text-decoration: underline; }
 .live-count, .live-badge { background: rgb(var(--mia-accent)); color: rgb(var(--mia-accent-content)); border-radius: 999px; font-size: 10px; font-weight: 700; padding: 1px 6px; }

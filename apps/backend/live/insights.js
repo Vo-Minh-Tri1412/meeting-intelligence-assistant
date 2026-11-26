@@ -1,4 +1,5 @@
 import { collectVoiceRequests } from "./voiceRequest.js";
+import { mentionsProjectDocument } from "../projects/documentQuery.js";
 
 const RECAP_INTERVAL_MS = 60_000;
 const LATE_JOIN_MS = 120_000;
@@ -66,6 +67,7 @@ function resolveRecap(output, byId, agenda, newSegments) {
 
 export function createMeetingInsights({
   store, readTranscript, isActive, isOpen, canPersist = async () => true, runJob, emit, loadContext, canReadProject,
+  searchDocuments = () => [],
   now = Date.now, recapIntervalMs = RECAP_INTERVAL_MS, tickMs = 1000,
   report = ({ mode, status, elapsedMs }) => console.info(`[meeting-insights] ${mode} ${status} ${elapsedMs}ms`),
 }) {
@@ -195,6 +197,20 @@ export function createMeetingInsights({
       if (!request.question || closed || !isOpen(room.meetingId)) return;
 
       const context = await loadContext(room.meetingId);
+      const audience = { projectId: context.projectId, audience: context.audience };
+      const wantsDocuments = mentionsProjectDocument(request.question);
+      const evidence = wantsDocuments && context.projectId
+        ? await searchDocuments(context.projectId, request.question)
+        : [];
+      const insufficient = () => publishAdvice(room, {
+        ...record, ...audience, version: record.version + 1, status: "clarification",
+        answer: frozen.outputLanguage === "en"
+          ? "I couldn't verify an answer from the project documents available to this room. Can you name the file or section?"
+          : "Mình chưa tìm được căn cứ trong tài liệu dự án mà phòng này có thể xem. Bạn có thể nêu tên tệp hoặc mục cần xem không?",
+        directions: [],
+      });
+      if (wantsDocuments && !evidence.length) return await insufficient();
+
       const excluded = new Set(request.segmentIds);
       const output = await infer("project_advice", {
         question: request.question,
@@ -205,10 +221,27 @@ export function createMeetingInsights({
         workspace: context.workspace,
         outputLanguage: frozen.outputLanguage,
         partial: frozen.partial,
+        ...(wantsDocuments ? {
+          documentEvidence: evidence.map(({ chunkId, name, kind, start, end, text }) => ({
+            id: chunkId, name, kind, start, end, text,
+          })),
+        } : {}),
       });
+      let citations;
+      if (wantsDocuments && output.kind === "answer") {
+        const byId = new Map(evidence.map((source) => [source.chunkId, source]));
+        const ids = Array.isArray(output.source_ids) ? [...new Set(output.source_ids)] : [];
+        if (!ids.length || ids.some((id) => !byId.has(id))) return await insufficient();
+        citations = ids.map((id) => {
+          const { documentId, name, kind, start, end } = byId.get(id);
+          return { id, documentId, name, kind, start, end, projectId: context.projectId };
+        });
+      }
       await publishAdvice(room, {
-        ...record, version: record.version + 1, status: output.kind,
-        answer: output.answer, directions: output.directions, projectId: context.projectId, audience: context.audience,
+        ...record, ...audience, version: record.version + 1, status: output.kind,
+        answer: output.answer,
+        directions: wantsDocuments && output.kind === "clarification" ? [] : output.directions,
+        ...(citations ? { citations } : {}),
       });
     } catch (error) {
       if (error.status === 503 && record) return;

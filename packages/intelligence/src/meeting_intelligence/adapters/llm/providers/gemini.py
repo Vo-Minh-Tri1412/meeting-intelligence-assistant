@@ -12,6 +12,8 @@ from meeting_intelligence.settings import AgentSettings, ProfileName
 class GeminiSession:
     def __init__(self, settings: AgentSettings, profile: ProfileName = "fast") -> None:
         selected = settings.profile(profile)
+        if selected.provider != "gemini":
+            raise AgentError("Select the Gemini provider to use the Gemini adapter.")
         if selected.api_key is None:
             raise AgentError("Thiếu API key. Điền GEMINI_API_KEY trong .env rồi chạy lại.")
         self._model = selected.model

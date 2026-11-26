@@ -1018,7 +1018,7 @@ function MeetingRoom() {
             })()}
           </div>
           <p className="meeting-lobby-sub">
-            {t("Camera and microphone are")} <strong>{t("off by default")}</strong>{t(". Set your display name so teammates and Gemini AI map your voice to")} {selfEmail || i18nT("your Gmail")}.
+            {t("Camera and microphone are")} <strong>{t("off by default")}</strong>{t(". Set your display name so teammates and the AI assistant map your voice to")} {selfEmail || i18nT("your Gmail")}.
           </p>
 
           {error && (
