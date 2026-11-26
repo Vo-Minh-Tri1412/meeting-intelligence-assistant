@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  Bookmark, BookOpen, Check, ClipboardList, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelRight,
+  Bookmark, BookOpen, Captions, Check, ClipboardList, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelRight,
   PhoneOff, Settings, Sparkles, Stethoscope, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { useAuth } from "../../conextAPI/authContext";
@@ -29,7 +29,7 @@ import { activeSpeakersSummary, micPhase, nameFor, participantsView, sharedElaps
 import CallParticipants from "./CallParticipants.jsx";
 import CallDiagnostics from "./CallDiagnostics.jsx";
 import CallResults from "./CallResults.jsx";
-import S02ShadowPanel from "../S02ShadowPanel.jsx";
+import S02ShadowPanel, { S01Comparison } from "../S02ShadowPanel.jsx";
 import "../MeetingRoom.css";
 import "../live/LivePanel.css";
 import "../../comms/comms.css";
@@ -114,6 +114,7 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
   const [needsPassword, setNeedsPassword] = useState(false);
   const [joining, setJoining] = useState(false);
   const [sheet, setSheet] = useState(openDiagnostics ? "diag" : "");
+  const [showS02, setShowS02] = useState(true);
   const [drawer, setDrawer] = useState(null);
   const [focusCardId, setFocusCardId] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -187,14 +188,21 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
     if (fresh.length && prefs.notifications.sound) playChime();
   }, [notifications, prefs.notifications.sound]);
 
-  const layout = callLayout(prefs.meeting.layout);
+  const s02Primary = Boolean(call.status?.s02_primary_enabled);
+  const defaultLayout = callLayout(prefs.meeting.layout);
+  const layout = s02Primary
+    ? { ...defaultLayout, preset: "side", show: { ...defaultLayout.show, script: showS02 } }
+    : defaultLayout;
   const llmVisible = isPanelVisible(layout, "llm", drawer);
   const aiUnread = unseen.length + Number(Boolean(insights.advice && insights.adviceVersion > seenAdviceVersion && !llmVisible));
   useEffect(() => {
     if (llmVisible && insights.advice) setSeenAdviceVersion(insights.adviceVersion);
   }, [llmVisible, insights.advice, insights.adviceVersion]);
   useEffect(() => { if (llmVisible && unseen.length) live.markSeen?.(); }, [llmVisible, unseen.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const updateLayout = useCallback((patch) => updatePrefs({ meeting: { layout: patch } }), [updatePrefs]);
+  const updateLayout = useCallback((patch) => {
+    if (s02Primary && patch.show?.script != null) setShowS02(patch.show.script);
+    updatePrefs({ meeting: { layout: patch } });
+  }, [s02Primary, updatePrefs]);
   const onPanelButton = (name) => {
     const next = togglePanel(layout, name, drawer);
     if (next.patch) updateLayout(next.patch);
@@ -400,6 +408,13 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
   // ---- In the call ------------------------------------------------------------------------------
   const tileCount = Math.min(6, 1 + call.peers.length);
   const panels = {
+    ...(s02Primary && {
+      script: {
+        title: "Transcript S02 · 10 giây",
+        icon: <Captions size={15} />,
+        content: <S02ShadowPanel key={meetingId} origin={call.origin} meetingId={meetingId} primary />,
+      },
+    }),
     llm: {
       title: t("LLM assistant"),
       icon: <Sparkles size={15} />,
@@ -452,7 +467,8 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
       title: t("Diagnostics"),
       body: <>
         <CallDiagnostics status={status} origin={call.origin} meetingId={meetingId} />
-        {isHost && status?.s02_shadow_enabled && (
+        {s02Primary && <S01Comparison key={meetingId} origin={call.origin} meetingId={meetingId} />}
+        {!s02Primary && isHost && status?.s02_shadow_enabled && (
           <S02ShadowPanel key={meetingId} origin={call.origin} meetingId={meetingId} />
         )}
       </>,
@@ -582,6 +598,10 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
             <Sparkles size={18} />
             {aiUnread > 0 && <span className="live-badge">{aiUnread}</span>}
           </button>
+          {s02Primary && <button type="button" className={`ctrl-circle ${showS02 ? "is-active" : ""}`}
+            onClick={() => onPanelButton("script")} aria-pressed={showS02} aria-label="Transcript S02" title="Transcript S02">
+            <Captions size={18} />
+          </button>}
           {insights.enabled && (
             <button type="button" className={`ctrl-circle ${sheet === "recap" ? "is-active" : ""}`}
               onClick={() => setSheet(sheet === "recap" ? "" : "recap")}

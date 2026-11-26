@@ -49,11 +49,12 @@ export class StreamingJournal {
           if(row.status!=='FINAL')throw Error('Shadow accepts only FINAL');
           const {context_sample_start:left,source_sample_start:start,source_sample_end:end,context_sample_end:right}=row;
           if(![left,start,end,right].every(Number.isSafeInteger)||left<0||left>start||start>=end||end>right||right>cursor||
-            end-start>track.s02_shadow_max_seconds*track.sample_rate)
+            end-start>track.s02_shadow_max_seconds*track.sample_rate||
+            (track.s02_shadow_merge_gap_ms&&right-left>track.s02_shadow_max_seconds*track.sample_rate))
             throw Error('Invalid shadow sample bounds');
           Object.assign(record,{
             context_sample_start:row.context_sample_start,context_sample_end:row.context_sample_end,boundary:row.boundary,
-            max_seconds:track.s02_shadow_max_seconds,source_sequence:seq,
+            max_seconds:track.s02_shadow_max_seconds,merge_gap_ms:track.s02_shadow_merge_gap_ms,source_sequence:seq,
             timings:{...dispatch,crop_ready_at_ms:row.crop_ready_at_ms,inference_start_at_ms:row.inference_start_at_ms,
               inference_end_at_ms:row.inference_end_at_ms,journal_write_at_ms:Date.now()},
           });
@@ -248,7 +249,7 @@ export class StreamingWorker {
           const dispatchedAt=Date.now(),arrivalKey=key+':'+item.seq;
           const sourceCommittedAt=chunk?this.arrivals.get(arrivalKey):null;
           const result=await this.call({profile:Boolean(this.store.observe),track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
-            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds}:{}),
+            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds,merge_gap_ms:track.s02_shadow_merge_gap_ms}:{}),
             ...source});
           if(result.error)throw Error(result.error);
           const speechFinalizedThrough=result.finalized;

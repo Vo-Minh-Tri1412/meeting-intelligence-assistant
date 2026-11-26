@@ -2,6 +2,10 @@
 
 The pilot is opt-in. It adds the `live_s02_shadow` QA transcript alongside the normal S01 meeting and ML transcript. The post-meeting S02 path uses the existing sealed-track workflow.
 
+On an isolated Daily backend with transcript access enabled, set `MULTITRACK_S02_SOLO_PRIMARY=true` with Shadow and cap 10 enabled. A one-person Daily room with one microphone slot opens **Transcript S02** for its host. **Diagnostics → S01 · Đối chiếu** shows S01 FINAL. Analyze still reads S01.
+
+The solo mode holds neighboring VAD spans connected by pauses of at most 300 ms. It plans the fewest feasible crops, favoring more acoustic context when two partitions use the same number of crops. It bounds lookahead at 20 seconds, cuts sustained speech before EOF, and limits each model input to 10 seconds including padding. Inference runs independently for each crop. The merge policy is stored on each new track so replay uses the original crop rules.
+
 ## Run
 
 Use a separate capture root, the primary multi-track meeting route, and a Python environment with the installed S02 INT8 bundle.

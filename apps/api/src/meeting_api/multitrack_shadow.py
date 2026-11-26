@@ -14,7 +14,7 @@ from meeting_audio.asr.config import CanonicalASRConfig
 from meeting_audio.asr.contracts import ASRRequest
 from meeting_audio.vad.pipeline.asr_contracts import SpeechSegmentAudio
 from meeting_audio.vad.pipeline.contracts import VADSegment
-from meeting_audio.vad.pipeline.ingest import VADIngestAdapter
+from meeting_audio.vad.pipeline.ingest import SpeechSpan, VADIngestAdapter
 
 from .multitrack_stream import CommittedSourceTrack
 
@@ -51,8 +51,8 @@ class AdaptiveCropSegmenter:
         right = (end - self.history_start) * 4
         return np.frombuffer(self.history[left:right], dtype=np.float32)
 
-    def _choose_split(self, start: int) -> int:
-        limit = start + self.maximum
+    def _choose_split(self, start: int, limit: int | None = None) -> int:
+        limit = start + self.maximum if limit is None else limit
         # Compare 20 ms blocks ending within the last half second. Break
         # equal-energy ties toward the cap to avoid early cuts on flat audio.
         audio = self._audio(limit - CUT_SEARCH, limit).reshape(-1, STEP)
@@ -65,6 +65,9 @@ class AdaptiveCropSegmenter:
             return None
         left = max(self.history_start, start - PADDING) if start == onset else start
         right = min(self.vad.next_sample_index, end + PADDING) if boundary != "FORCED" else end
+        return self._build_crop(start, end, left, right, boundary)
+
+    def _build_crop(self, start, end, left, right, boundary):
         crop = SpeechSegmentAudio(
             segment_id=start,
             segment=VADSegment(start / RATE, end / RATE),
@@ -125,11 +128,99 @@ class AdaptiveCropSegmenter:
             yield from self._ready(True)
 
 
+class MergedCropSegmenter(AdaptiveCropSegmenter):
+    """Plan joined VAD spans with bounded lookahead, then decode each waveform offline."""
+
+    def __init__(self, max_seconds: int, merge_gap_ms: int):
+        super().__init__(max_seconds)
+        self.gap = RATE * merge_gap_ms // 1000
+
+    def _left(self, start: int) -> int:
+        return max(self.history_start, start - PADDING)
+
+    def _emit_group(self, start: int, end: int, boundary: str):
+        left = self._left(start)
+        right = end if boundary == "FORCED" else min(self.vad.next_sample_index, end + PADDING)
+        right = min(right, left + self.maximum)
+        if end > right:
+            raise ValueError("Merged shadow crop exceeds model input cap")
+        return self._build_crop(start, end, left, right, boundary), boundary
+
+    def _forced_end(self, start: int) -> int:
+        limit = self._left(start) + self.maximum
+        return self._choose_split(start, limit)
+
+    def _partition(self, spans, received):
+        # First minimize calls, then favor more acoustic context per voiced sample.
+        best = {len(spans): (0, 0, [])}
+        for i in range(len(spans) - 1, -1, -1):
+            choices = []
+            voiced = 0
+            left = self._left(spans[i].start_sample)
+            for j in range(i, len(spans)):
+                span = spans[j]
+                right = min(received, span.end_sample + PADDING)
+                if j > i and right - left > self.maximum:
+                    break
+                if span.end_sample - left > self.maximum:
+                    break
+                voiced += span.end_sample - span.start_sample
+                calls, score, rest = best[j + 1]
+                choices.append((calls + 1, score - voiced * (min(right, left + self.maximum) - left),
+                                [(spans[i].start_sample, span.end_sample), *rest]))
+            best[i] = min(choices)
+        return best[0][2]
+
+    def _ready(self, eof: bool):
+        active, frontier = self.vad.speech_frontier()
+        received = self.vad.next_sample_index
+        while self.pending:
+            first = self.pending[0]
+            if first.end_sample <= self.handed_off:
+                self.pending.popleft()
+                continue
+            start = max(first.start_sample, self.handed_off)
+            if first.end_sample > self._left(start) + self.maximum:
+                yield self._emit_group(start, self._forced_end(start), "FORCED")
+                continue
+            spans = [SpeechSpan(start, first.end_sample)]
+            for span in list(self.pending)[1:]:
+                if span.start_sample - spans[-1].end_sample > self.gap:
+                    break
+                if span.end_sample > self._left(span.start_sample) + self.maximum:
+                    break
+                spans.append(span)
+            # Keep a linked run until a real pause, or bound lookahead on rapid speech.
+            last = spans[-1].end_sample
+            closed = len(spans) < len(self.pending) or frontier > last + self.gap
+            if not eof and (received < last + PADDING or
+                            (not closed and received - start < 2 * self.maximum)):
+                frontier = min(frontier, start)
+                break
+            for _ in spans:
+                self.pending.popleft()
+            for left, right in self._partition(spans, received):
+                reason = "EOF" if eof and right + PADDING > received else "NATURAL"
+                yield self._emit_group(left, right, reason)
+        if not self.pending and not eof and active is not None:
+            start = max(active, self.handed_off)
+            if received >= self._left(start) + self.maximum:
+                yield self._emit_group(start, self._forced_end(start), "FORCED")
+        self.finalized = received if eof else max(self.handed_off, frontier)
+        cutoff = received if eof else max(self.history_start, self.retired_before, frontier - PADDING)
+        del self.history[:(cutoff - self.history_start) * 4]
+        self.history_start = cutoff
+        if self.buffered_samples > 2 * self.maximum + RATE:
+            raise ValueError("Merged shadow crop retention bound exceeded")
+
+
 class ShadowTrack(CommittedSourceTrack):
     def __init__(self, backend, message):
         super().__init__(message)
         self.backend = backend
-        self.crops = AdaptiveCropSegmenter(message["max_seconds"])
+        cap = message["max_seconds"]
+        merge_gap = message.get("merge_gap_ms")
+        self.crops = MergedCropSegmenter(cap, merge_gap) if merge_gap else AdaptiveCropSegmenter(cap)
 
     def source_index(self, sample: int) -> int:
         return self.origin + min(self.source_cursor, (sample * self.rate + RATE // 2) // RATE)
