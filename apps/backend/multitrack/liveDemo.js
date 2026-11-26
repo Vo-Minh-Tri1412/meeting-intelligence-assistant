@@ -244,17 +244,17 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
     return {id,who,state,journal:streaming.journal(id)};
   }
 
-  async function pullMlSnapshot(id,body={},service={identity:'mia-ml-snapshot-consumer',fixture:false},checkCapacity=()=>()=>{}){
+  async function pullMlSnapshot(id,body={},service={identity:'mia-ml-snapshot-consumer',fixture:false},checkCapacity=()=>()=>{},worker=streaming){
     store.required(id);
-    if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
+    if(worker.storageFailure)throw new CaptureError(worker.storageFailure,503);
     const release=checkCapacity();
-    const journal=streaming.journal(id);
     const exchangeId=randomUUID(),at=Date.now(),started=performance.now();
     const isFixture=isFixtureIdentity(service);
     const queryType=body.since_cursor?'cursor':'window';
     const policy=typeof body.policy==='string'?body.policy:'FINAL_ONLY';
     const waitMs=Number.isSafeInteger(body.wait_ms)?body.wait_ms:0;
     try{
+      const journal=worker.journal(id);
       let result;
       try{
         result=await snapshot(store,journal,id,body,service);
@@ -300,10 +300,10 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
     }
   }
 
-  function confirmMlReceipt(id,receiptBody={},service={identity:'mia-ml-snapshot-consumer',fixture:false}){
+  function confirmMlReceipt(id,receiptBody={},service={identity:'mia-ml-snapshot-consumer',fixture:false},worker=streaming){
     store.required(id);
-    if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
-    const journal=streaming.journal(id);
+    if(worker.storageFailure)throw new CaptureError(worker.storageFailure,503);
+    const journal=worker.journal(id);
     const {exchange_id,request_id,payload_sha256}=receiptBody||{};
     if(typeof exchange_id!=='string'||typeof request_id!=='string'||typeof payload_sha256!=='string')
       throw new CaptureError('exchange_id, request_id and payload_sha256 required',400);

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from meeting_api.multitrack_shadow import RATE, AdaptiveCropSegmenter
+from meeting_api.multitrack_shadow import RATE, AdaptiveCropSegmenter, MergedCropSegmenter
 from meeting_audio.vad.pipeline.ingest import SpeechSpan
 
 
@@ -80,3 +80,46 @@ def test_short_natural_utterance_emits_before_eof_with_context():
     assert crop.crop_start_sample < round(crop.segment.start_time_s * RATE)
     assert crop.crop_end_sample > round(crop.segment.end_time_s * RATE)
     assert not list(segmenter.consume(audio[:0], eof=True))
+
+
+@pytest.mark.parametrize("gap_ms, window_count", [(300, 1), (301, 2)])
+def test_merged_crops_bridge_only_the_configured_pause(gap_ms, window_count):
+    spans = [
+        SpeechSpan(RATE, 2 * RATE),
+        SpeechSpan(2 * RATE + gap_ms * RATE // 1000, 3 * RATE),
+    ]
+
+    class TimedSpeech(OpenSpeech):
+        def feed(self, block, index):
+            super().feed(block, index)
+            return [span for span in spans if index < span.end_sample <= self.next_sample_index]
+
+        def speech_frontier(self):
+            active = next((span.start_sample for span in spans
+                           if span.start_sample <= self.next_sample_index < span.end_sample), None)
+            return active, self.next_sample_index if active is None else active
+
+        def flush(self):
+            return []
+
+    segmenter = MergedCropSegmenter(10, 300)
+    segmenter.vad = TimedSpeech()
+    crops = list(segmenter.consume(np.zeros(4 * RATE, dtype=np.float32)))
+    assert len(crops) == window_count
+    assert all(reason == "NATURAL" for _, reason in crops)
+    assert not list(segmenter.consume(np.empty(0, dtype=np.float32), eof=True))
+
+
+def test_merged_crops_strict_cap_and_continuity_before_eof():
+    segmenter = MergedCropSegmenter(10, 300)
+    segmenter.vad = OpenSpeech()
+    signal = np.full(22 * RATE, 0.5, dtype=np.float32)
+    crops = list(segmenter.consume(signal))
+    assert [reason for _, reason in crops] == ["FORCED", "FORCED"]
+    crops.extend(segmenter.consume(signal[:0], eof=True))
+    cursor = 0
+    for crop, _ in crops:
+        assert crop.crop_start_sample == cursor
+        assert 0 < len(crop.waveform) <= 10 * RATE
+        cursor = crop.crop_end_sample
+    assert cursor == len(signal)

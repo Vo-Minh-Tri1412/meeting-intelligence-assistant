@@ -2,6 +2,12 @@
 
 The pilot is opt-in. It adds the `live_s02_shadow` QA transcript alongside the normal S01 meeting and ML transcript. The post-meeting S02 path uses the existing sealed-track workflow.
 
+On an isolated Daily backend with transcript access enabled, set `MULTITRACK_S02_SOLO_PRIMARY=true` with Shadow and cap 10 enabled. A one-person Daily room with one microphone slot opens **Transcript S02** for its host. **Diagnostics → S01 · Đối chiếu** shows S01 FINAL. Analyze still reads S01.
+
+For the isolated S02-only pilot, also set `MULTITRACK_S02_SOLO_ONLY=true` and create a fresh Daily room with one participant and one microphone slot. Set `LIVE_MEETING_INSIGHTS_ENABLED=true` for automatic recap and configure the existing analysis provider on the isolated backend. Leave `MULTITRACK_S01_PREWARM` off on that backend. The room saves its ASR mode on first connection. Its capture drives only the S02 worker. Both automatic recap and the internal Analyze snapshot consumer read its S02 FINALs. Existing rooms and external S01 snapshot consumers retain their original routing.
+
+The solo mode holds neighboring VAD spans connected by pauses of at most 300 ms. It plans the fewest feasible crops, favoring more acoustic context when two partitions use the same number of crops. It bounds lookahead at 20 seconds, cuts sustained speech before EOF, and limits each model input to 10 seconds including padding. Inference runs independently for each crop. The merge policy is stored on each new track so replay uses the original crop rules.
+
 ## Run
 
 Use a separate capture root, the primary multi-track meeting route, and a Python environment with the installed S02 INT8 bundle.
@@ -33,6 +39,28 @@ The host opens **Diagnostics → S02 Live Shadow · Host QA** on the standard ca
 `POST /pilot/:id/s02-shadow/snapshot` exercises the signed cursor and `FINAL_ONLY` contract as an authenticated host QA consumer. It uses a separate key and keeps unvalidated audio in `unmapped_segments`. Production ML still consumes the existing S01 endpoint. A cutover would require an explicit source contract version, a fresh cursor, client provenance checks and verified clock/coverage handling. The pilot snapshot does not trigger Gemini analysis.
 
 ## Release evidence
+
+Run the accelerated S02-only lab from the repository root with the same native worker environment, a closed single-track 48 kHz float32 capture as source, and the local Ollama `qwen3:4b-instruct` model.
+
+```powershell
+$env:MULTITRACK_RUNTIME_VENV = 'C:/file/meeting-intelligence-assistant/.venv'
+$env:MIA_ASR_MODELS_DIR = 'C:/file/VAD_ASR_Diarization/ASR_Benchmark/Models'
+$room = Get-Content -Raw runtime/host/daily-solo-primary-room.json | ConvertFrom-Json
+node experiments/participant_tracks_phase3_1/s02_solo_soak.mjs "runtime/multitrack/$($room.MeetId)" runtime/host/s02-only-local-125m 7500 20 8
+node experiments/participant_tracks_phase3_1/s02_solo_soak.mjs "runtime/multitrack/$($room.MeetId)" runtime/host/s02-only-local-125m-packed 7500 40 4 1000 60
+node experiments/participant_tracks_phase3_1/s02_solo_soak.mjs "runtime/multitrack/$($room.MeetId)" runtime/host/s02-only-local-125m-coverage 7500 40 3 1000 60 15000
+node experiments/participant_tracks_phase3_1/s02_solo_soak.mjs "runtime/multitrack/$($room.MeetId)" runtime/host/s02-only-125m-pcm100-realtime 7500 1 16 100 0 2000
+```
+
+Use a fresh output directory for each run. The lab runs over loopback, exercises the browser capture controller and AudioWorklet code in a VM audio graph, takes real durable ACKs, and runs S02 and local recap inference. It uses scheduled recorded speech amid silence and advances the recap clock with committed source audio. The simulator paces input at the selected acceleration and caps its own in-flight chunks below the 16-credit browser window by default. It records waits for that cap. The run does not measure Daily media relay, physical microphones, wall-clock duration, or post-meeting Batch.
+
+The first command uses normal 100 ms chunks. The second uses lab-only one-second chunks to reduce disk and IPC pressure. It pauses input when the sampled S02 backlog exceeds 60 source seconds. The third also extends the lab ACK deadline to 15 seconds to verify source coverage and recap after a slow ACK. It counts acknowledgments beyond the browser's normal two-second deadline. Report the three conditions separately.
+
+The fourth command runs at the microphone's wall-clock pace. It uses the 100 ms worklet chunks, 16 credits, the normal 2 s deadline per attempt, and the worklet's normal buffer with no lab throttle. Recorded speech excerpts recur every two minutes with silence between excerpts. This is a solo load profile with real PCM, loopback signaling and a local provider.
+
+`ack-trace.jsonl` records the source sequence, client ACK attempts and round trip, writer queue, validation, PCM file open and write, sync, SQLite commit, time to prepare the server reply, and periodic event loop delay. It contains no samples or recognized text. A retry of an in-flight sequence shares its durable write after the request's authorization and sample identity match. Each successful ACK still follows PCM fsync and index commit.
+
+`result.json` is replaced atomically at checkpoints, on recaps and on completion. `insight.json` stores the latest recap and its inputs. The capture directory holds the PCM index and S02 journal. An interrupted run leaves its committed evidence available and requires a fresh run for a complete acceptance result.
 
 | Gate | Scope |
 |---|---|
