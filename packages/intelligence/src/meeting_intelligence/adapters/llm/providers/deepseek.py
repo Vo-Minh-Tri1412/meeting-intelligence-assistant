@@ -3,7 +3,7 @@
 import logging
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from meeting_intelligence.adapters.llm.providers.proposals import (
     AnalysisConfig,
@@ -12,8 +12,20 @@ from meeting_intelligence.adapters.llm.providers.proposals import (
 from meeting_intelligence.ports.chat import AgentError
 from meeting_intelligence.prompts.meeting import system_instruction
 from meeting_intelligence.settings import AgentSettings, ProfileName
+from meeting_intelligence.tools.definitions.proposals import (
+    LlmLiveProposalEnvelope,
+    LlmProposalEnvelope,
+)
 
 logger = logging.getLogger(__name__)
+JSON_RETRY_INSTRUCTION = (
+    "\nRegenerate the complete response as one JSON object matching the response schema. "
+    "Use concise strings and close every string, array, and object. Return the JSON object alone."
+)
+
+
+class _EmptyOutput(AgentError):
+    """A completed upstream response without a usable text part."""
 
 
 class DeepSeekClient:
@@ -24,7 +36,7 @@ class DeepSeekClient:
         self.last_response_id: str | None = None
         self._model = selected.model
         self._effort = selected.effort
-        self._max_tokens = settings.deepseek_max_output_tokens
+        self._max_tokens = settings.deepseek_output_token_limit(profile)
         self._client = httpx.Client(
             base_url="https://api.deepseek.com",
             headers={"Authorization": f"Bearer {selected.api_key.get_secret_value()}"},
@@ -39,12 +51,13 @@ class DeepSeekClient:
         schema: type[BaseModel] | None = None,
         max_tokens: int | None = None,
     ) -> str:
+        output_limit = max_tokens or self._max_tokens
         payload = {
             "model": self._model,
             "input": prompt,
             "instructions": instruction,
             "reasoning": {"effort": self._effort},
-            "max_output_tokens": max_tokens or self._max_tokens,
+            "max_output_tokens": output_limit,
         }
         if schema is not None:
             payload["text"] = {"format": {
@@ -73,11 +86,18 @@ class DeepSeekClient:
         except ValueError:
             raise AgentError("DeepSeek returned an invalid response.") from None
 
-        if not isinstance(body, dict) or body.get("status") != "completed":
-            raise AgentError(
-                "DeepSeek did not complete the response. Check DEEPSEEK_MAX_OUTPUT_TOKENS "
-                "or analyze a shorter transcript."
-            )
+        if not isinstance(body, dict):
+            raise AgentError("DeepSeek returned an invalid response.")
+        if body.get("status") != "completed":
+            details = body.get("incomplete_details")
+            reason = details.get("reason") if isinstance(details, dict) else None
+            if body.get("status") == "incomplete" and reason == "max_output_tokens":
+                raise AgentError(
+                    f"DeepSeek reached the {output_limit}-token output limit before completing the response."
+                )
+            if body.get("status") == "incomplete" and reason == "content_filter":
+                raise AgentError("DeepSeek filtered the response before it completed.")
+            raise AgentError("DeepSeek did not complete the response.")
         try:
             text = "".join(
                 part["text"]
@@ -87,7 +107,7 @@ class DeepSeekClient:
         except (KeyError, TypeError):
             raise AgentError("DeepSeek returned an invalid response.") from None
         if not text:
-            raise AgentError("DeepSeek returned an empty response. Please retry.")
+            raise _EmptyOutput("DeepSeek returned an empty response. Please retry.")
         self.last_response_id = body.get("id")
         return text
 
@@ -107,12 +127,29 @@ class DeepSeekProposalAnalyzer(StructuredProposalAnalyzer):
         self, prompt: str, *, config: AnalysisConfig | None = None
     ) -> tuple[str, None]:
         config = config or self._config
+        self.last_response_id = None
         self._check_prompt(prompt, config)
-        text = self._client.generate(
-            prompt, config.system_instruction, schema=config.response_schema,
-        )
-        self.last_response_id = self._client.last_response_id
-        return text, None
+        schema = config.response_schema
+        # The common live analyzer validates proposals and checks advisory items individually.
+        validator = LlmProposalEnvelope if schema is LlmLiveProposalEnvelope else schema
+        for retry in (False, True):
+            instruction = config.system_instruction
+            if retry:
+                instruction += JSON_RETRY_INSTRUCTION
+                self._check_prompt(prompt, AnalysisConfig(instruction, schema))
+            try:
+                text = self._client.generate(prompt, instruction, schema=schema)
+                validator.model_validate_json(text)
+            except (_EmptyOutput, ValidationError):
+                if retry:
+                    message = "DeepSeek returned invalid JSON or schema fields after one retry."
+                    raise AgentError(message) from None
+                logger.warning(
+                    "DeepSeek completed with invalid structured output schema=%s", schema.__name__,
+                )
+                continue
+            self.last_response_id = self._client.last_response_id
+            return text, None
 
     def close(self) -> None:
         self._client.close()

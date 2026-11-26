@@ -9,7 +9,7 @@ import sys
 def test_worker_reads_utf8_json_regardless_of_python_pipe_encoding(tmp_path):
     text = "Gửi báo cáo vào thứ Sáu."
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
-    for name in ("GEMINI_API_KEY", "FAST_LLM_API_KEY", "DEEP_LLM_API_KEY"):
+    for name in ("GEMINI_API_KEY", "DEEPSEEK_API_KEY", "FAST_LLM_API_KEY", "DEEP_LLM_API_KEY"):
         env[name] = ""
     result = subprocess.run(
         [sys.executable, "-m", "meeting_api.transcript_job"],
