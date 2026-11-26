@@ -53,3 +53,58 @@
 .card-topline-end{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .meeting-project-tag{font-size:11px;font-weight:700;color:#5b6b85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
 .card-actions .meeting-ended-tag{margin-right:auto;align-self:center}
+
+/* ---- Tasks list: To-do / Completed tabs + one row per task ------------------ */
+.task-mode-switch + .content-toolbar{margin-top:6px}
+.task-tabs{display:inline-flex;gap:4px;padding:4px;background:#fff;border:1px solid #e0e5ee;border-radius:10px}
+.task-tabs button{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:#748198;font-size:13px;font-weight:600;cursor:pointer}
+.task-tabs button:hover{color:#273653}
+.task-tabs button.active{background:rgb(var(--mia-accent) / .1);color:rgb(var(--mia-accent))}
+.task-tab-count{min-width:20px;height:18px;padding:0 6px;border-radius:9px;background:#eef1f6;color:#748198;font-size:11px;line-height:18px;text-align:center}
+.task-tabs button.active .task-tab-count{background:rgb(var(--mia-accent));color:rgb(var(--mia-accent-content))}
+
+.task-rows{list-style:none;margin:0;padding:0}
+.task-row-wrap{display:grid;grid-template-rows:1fr;padding-bottom:8px;animation:task-row-in .28s ease both}
+.task-row-clip{min-height:0}
+.task-row{position:relative;display:flex;align-items:center;gap:14px;padding:13px 16px;background:#fff;border:1px solid #e3e7ef;border-radius:12px;box-shadow:0 1px 2px rgba(15,23,42,.04);transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s ease,border-color .18s ease}
+.task-row:hover{transform:scale(1.015);box-shadow:0 10px 26px rgb(var(--mia-accent) / .13);border-color:rgb(var(--mia-accent) / .28);z-index:1}
+.task-row.is-selected{border-color:rgb(var(--mia-accent));box-shadow:0 0 0 2px rgb(var(--mia-accent) / .18)}
+
+.task-check{flex:0 0 auto;display:grid;place-items:center;width:24px;height:24px;padding:0;border:2px solid rgb(var(--mia-accent));border-radius:50%;background:transparent;color:rgb(var(--mia-accent-content));cursor:pointer;transition:background-color .18s ease,box-shadow .18s ease}
+.task-check svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:16;stroke-dashoffset:16;transition:stroke-dashoffset .25s ease}
+.task-check:hover:not(:disabled){box-shadow:0 0 0 4px rgb(var(--mia-accent) / .14)}
+.task-check:hover:not(:disabled) svg{stroke:rgb(var(--mia-accent));stroke-dashoffset:8}
+.task-row.is-done .task-check{background:rgb(var(--mia-accent))}
+.task-row.is-done .task-check svg{stroke:currentColor;stroke-dashoffset:0}
+.task-check:disabled{cursor:default}
+
+.task-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.task-row-title{font-size:14px;font-weight:700;color:#1f2a44;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-row.is-done .task-row-title{color:#7d889c}
+.task-row-dates{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:#8590a3}
+.task-row-dates .is-overdue{color:#e11d48}
+.task-row-delete{opacity:0;transition:opacity .15s ease}
+.task-row:hover .task-row-delete,.task-row-delete:focus-visible{opacity:1}
+@media (hover:none){.task-row-delete{opacity:1}}
+
+/* Completing: flash → slide right (~0.4s) → fade out → collapse the gap. */
+.task-row-wrap.is-leaving{animation:task-row-collapse 1.2s ease forwards;pointer-events:none}
+.task-row-wrap.is-leaving .task-row{animation:task-row-exit 1.2s cubic-bezier(.4,0,.2,1) forwards}
+.task-row-wrap.is-leaving .task-check{background:rgb(var(--mia-accent))}
+.task-row-wrap.is-leaving .task-check svg{stroke:currentColor;stroke-dashoffset:0}
+.task-row-wrap.is-leaving .task-row.is-done .task-check{background:transparent}
+.task-row-wrap.is-leaving .task-row.is-done .task-check svg{stroke-dashoffset:16}
+
+@keyframes task-row-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes task-row-exit{
+  0%{transform:none;opacity:1;filter:none}
+  10%{transform:scale(1.02);background:rgb(var(--mia-accent-50));border-color:rgb(var(--mia-accent-300));box-shadow:0 0 0 4px rgb(var(--mia-accent) / .22),0 0 30px rgb(var(--mia-accent) / .45);filter:brightness(1.08)}
+  25%{transform:scale(1);box-shadow:0 0 0 2px rgb(var(--mia-accent) / .12),0 0 14px rgb(var(--mia-accent) / .2);filter:none}
+  58%{transform:translateX(56px);opacity:1}
+  88%{transform:translateX(96px);opacity:0}
+  100%{transform:translateX(96px);opacity:0}
+}
+@keyframes task-row-collapse{
+  0%,86%{grid-template-rows:1fr;padding-bottom:8px}
+  100%{grid-template-rows:0fr;padding-bottom:0}
+}
