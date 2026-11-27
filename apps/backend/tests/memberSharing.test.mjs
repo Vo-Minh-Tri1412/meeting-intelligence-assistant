@@ -148,10 +148,18 @@ test("host approves proposals while non-host meeting participants receive live t
 
     for (const memberHdr of [quanHeaders, cmmHeaders]) {
       const memberState = await (await fetch(`${origin}/actions/state`, { headers: memberHdr })).json();
-      assert.equal(memberState.tasks.length, 1);
-      assert.equal(memberState.tasks[0].id, savedTask.id);
-      assert.equal(memberState.tasks[0].isShared, true);
-      assert.equal(memberState.tasks[0].canManage, false);
+      if (memberHdr === quanHeaders) {
+        // The assignee receives the task, with who assigned it.
+        assert.equal(memberState.tasks.length, 1);
+        assert.equal(memberState.tasks[0].id, savedTask.id);
+        assert.equal(memberState.tasks[0].isShared, true);
+        assert.equal(memberState.tasks[0].canManage, false);
+        assert.equal(memberState.tasks[0].createdByEmail, "host@example.test");
+        assert.deepEqual(memberState.tasks[0].assigneeEmails, ["quan@example.test"]);
+      } else {
+        // An assigned task is private to its creator and assignees.
+        assert.equal(memberState.tasks.length, 0);
+      }
       assert.equal(memberState.events.length, 1);
       assert.equal(memberState.events[0].id, savedEvent.id);
       assert.equal(memberState.events[0].canManage, false);

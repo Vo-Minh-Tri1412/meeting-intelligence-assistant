@@ -27,6 +27,35 @@ function extractEmails(values = []) {
   return out;
 }
 
+/** "A <a@x>, B <b@x>" / "Trí; Quân" → one entry per person (emails never contain , or ;). */
+export function splitPeople(text) {
+  return String(text || "").split(/[,;]/).map((part) => part.trim()).filter(Boolean);
+}
+
+// Room for several "Name <email>" assignees in one task.
+const OWNER_MAX = 600;
+
+/**
+ * Who a task is assigned to (lowercase emails). Stored on new tasks; older tasks fall back to the
+ * emails written in their `owner` text.
+ */
+export function taskAssignees(row) {
+  if (Array.isArray(row?.assigneeEmails)) return row.assigneeEmails;
+  return [...extractEmails([row?.owner || ""])];
+}
+
+/**
+ * An assigned task is private to its creator and its assignees; an unassigned task stays visible to
+ * everyone who can see it otherwise (e.g. all members of its project).
+ */
+export function taskVisibleTo(row, email) {
+  if (!row || !("owner" in row || "assigneeEmails" in row)) return true; // not a task
+  const assignees = taskAssignees(row);
+  if (!assignees.length) return true;
+  const me = String(email || "").trim().toLowerCase();
+  return String(row.ownerEmail || "").trim().toLowerCase() === me || assignees.includes(me);
+}
+
 export class ActionError extends Error {
   constructor(status, message, extra = {}) {
     super(message);
@@ -49,6 +78,11 @@ function cleanPublicRecord(row, viewerEmail = null, ownedProjectIds = new Set())
   const canManage = isRowManager(row, viewerEmail, ownedProjectIds);
   copy.canManage = canManage;
   copy.isShared = !canManage;
+  // Tasks: who created it and who it is assigned to (the Tasks list splits To-do / Assigned by these).
+  if ("owner" in row || "assigneeEmails" in row) {
+    copy.createdByEmail = String(row.ownerEmail || "").trim().toLowerCase() || null;
+    copy.assigneeEmails = taskAssignees(row);
+  }
   delete copy._id;
   delete copy.ownerEmail;
   delete copy.sharedWithEmails;
@@ -157,8 +191,9 @@ async function queryScopedRows(
   sortSpec,
   limitCount,
 ) {
-  // Soft-deleted rows (waiting for their undo window to pass) are invisible everywhere.
-  const visible = (rows) => rows.filter((row) => !row.deletedAt);
+  // Soft-deleted rows (waiting for their undo window to pass) are invisible everywhere, and an
+  // assigned task only shows up for its creator and assignees.
+  const visible = (rows) => rows.filter((row) => !row.deletedAt && taskVisibleTo(row, ownerEmail));
   if (!enableSharedLookup && accessibleProjectIds.size === 0) {
     return visible(await db.find({ ownerEmail }).sort(sortSpec).limit(limitCount).toArray());
   }
@@ -362,7 +397,9 @@ export function actionsRouter({
     detail,
     allowed: people.allowed,
   });
-  const ownerEmails = (owner, people) => resolveMemberEmails(owner ? [owner] : [], people.members);
+  const ownerEmails = (owner, people) => resolveMemberEmails(splitPeople(owner), people.members);
+  // Assignees we store on the task: resolved emails of people allowed to receive it.
+  const assigneeList = (owner, people) => [...ownerEmails(owner, people)].filter((e) => people.allowed.has(e));
   const participantEmails = (list, people) => resolveMemberEmails(list || [], people.members);
   // After a task changed (any route): new assignee, deadline moved, or cancelled.
   const notifyTaskChange = (req, before, after, people) => {
@@ -562,7 +599,7 @@ export function actionsRouter({
       const title = String(body.title || "").trim();
       if (!title) throw new ActionError(400, "Task title is required.");
       const deadline = parseOptionalIso(body.deadline, "Task deadline");
-      const ownerText = body.owner ? String(body.owner).trim().slice(0, 200) : null;
+      const ownerText = body.owner ? String(body.owner).trim().slice(0, OWNER_MAX) : null;
       const people = peopleFor(scope, resolvedProjectId, ownerEmail, meetingParticipantEmails);
       assertAssignableOwner(ownerText, people.allowed, Boolean(resolvedProjectId));
       const record = {
@@ -573,6 +610,7 @@ export function actionsRouter({
         title: title.slice(0, 240),
         description: body.description ? String(body.description).trim().slice(0, 2000) : null,
         owner: ownerText,
+        assigneeEmails: assigneeList(ownerText, people),
         deadline,
         status: "open",
         version: 1,
@@ -626,14 +664,11 @@ export function actionsRouter({
           nextFields.description = body.description ? String(body.description).trim().slice(0, 2000) : null;
         }
         if (body.owner !== undefined) {
-          nextFields.owner = body.owner ? String(body.owner).trim().slice(0, 200) : null;
+          nextFields.owner = body.owner ? String(body.owner).trim().slice(0, OWNER_MAX) : null;
           const effectiveProject = nextFields.projectId !== undefined ? nextFields.projectId : current.projectId;
-          assertAssignableOwner(
-            nextFields.owner,
-            peopleFor(scope, effectiveProject, ownerEmail,
-              meetingParticipantEmails).allowed,
-            Boolean(effectiveProject),
-          );
+          const ownerPeople = peopleFor(scope, effectiveProject, ownerEmail, meetingParticipantEmails);
+          assertAssignableOwner(nextFields.owner, ownerPeople.allowed, Boolean(effectiveProject));
+          nextFields.assigneeEmails = assigneeList(nextFields.owner, ownerPeople);
         }
         if (body.deadline !== undefined) {
           nextFields.deadline = parseOptionalIso(body.deadline, "Task deadline");
@@ -858,7 +893,7 @@ export function actionsRouter({
         updates.title = String(req.body.title).trim().slice(0, 240);
       }
       if (req.body.owner !== undefined) {
-        updates.owner = req.body.owner ? String(req.body.owner).trim().slice(0, 200) : null;
+        updates.owner = req.body.owner ? String(req.body.owner).trim().slice(0, OWNER_MAX) : null;
       }
       if (req.body.deadline !== undefined) {
         updates.deadline = parseOptionalIso(req.body.deadline, "Task deadline");
@@ -870,7 +905,11 @@ export function actionsRouter({
     }
     const merged = { ...current, ...updates };
     const people = peopleFor(scope, merged.projectId, ownerEmail);
-    if (updates.owner !== undefined) assertAssignableOwner(updates.owner, people.allowed, Boolean(merged.projectId));
+    if (updates.owner !== undefined) {
+      assertAssignableOwner(updates.owner, people.allowed, Boolean(merged.projectId));
+      updates.assigneeEmails = assigneeList(updates.owner, people);
+      merged.assigneeEmails = updates.assigneeEmails;
+    }
     await tasksDb.updateOne({ id: current.id }, { $set: updates });
     notifyTaskChange(req, current, merged, people);
     res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));

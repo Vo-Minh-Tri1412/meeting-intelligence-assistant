@@ -342,3 +342,62 @@ test("roles: only the admin edits; members leave; admin hands over before leavin
     server.close();
   }
 });
+
+test("tasks with several assignees: only creator + assignees see them, each assignee is notified", async () => {
+  const calls = [];
+  const notifier = { notify: async (recipients, payload) => calls.push({ recipients: [...recipients], ...payload }) };
+  const app = express();
+  app.use(express.json());
+  app.use((req, _, next) => { req.session = { user: { emailId: req.headers["x-user"], displayName: "Host" } }; next(); });
+  app.use("/actions", actionsRouter({
+    tasksCollection: memoryCollection(),
+    eventsCollection: memoryCollection(),
+    runsCollection: memoryCollection(),
+    projectsCollection: memoryCollection([PROJECT]),
+    usersCollection: null,
+    projectRoot: process.cwd(),
+    notifier,
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, body, user = "host@x.test") => {
+    const res = await fetch(base + path, {
+      method, headers: { "x-user": user, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined,
+    });
+    await flush();
+    return { status: res.status, body: await res.json() };
+  };
+  const tasksOf = async (user) => (await call("GET", "/actions/state", null, user)).body.tasks.map((t) => t.title);
+
+  try {
+    const assigned = await call("POST", "/actions/proposals/apply", {
+      proposalId: "m-1", operation: "create_task", projectId: "p1", title: "Shared work",
+      owner: "Minh Quân <quan@x.test>, Hiên <hien@x.test>",
+    });
+    assert.equal(assigned.status, 201);
+    assert.deepEqual(assigned.body.item.assigneeEmails, ["quan@x.test", "hien@x.test"]);
+    assert.equal(assigned.body.item.createdByEmail, "host@x.test");
+    const notice = calls.at(-1);
+    assert.equal(notice.type, "task_assigned");
+    assert.deepEqual(notice.recipients.sort(), ["hien@x.test", "quan@x.test"], "every assignee, not the creator");
+
+    await call("POST", "/actions/proposals/apply", {
+      proposalId: "m-2", operation: "create_task", projectId: "p1", title: "Only Quân", owner: "Minh Quân <quan@x.test>",
+    });
+    await call("POST", "/actions/proposals/apply", {
+      proposalId: "m-3", operation: "create_task", projectId: "p1", title: "Anyone",
+    });
+
+    assert.deepEqual((await tasksOf("host@x.test")).sort(), ["Anyone", "Only Quân", "Shared work"], "the creator sees all three");
+    assert.deepEqual((await tasksOf("quan@x.test")).sort(), ["Anyone", "Only Quân", "Shared work"]);
+    assert.deepEqual((await tasksOf("hien@x.test")).sort(), ["Anyone", "Shared work"], "not assigned to Only Quân");
+
+    // An assignee can finish the task; someone who cannot see it cannot touch it.
+    const onlyQuan = (await call("GET", "/actions/state", null, "quan@x.test")).body.tasks.find((t) => t.title === "Only Quân");
+    assert.equal((await call("PATCH", `/actions/tasks/${onlyQuan.id}`, { status: "completed" }, "hien@x.test")).status, 404);
+    assert.equal((await call("PATCH", `/actions/tasks/${onlyQuan.id}`, { status: "completed" }, "quan@x.test")).status, 200);
+  } finally {
+    server.close();
+  }
+});

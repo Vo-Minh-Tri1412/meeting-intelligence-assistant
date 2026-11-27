@@ -3,7 +3,7 @@ import { gsap } from "gsap";
 import {
   FiCalendar, FiCheckCircle, FiChevronRight, FiCpu,
   FiFileText, FiFolder, FiList, FiPlus,
-  FiRefreshCw, FiSearch, FiTrash2, FiUsers, FiX,
+  FiRefreshCw, FiSearch, FiTrash2, FiUser, FiUsers, FiX,
 } from "react-icons/fi";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -31,6 +31,8 @@ import TranscriptLabPanel from "./TranscriptLabPanel";
 import ProjectsPanel from "./ProjectsPanel";
 import ScheduleCalendar from "./ScheduleCalendar";
 import ProjectScopeDropdown from "./ProjectScopeDropdown";
+import AssigneePicker from "./AssigneePicker";
+import { assignedByName, assigneeNames, taskBucket } from "./taskBuckets";
 import { PROFILE_EVENT } from "../../lib/avatarImage";
 import UserAvatar from "../shell/UserAvatar";
 import useSlidingPill from "./useSlidingPill";
@@ -92,7 +94,7 @@ function Workspace() {
   const [selectedTaskIds, setSelectedTaskIds] = useState(() => new Set());
   const [deletingTasks, setDeletingTasks] = useState(false);
   const [tasks, setTasks] = useState([]);
-  const [taskTab, setTaskTab] = useState("todo"); // list mode: "todo" | "done"
+  const [taskTab, setTaskTab] = useState("todo"); // list mode: "todo" | "assigned" | "done"
   // Rows playing the flash → slide-right → fade exit before their status flips.
   const [leavingTaskIds, setLeavingTaskIds] = useState(() => new Set());
   const leavingTaskRef = useRef(new Set());
@@ -123,7 +125,7 @@ function Workspace() {
 
   // Quick manual task / event creation state
   const [taskTitle, setTaskTitle] = useState("");
-  const [taskOwner, setTaskOwner] = useState("");
+  const [taskAssignees, setTaskAssignees] = useState([]); // "Name <email>" values
   const [taskDeadlineLocal, setTaskDeadlineLocal] = useState("");
   const [eventTitle, setEventTitle] = useState("");
   const [eventStartLocal, setEventStartLocal] = useState("");
@@ -527,12 +529,15 @@ function Workspace() {
   [scopedTasks, projectsById, query]);
 
   // List mode splits tasks into "To-do" (anything not completed) and "Completed".
-  const todoTasks = useMemo(() => filteredTasks.filter((task) => task.status !== "completed"), [filteredTasks]);
+  // To-do: yours / given to you / unassigned. Assigned: you gave it to other people. Completed: done.
+  const todoTasks = useMemo(() => filteredTasks.filter((task) => taskBucket(task, myEmail) === "todo"), [filteredTasks, myEmail]);
+  const assignedTasks = useMemo(() => filteredTasks.filter((task) => taskBucket(task, myEmail) === "assigned"),
+    [filteredTasks, myEmail]);
   const doneTasks = useMemo(() => filteredTasks
     .filter((task) => task.status === "completed")
     .sort((a, b) => String(b.completedAt || b.updatedAt || "").localeCompare(String(a.completedAt || a.updatedAt || ""))),
   [filteredTasks]);
-  const visibleTasks = taskTab === "done" ? doneTasks : todoTasks;
+  const visibleTasks = taskTab === "done" ? doneTasks : taskTab === "assigned" ? assignedTasks : todoTasks;
 
   // Tasks: delete is allowed for the task owner or the project owner (server flag canManage).
   const taskRows = useMemo(() => visibleTasks.map((task) => ({ id: task.id, isHost: task.canManage !== false })),
@@ -566,22 +571,29 @@ function Workspace() {
   };
   const selectableTaskCount = selectableIds(taskRows).length;
 
-  // A task can only be assigned to members of its project (yourself when there is no project).
+  // A task can only be assigned to members of its project; a personal task is always yours.
   const assigneeOptions = useMemo(() => {
-    const me = workspace?.user?.emailId || "";
+    const me = String(workspace?.user?.emailId || "").toLowerCase();
     const proj = modalProjectId ? projectsById[modalProjectId] : null;
     const people = proj
       ? (proj.members || []).filter((m) => m.email)
-      : (me ? [{ name: workspace?.user?.displayName || me.split("@")[0], email: me }] : []);
+      : (me ? [{
+        name: workspace?.user?.displayName || me.split("@")[0], email: me,
+        avatarVersion: workspace?.user?.avatarVersion, profileColor: workspace?.user?.profileColor,
+      }] : []);
     return people.map((m) => ({
       value: `${m.name} <${m.email}>`,
-      label: m.email.toLowerCase() === me.toLowerCase() ? `${m.name} ${i18nT("(You)")}` : m.name,
+      name: m.name,
+      email: String(m.email).toLowerCase(),
+      isMe: String(m.email).toLowerCase() === me,
+      avatarVersion: m.avatarVersion || null,
+      profileColor: m.profileColor || null,
     }));
-  }, [modalProjectId, projectsById, workspace?.user?.emailId, workspace?.user?.displayName]);
+  }, [modalProjectId, projectsById, workspace?.user]);
 
   const openNewTaskModal = (prefillDateKey = "") => {
     setModalProjectId(selectedProjectId || "");
-    setTaskOwner("");
+    setTaskAssignees([]);
     if (prefillDateKey && typeof prefillDateKey === "string") {
       setTaskDeadlineLocal(`${prefillDateKey}T17:00`);
     } else {
@@ -685,12 +697,15 @@ function Workspace() {
         operation: "create_task",
         projectId: modalProjectId || undefined,
         title: taskTitle.trim(),
-        owner: taskOwner.trim() || null,
+        // Personal task → you; project task → the chosen members (none = unassigned, whole project sees it).
+        owner: modalProjectId
+          ? (taskAssignees.join(", ") || null)
+          : (assigneeOptions.find((p) => p.isMe)?.value || null),
         deadline: localInputToIsoWithOffset(taskDeadlineLocal),
       });
       const hasDeadline = Boolean(taskDeadlineLocal);
       setTaskTitle("");
-      setTaskOwner("");
+      setTaskAssignees([]);
       setTaskDeadlineLocal("");
       setShowNewTask(false);
       await loadActions();
@@ -965,6 +980,10 @@ function Workspace() {
                   className={taskTab === "todo" ? "active" : ""} onClick={() => setTaskTab("todo")}>
                   {t("To-do")} <span className="task-tab-count">{todoTasks.length}</span>
                 </button>
+                <button type="button" role="tab" aria-selected={taskTab === "assigned"}
+                  className={taskTab === "assigned" ? "active" : ""} onClick={() => setTaskTab("assigned")}>
+                  {t("Assigned")} <span className="task-tab-count">{assignedTasks.length}</span>
+                </button>
                 <button type="button" role="tab" aria-selected={taskTab === "done"}
                   className={taskTab === "done" ? "active" : ""} onClick={() => setTaskTab("done")}>
                   {t("Completed")} <span className="task-tab-count">{doneTasks.length}</span>
@@ -1022,6 +1041,16 @@ function Workspace() {
                               <span className={task.deadline && new Date(task.deadline) < new Date() ? "is-overdue" : ""}>
                                 {t("Due:")} {task.deadline ? formatMeetingTime(task.deadline) : i18nT("No deadline")}
                               </span>
+                              {taskTab === "assigned" && (
+                                <span className="task-row-person">
+                                  <FiUsers aria-hidden="true" /> {t("Assigned to:")} <b>{assigneeNames(task, memberDirectory)}</b>
+                                </span>
+                              )}
+                              {taskTab === "todo" && assignedByName(task, myEmail, memberDirectory) && (
+                                <span className="task-row-person">
+                                  <FiUser aria-hidden="true" /> {t("Assigned by:")} <b>{assignedByName(task, myEmail, memberDirectory)}</b>
+                                </span>
+                              )}
                             </>
                           )}
                         </span>
@@ -1047,6 +1076,11 @@ function Workspace() {
                   <>
                     <h2>{t("No completed tasks yet")}</h2>
                     <p>{t("Tick the circle next to a task to move it here.")}</p>
+                  </>
+                ) : taskTab === "assigned" ? (
+                  <>
+                    <h2>{t("You haven't assigned any tasks")}</h2>
+                    <p>{t("Tasks you give to other project members show up here.")}</p>
                   </>
                 ) : (
                   <>
@@ -1174,7 +1208,7 @@ function Workspace() {
             {projects.length > 0 && (
               <label>
                 {t("Project")}
-                <select value={modalProjectId} onChange={(e) => { setModalProjectId(e.target.value); setTaskOwner(""); }}>
+                <select value={modalProjectId} onChange={(e) => { setModalProjectId(e.target.value); setTaskAssignees([]); }}>
                   <option value="">{t("Personal (no project)")}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
@@ -1183,13 +1217,8 @@ function Workspace() {
               </label>
             )}
             <label>{t("Task title *")}<input required autoFocus value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} placeholder={t("e.g. Prepare the demo slides")} /></label>
-            <label>
-              {t("Assignee")}
-              <select value={taskOwner} onChange={(e) => setTaskOwner(e.target.value)}>
-                <option value="">{t("Unassigned")}</option>
-                {assigneeOptions.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-              </select>
-            </label>
+            <AssigneePicker personal={!modalProjectId} people={assigneeOptions}
+              selected={taskAssignees} onChange={setTaskAssignees} />
             <label>{t("Deadline (optional)")}<input type="datetime-local" value={taskDeadlineLocal} onChange={(e) => setTaskDeadlineLocal(e.target.value)} /></label>
             <div className="modal-actions">
               <button type="button" className="cancel-button" onClick={() => closeWorkspaceModal("task", setShowNewTask)}>{t("Cancel")}</button>

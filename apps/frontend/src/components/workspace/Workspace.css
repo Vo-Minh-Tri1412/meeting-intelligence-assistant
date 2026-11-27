@@ -164,3 +164,28 @@ html[data-motion="full"] .scope-trigger:not(:disabled):active{transform:none}
 /* Sidebar brand: the sign-in page's "M" mark + bold product name. */
 .brand-mark-m{flex:0 0 auto;width:36px;height:36px;display:grid;place-items:center;border-radius:12px;color:#fff;font-size:17px;font-weight:900;line-height:1;background:linear-gradient(135deg,#818cf8 0%,#a78bfa 45%,#5eead4 100%);box-shadow:0 10px 24px rgba(129,140,248,.35)}
 .workspace-brand .workspace-brand-name{display:block;font-size:16px;font-weight:800;line-height:1.2;letter-spacing:-.2px;color:#fff}
+
+/* ---- New task: assignee picker -------------------------------------------- */
+.assignee-field{display:block;margin-top:14px}
+.assignee-field + label{display:block;margin-top:14px}
+.assignee-label{display:flex;align-items:center;gap:6px;font-size:11px;color:#61708a;font-weight:600}
+.assignee-count{min-width:18px;height:18px;padding:0 6px;border-radius:9px;background:rgb(var(--mia-accent));color:rgb(var(--mia-accent-content));font-size:10px;line-height:18px;text-align:center}
+.assignee-fixed{display:flex;align-items:center;gap:10px;margin-top:7px;padding:8px 11px;border:1px solid #dfe4ed;border-radius:8px;background:#f8fafc;color:#17233d;font-size:12px;font-weight:600}
+.assignee-fixed svg{margin-left:auto;color:#94a3b8}
+.assignee-fixed-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assignee-list{display:flex;flex-direction:column;gap:2px;margin-top:7px;max-height:208px;overflow-y:auto;padding:4px;border:1px solid #dfe4ed;border-radius:8px;background:#fff}
+.assignee-option{display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:#17233d;font-size:12px;font-weight:600;text-align:left;cursor:pointer;transition:background-color .15s ease}
+.assignee-option:hover{background:#f1f4f9}
+.assignee-option.is-on{background:rgb(var(--mia-accent) / .08)}
+.assignee-option-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assignee-everyone{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#e9edf5;color:#61708a;flex:0 0 auto}
+.assignee-tick{display:grid;place-items:center;width:18px;height:18px;border:2px solid #cbd3e1;border-radius:5px;color:transparent;flex:0 0 auto;transition:background-color .15s ease,border-color .15s ease,transform .18s cubic-bezier(.34,1.56,.64,1)}
+.assignee-option.is-on .assignee-tick{background:rgb(var(--mia-accent));border-color:rgb(var(--mia-accent));color:rgb(var(--mia-accent-content));transform:scale(1.08)}
+.assignee-hint{display:block;margin-top:6px;font-size:11px;line-height:1.4;color:#8590a3}
+/* Task rows: who the task was given to / who gave it to you. */
+.task-row-person{display:inline-flex;align-items:center;gap:5px;max-width:100%;color:#5b6a85}
+.task-row-person svg{flex:0 0 auto;color:rgb(var(--mia-accent))}
+.task-row-person b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:#26324d}
+/* Three task tabs + search + buttons: keep labels on one line and wrap the toolbar instead. */
+.task-tabs button,.toolbar-controls button{white-space:nowrap}
+.content-toolbar{flex-wrap:wrap;gap:12px}

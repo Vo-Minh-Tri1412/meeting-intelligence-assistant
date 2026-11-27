@@ -247,3 +247,15 @@ html[data-mia-mode="dark"] .task-row-wrap.is-leaving .task-row { animation-name:
 /* Scrollbars (dark) */
 html[data-mia-mode="dark"] *::-webkit-scrollbar-thumb { background-color: rgb(var(--mia-accent-300) / 0.35); }
 html[data-mia-mode="dark"] *::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--mia-accent-300) / 0.6); }
+
+/* New task assignee picker (dark) */
+html[data-mia-mode="dark"] .assignee-label { color: #94a3b8; }
+html[data-mia-mode="dark"] :is(.assignee-fixed, .assignee-list) { background: #162032; border-color: #2a3954; color: #e2e8f0; }
+html[data-mia-mode="dark"] .assignee-option { color: #e2e8f0; }
+html[data-mia-mode="dark"] .assignee-option:hover { background: #1f2c45; }
+html[data-mia-mode="dark"] .assignee-option.is-on { background: rgb(var(--mia-accent) / 0.22); }
+html[data-mia-mode="dark"] .assignee-everyone { background: #22304a; color: #94a3b8; }
+html[data-mia-mode="dark"] .assignee-tick { border-color: #3a4a68; }
+html[data-mia-mode="dark"] .task-row-person { color: #94a3b8; }
+html[data-mia-mode="dark"] .task-row-person b { color: #e2e8f0; }
+html[data-mia-mode="dark"] .task-row-person svg { color: rgb(var(--mia-accent-300)); }
