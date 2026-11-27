@@ -81,6 +81,7 @@ export const liveAnalysisConfig = {
     ? Number(process.env.LIVE_ANALYSIS_INTERVAL_S) * 1000
     : 60000,
   profile: process.env.LIVE_ANALYSIS_PROFILE === "deep" ? "deep" : "fast",
+  pendingContextEnabled: process.env.LIVE_PENDING_CONTEXT_ENABLED === "true",
   routerMode: ["off", "observe", "active"].includes(routerMode)
     ? routerMode : routerBundle ? "observe" : "off",
   routerBundle,

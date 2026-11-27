@@ -13,6 +13,7 @@ from meeting_intelligence.ports.chat import AgentError, PromptBudgetError
 from meeting_intelligence.prompts.meeting import system_instruction
 from meeting_intelligence.settings import AgentSettings, ProfileName
 from meeting_intelligence.tools.definitions.proposals import (
+    LlmLiveDraftEnvelope,
     LlmLiveProposalEnvelope,
     LlmProposalEnvelope,
 )
@@ -34,6 +35,7 @@ class DeepSeekClient:
         if selected.provider != "deepseek" or selected.api_key is None:
             raise AgentError("Missing DeepSeek API key. Set DEEPSEEK_API_KEY in .env and retry.")
         self.last_response_id: str | None = None
+        self.last_input_tokens: int | None = None
         self._model = selected.model
         self._effort = selected.effort
         self._max_tokens = settings.deepseek_output_token_limit(profile)
@@ -66,6 +68,7 @@ class DeepSeekClient:
                 "schema": schema.model_json_schema(),
             }}
         self.last_response_id = None
+        self.last_input_tokens = None
         try:
             response = self._client.post("/responses", json=payload)
             response.raise_for_status()
@@ -88,6 +91,9 @@ class DeepSeekClient:
 
         if not isinstance(body, dict):
             raise AgentError("DeepSeek returned an invalid response.")
+        usage = body.get("usage")
+        if isinstance(usage, dict) and isinstance(usage.get("input_tokens"), int):
+            self.last_input_tokens = usage["input_tokens"]
         if body.get("status") != "completed":
             details = body.get("incomplete_details")
             reason = details.get("reason") if isinstance(details, dict) else None
@@ -128,10 +134,11 @@ class DeepSeekProposalAnalyzer(StructuredProposalAnalyzer):
     ) -> tuple[str, None]:
         config = config or self._config
         self.last_response_id = None
+        self.last_input_tokens = None
         self._check_prompt(prompt, config)
         schema = config.response_schema
         # The common live analyzer validates proposals and checks advisory items individually.
-        validator = LlmProposalEnvelope if schema is LlmLiveProposalEnvelope else schema
+        validator = LlmProposalEnvelope if schema in (LlmLiveProposalEnvelope, LlmLiveDraftEnvelope) else schema
         for retry in (False, True):
             instruction = config.system_instruction
             if retry:
@@ -152,6 +159,9 @@ class DeepSeekProposalAnalyzer(StructuredProposalAnalyzer):
                     "DeepSeek completed with invalid structured output schema=%s", schema.__name__,
                 )
                 continue
+            finally:
+                if self._client.last_input_tokens is not None:
+                    self.last_input_tokens = (self.last_input_tokens or 0) + self._client.last_input_tokens
             self.last_response_id = self._client.last_response_id
             return text, None
 

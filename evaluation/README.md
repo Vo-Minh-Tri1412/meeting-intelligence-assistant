@@ -21,6 +21,21 @@ reviewer has signed off. The real recording is reported as pending until its
 reference and use with Gemini are approved. Keep externally supplied cases and
 reports with private content in local, ignored paths and pass `--cases` as needed.
 
+## Pending-card context pilot
+
+`LIVE_PENDING_CONTEXT_ENABLED=true` sends pending card context for live MultiTrack rooms. The default is `false`.
+From the repository root, replay the same fictional windows with and without pending card context:
+
+```powershell
+node evaluation/extraction/replay_live_context.mjs
+node evaluation/extraction/replay_live_context.mjs --run-llm
+node evaluation/extraction/replay_live_context.mjs --run-llm --router-bundle <bundle> --router-python <python>
+```
+
+The first run uses mocked provider and router decisions to verify the mechanics. The second uses the configured fast
+LLM profile. Supply a qualified router bundle to also test the active router. The JSON report includes correct card
+updates, duplicates, skipped corrections, provider-reported input tokens when available, and p95 latency.
+
 ## ML router
 
 The [joint Vietnamese fixture](router/vi_joint_windows_20261127.jsonl) contains

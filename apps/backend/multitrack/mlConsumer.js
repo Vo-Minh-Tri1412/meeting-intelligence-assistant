@@ -53,11 +53,18 @@ export function createMlSnapshotConsumer({
       CREATE TABLE IF NOT EXISTS consumer_ack(
         scope TEXT, segment TEXT, revision INTEGER, PRIMARY KEY(scope, segment));
       CREATE TABLE IF NOT EXISTS consumer_router_skip(
+        scope TEXT NOT NULL, segment TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(scope, segment));
+      CREATE TABLE IF NOT EXISTS consumer_retractions(
         scope TEXT NOT NULL, segment TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(scope, segment));`);
     for (const { segment, revision } of db.prepare(
       'SELECT segment, revision FROM consumer_router_skip WHERE scope=?'
     ).iterate(c.scope)) {
       c.routerSkippedRevisions.set(segment, revision);
+    }
+    for (const { segment, revision } of db.prepare(
+      'SELECT segment, revision FROM consumer_retractions WHERE scope=?'
+    ).iterate(c.scope)) {
+      c.seenState.set(segment, { revision, retracted: true });
     }
     // Rehydrate only this consumer's accepted, immutable pages. No ASR or external call.
     for (const page of db.prepare(`SELECT p.exchange_id,p.request_id,s.response,e.payload_sha256,e.delivery_status
@@ -129,7 +136,7 @@ export function createMlSnapshotConsumer({
         c.mappedSegments.delete(key);
         c.unmappedSegments.delete(key);
         c.pendingIds.delete(key);
-        c.seenState.set(key,{revision:seg.revision});
+        c.seenState.set(key,{revision:seg.revision,retracted:seg.disposition==='RETRACTED'});
         if(seg.disposition==='RETRACTED')continue;
         if(bucket===c.unmappedSegments){seg.start_ms=null;seg.end_ms=null;}
         bucket.set(key,seg);
@@ -164,6 +171,7 @@ export function createMlSnapshotConsumer({
       segments: mapped,
       unmapped_segments: unmapped,
       pendingSegmentIds: [...c.pendingIds],
+      retractedRevisions: [...c.seenState].flatMap(([id, head]) => head.retracted ? [[id, head.revision]] : []),
       clockRevisionResets: c.clockRevisionResets,
       lastExchange: c.lastExchange,
       lastReceipt: c.lastReceipt,
@@ -218,12 +226,20 @@ export function createMlSnapshotConsumer({
             db.prepare('DELETE FROM consumer_ack WHERE scope=?').run(c.scope);
           }
           db.prepare('INSERT INTO consumer_pages VALUES(?,?,?)').run(c.scope,page.exchange_id,page.request_id);
+          const saveRetraction = db.prepare(`INSERT INTO consumer_retractions VALUES(?,?,?)
+            ON CONFLICT(scope,segment) DO UPDATE SET revision=MAX(revision,excluded.revision)`);
+          for (const row of [...(page.snapshot.segments || []), ...(page.snapshot.unmapped_segments || [])]) {
+            if (row.disposition === 'RETRACTED' && row.segment_id) {
+              saveRetraction.run(c.scope, row.segment_id, row.revision || 1);
+            }
+          }
           db.prepare('DELETE FROM settings WHERE k=?').run(intentKey);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error;}
         if(intent.reset){
           c.clockRevisionResets++;
-          c.mappedSegments.clear();c.unmappedSegments.clear();c.seenState.clear();c.pendingIds.clear();
+          c.mappedSegments.clear();c.unmappedSegments.clear();c.pendingIds.clear();
+          for (const [id, head] of c.seenState) if (!head.retracted) c.seenState.delete(id);
           c.unconfirmedExchanges=[];c.lastReceipt=null;
         }
         applyPage(c,page);

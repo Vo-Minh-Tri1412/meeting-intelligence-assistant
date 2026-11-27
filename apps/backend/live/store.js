@@ -14,9 +14,19 @@ export function createLiveStore({ proposalsCollection, runsCollection }) {
       const rows = await col.find({ meetingId }).sort({ createdAt: 1 }).limit(500).toArray();
       return rows.map(strip);
     },
+    async loadCard(meetingId, id) {
+      return strip(await (await proposalsCollection()).findOne({ meetingId, id }));
+    },
     async saveCard(card) {
       const col = await proposalsCollection();
-      await col.replaceOne({ id: card.id }, card, { upsert: true });
+      await col.updateOne({ id: card.id, meetingId: card.meetingId }, { $set: card }, { upsert: true });
+    },
+    async replaceCard(card, expected) {
+      const col = await proposalsCollection();
+      const result = await col.updateOne({
+        id: card.id, meetingId: card.meetingId, status: expected.status, version: expected.version,
+      }, { $set: card });
+      return result.matchedCount === 1;
     },
     async saveRun(run) {
       const col = await runsCollection();

@@ -137,19 +137,21 @@ const liveAnalyzer = createLiveAnalyzer({
   loadContext: (_hostEmail, meeting) => loadSharedMeetingContext(meeting, { history: false }),
   findOverlaps,
   profile: liveAnalysisConfig.profile,
+  pendingContextEnabled: liveAnalysisConfig.pendingContextEnabled,
+  verifyApplied: verifyLiveApplied,
   llmConfigured: Boolean(process.env[profilePrefix + "_LLM_API_KEY"]?.trim() || process.env[sharedKey]?.trim()),
   router: routerWorker?.predict,
   routerMode: liveAnalysisConfig.routerMode,
   defaultIntervalMs: liveAnalysisConfig.intervalMs,
   autoByDefault: liveAnalysisConfig.autoByDefault,
 });
-const verifyLiveApplied = async (proposalId) => {
+async function verifyLiveApplied(proposalId) {
   for (const [kind, collection] of [["task", tasks], ["event", events]]) {
-    const row = await (await collection()).findOne({ appliedProposalIds: proposalId });
+    const row = await (await collection()).findOne({ appliedProposalIds: { $in: [proposalId] } });
     if (row) return { kind, id: row.id };
   }
   return null;
-};
+}
 const liveAudioRelay = createAudioRelay(io, liveAudioConfig, {
   onTranscript: (meetingId, event) => liveAnalyzer.onTranscript(meetingId, event),
 });
@@ -202,6 +204,7 @@ app.use("/actions", actionsRouter({
   usersCollection: users,
   projectRoot,
   loadMeeting: getStoredMeetId,
+  approveLiveCard: liveAnalyzer.approve,
   notifier,
 }));
 app.use("/live", liveRouter({
@@ -218,7 +221,9 @@ app.use("/live", liveRouter({
       "proposal.operation": { $in: ["create_event", "update_event"] },
     }).sort({ updatedAt: -1 }).limit(150).toArray();
     return cards.filter(({ proposal }) => Date.parse(proposal.end) > Date.parse(proposal.start))
-      .map(({ id, meetingId, proposal }) => ({ id, meetingId, proposal, projectId: byId.get(meetingId)?.projectId || null }));
+      .map(({ id, meetingId, proposal, version, needsRecheck }) => ({
+        id, meetingId, proposal, version, needsRecheck, projectId: byId.get(meetingId)?.projectId || null,
+      }));
   },
 }));
 app.use("/meeting", meetingTrashRouter({

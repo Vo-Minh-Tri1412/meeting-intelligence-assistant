@@ -33,9 +33,10 @@ export default function LiveProposalCard({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [overlap, setOverlap] = useState(null);
-  const [editing, setEditing] = useState(false);
+  const [editingVersion, setEditingVersion] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
   const p = card.proposal || {};
+  const editing = editingVersion === (card.version ?? 1) && !card.needsRecheck;
   const isEvent = String(p.operation || "").endsWith("_event");
   // What was said that led to this proposal (the transcript itself is never shown).
   const quotes = [...new Set((p.source_refs || []).map((r) => String(r?.quote || "").trim()).filter(Boolean))];
@@ -88,6 +89,9 @@ export default function LiveProposalCard({
       {p.status === "needs_clarification" && (
         <p className="live-warn"><AlertTriangle size={12} /> {t("Needs clarification:")} {(p.missing_fields || []).join(", ") || "missing information"}</p>
       )}
+      {card.needsRecheck && (
+        <p className="live-warn"><AlertTriangle size={12} /> {t("The transcript evidence needs to be checked again before approval.")}</p>
+      )}
       {card.status === "pending" && (overlap || card.conflicts || []).length > 0 && (
         <div className="live-warn">
           <AlertTriangle size={12} /> {t("Conflicts with:")}
@@ -115,11 +119,12 @@ export default function LiveProposalCard({
 
       {card.status === "pending" && isHost && !editing && (
         <div className="live-card-actions">
-          <button type="button" className="live-btn live-btn--primary" disabled={busy}
+          <button type="button" className="live-btn live-btn--primary" disabled={busy || Boolean(card.needsRecheck)}
             onClick={() => run(() => actions.quickApply(card, { allowOverlap: Boolean(overlap) }))}>
             <Check size={13} /> {overlap ? i18nT("Apply anyway") : i18nT("Apply")}
           </button>
-          <button type="button" className="live-btn" disabled={busy} onClick={() => setEditing(true)}>
+          <button type="button" className="live-btn" disabled={busy || Boolean(card.needsRecheck)}
+            onClick={() => setEditingVersion(card.version ?? 1)}>
             <Pencil size={13} /> {t("Edit")}
           </button>
           <button type="button" className="live-btn live-btn--ghost" disabled={busy}
@@ -142,8 +147,14 @@ export default function LiveProposalCard({
             appliedIds={EMPTY_SET}
             canApprove
             sourceMeetingId={meetingId}
-            onApplied={() => run(() => actions.markApplied(card.id)).then(() => setEditing(false))}
-            onDismiss={() => setEditing(false)}
+            expectedCardVersion={editingVersion}
+            onApplied={() => run(() => actions.markApplied(card.id)).then(() => setEditingVersion(null))}
+            onReviewConflict={() => {
+              setEditingVersion(null);
+              setMessage(t("This proposal changed. Refresh and review the latest version."));
+              actions.sync?.();
+            }}
+            onDismiss={() => setEditingVersion(null)}
           />
         </div>
       )}

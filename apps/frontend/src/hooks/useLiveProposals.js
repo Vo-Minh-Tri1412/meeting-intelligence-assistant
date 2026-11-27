@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { applyProposal, actionsError } from "../service/actionsApi";
-import { applyPayloadFromCard, initialLiveState, liveReducer } from "../components/meeting/live/liveState.js";
+import { applyPayloadFromCard, initialLiveState, isLiveApprovalConflict, liveReducer } from "../components/meeting/live/liveState.js";
 
 const ACK_TIMEOUT_MS = 15000;
 const ANALYZE_TIMEOUT_MS = 170000;
@@ -69,10 +69,11 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
       if (err?.response?.status === 409 && data?.code === "EVENT_OVERLAP") {
         return { ok: false, conflicts: data.conflicts || [], message: data.msg };
       }
+      if (isLiveApprovalConflict(err)) sync();
       return { ok: false, message: actionsError(err) };
     }
     return markApplied(card.id);
-  }, [markApplied, meetingId]);
+  }, [markApplied, meetingId, sync]);
 
   const actions = useMemo(() => ({
     sync,
