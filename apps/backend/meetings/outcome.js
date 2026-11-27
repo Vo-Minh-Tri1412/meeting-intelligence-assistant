@@ -30,6 +30,7 @@ const eventView = (row) => ({
 });
 const proposalView = (card) => ({
   id: card.id, status: card.status, version: card.version || 1, conflicts: card.conflicts || [],
+  ...(card.needsRecheck ? { needsRecheck: true } : {}),
   proposal: card.proposal,
 });
 

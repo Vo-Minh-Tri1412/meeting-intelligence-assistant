@@ -9,6 +9,7 @@ import {
 import { useT } from "../../i18n/I18nProvider";
 import { t as i18nT } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
+import { isLiveApprovalConflict } from "../meeting/live/liveState.js";
 
 const OPERATION_META = {
   create_task: { label: "CREATE TASK", badge: "bg-indigo-100 text-indigo-800 border-indigo-200", kind: "task" },
@@ -29,6 +30,8 @@ export function ProposalCard({
   appliedIds,
   sourceRunId,
   sourceMeetingId = null,
+  expectedCardVersion,
+  onReviewConflict,
   onSeekSegment,
   onApplied,
   onDismiss = null,
@@ -125,6 +128,7 @@ export function ProposalCard({
         projectId: projectId || undefined,
         sourceRunId: sourceRunId || null,
         sourceMeetingId: sourceMeetingId || undefined,
+        expectedCardVersion,
         sourceRefs: proposal.source_refs || [],
         allowOverlap,
       };
@@ -133,6 +137,7 @@ export function ProposalCard({
       setSavedRecord(response.item);
       onApplied?.(proposal.proposal_id, response);
     } catch (err) {
+      if (isLiveApprovalConflict(err)) onReviewConflict?.();
       if (err.response?.status === 409 && err.response?.data?.code === "EVENT_OVERLAP") {
         setOverlapConflicts(err.response.data.conflicts || []);
         setErrorMsg(err.response.data.msg);

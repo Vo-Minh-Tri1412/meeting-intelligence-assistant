@@ -370,6 +370,7 @@ export function actionsRouter({
   usersCollection = null,
   projectRoot,
   loadMeeting = null,
+  approveLiveCard = null,
   runTranscriptJob = defaultPythonRunner({ projectRoot }),
   taskTrash = createSoftDelete({ collection: tasksCollection, idField: "id" }),
   notifier = null,
@@ -512,7 +513,6 @@ export function actionsRouter({
     if (!OPERATIONS.has(operation)) throw new ActionError(400, `Unsupported operation: ${operation}`);
 
     const scope = await getUserAccessScope(ownerEmail);
-    const { accessibleProjectIds, ownedProjectIds } = scope;
     const sourceRunId = body.sourceRunId ? String(body.sourceRunId).trim() : null;
 
     // Live meeting proposals: only the meeting host may apply them. A live proposal id must name
@@ -532,7 +532,44 @@ export function actionsRouter({
       }
     }
 
+    const apply = (assertCurrent, previous, card) => applyWorkspaceProposal({
+      req, scope, srcMeetingDoc, sourceMeetingId, sourceRunId, proposalId, operation, assertCurrent, previous, card,
+    });
+    let result;
+    try {
+      result = sourceMeetingId && proposalId.startsWith("live-") && approveLiveCard
+        ? await approveLiveCard(sourceMeetingId, proposalId, body.expectedCardVersion, ownerEmail, apply,
+          srcMeetingDoc.captureMode === "MULTITRACK")
+        : await apply();
+    } catch (error) {
+      if (["LIVE_CARD_CHANGED", "LIVE_CARD_NEEDS_RECHECK"].includes(error.code)) {
+        throw new ActionError(409, error.message, { code: error.code });
+      }
+      throw error;
+    }
+    return res.status(result.status).json(result.body);
+  }));
+
+  async function applyWorkspaceProposal({
+    req, scope, srcMeetingDoc, sourceMeetingId, sourceRunId, proposalId, operation,
+    assertCurrent = () => {}, previous, card,
+  }) {
+    const ownerEmail = req.session.user.emailId;
+    const body = req.body || {};
+    const { accessibleProjectIds, ownedProjectIds } = scope;
+    const reply = (body, status = 200) => ({ body, status });
+    if (card && card.proposal.operation !== operation) {
+      throw new ActionError(409, "This proposal changed. Refresh and review the latest version.", { code: "LIVE_CARD_CHANGED" });
+    }
     const [tasksDb, eventsDb] = await Promise.all([tasksCollection(), eventsCollection()]);
+    if (previous) {
+      const db = previous.kind === "task" ? tasksDb : eventsDb;
+      const row = await db.findOne({ id: previous.id, appliedProposalIds: { $in: [proposalId] } });
+      const item = row && !row.deletedAt && taskVisibleTo(row, ownerEmail)
+        && canUserViewActionRow(row, ownerEmail, accessibleProjectIds)
+        ? cleanPublicRecord(row, ownerEmail, ownedProjectIds) : null;
+      return reply({ alreadyApplied: true, kind: previous.kind, item });
+    }
     const [allTasks, allEvents] = await Promise.all([
       queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 500),
       queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 500),
@@ -541,7 +578,7 @@ export function actionsRouter({
     // Idempotency check: never apply the same proposalId twice.
     const existingTask = allTasks.find((t) => (t.appliedProposalIds || []).includes(proposalId));
     if (existingTask) {
-      return res.json({
+      return reply({
         alreadyApplied: true,
         kind: "task",
         item: cleanPublicRecord(existingTask, ownerEmail, ownedProjectIds),
@@ -549,7 +586,7 @@ export function actionsRouter({
     }
     const existingEvent = allEvents.find((e) => (e.appliedProposalIds || []).includes(proposalId));
     if (existingEvent) {
-      return res.json({
+      return reply({
         alreadyApplied: true,
         kind: "event",
         item: cleanPublicRecord(existingEvent, ownerEmail, ownedProjectIds),
@@ -557,9 +594,8 @@ export function actionsRouter({
     }
 
     const now = new Date().toISOString();
-    const sourceRefs = Array.isArray(body.sourceRefs || body.source_refs)
-      ? (body.sourceRefs || body.source_refs)
-      : [];
+    const submittedRefs = body.sourceRefs || body.source_refs;
+    const sourceRefs = card?.proposal.source_refs ?? (Array.isArray(submittedRefs) ? submittedRefs : []);
 
     let resolvedProjectId = null;
     const requestedProjectId = body.projectId ? String(body.projectId).trim() : "";
@@ -622,13 +658,14 @@ export function actionsRouter({
         createdAt: now,
         updatedAt: now,
       };
+      assertCurrent();
       await tasksDb.insertOne(record);
       notifyTaskChange(req, null, record, people);
-      return res.status(201).json({
+      return reply({
         alreadyApplied: false,
         kind: "task",
         item: cleanPublicRecord(record, ownerEmail, ownedProjectIds),
-      });
+      }, 201);
     }
 
     if (operation === "update_task" || operation === "cancel_task") {
@@ -686,11 +723,12 @@ export function actionsRouter({
         ];
       }
 
+      assertCurrent();
       await tasksDb.updateOne({ id: targetId }, { $set: nextFields });
       const updated = { ...current, ...nextFields };
       notifyTaskChange(req, current, updated, peopleFor(scope, updated.projectId, ownerEmail,
         meetingParticipantEmails));
-      return res.json({
+      return reply({
         alreadyApplied: false,
         kind: "task",
         item: cleanPublicRecord(updated, ownerEmail, ownedProjectIds),
@@ -736,13 +774,14 @@ export function actionsRouter({
         createdAt: now,
         updatedAt: now,
       };
+      assertCurrent();
       await eventsDb.insertOne(record);
       notifyEventChange(req, null, record, peopleFor(scope, resolvedProjectId, ownerEmail, meetingParticipantEmails));
-      return res.status(201).json({
+      return reply({
         alreadyApplied: false,
         kind: "event",
         item: cleanPublicRecord(record, ownerEmail, ownedProjectIds),
-      });
+      }, 201);
     }
 
     // update_event or cancel_event
@@ -812,16 +851,17 @@ export function actionsRouter({
       ];
     }
 
+    assertCurrent();
     await eventsDb.updateOne({ id: targetId }, { $set: nextEventFields });
     const updatedEvent = { ...currentEvent, ...nextEventFields };
     notifyEventChange(req, currentEvent, updatedEvent, peopleFor(scope, updatedEvent.projectId, ownerEmail,
       meetingParticipantEmails));
-    return res.json({
+    return reply({
       alreadyApplied: false,
       kind: "event",
       item: cleanPublicRecord(updatedEvent, ownerEmail, ownedProjectIds),
     });
-  }));
+  }
 
   const trashIds = (body) => {
     const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map(String))] : [];

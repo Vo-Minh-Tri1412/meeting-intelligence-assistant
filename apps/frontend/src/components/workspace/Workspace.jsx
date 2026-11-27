@@ -21,7 +21,7 @@ import {
 } from "../../service/actionsApi";
 import { listProjects } from "../../service/projectsApi";
 import { decideLiveProposal, listCalendarDrafts } from "../../service/liveApi";
-import { applyPayloadFromCard } from "../meeting/live/liveState.js";
+import { applyPayloadFromCard, isLiveApprovalConflict } from "../meeting/live/liveState.js";
 import { formatDirectoryName } from "../../lib/memberDirectory";
 import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
@@ -441,7 +441,7 @@ function Workspace() {
   }, [activeView, taskMode, loggedIn]);
 
   const scheduledDrafts = useMemo(() => calendarDrafts
-    .filter((draft) => (!selectedProjectId || draft.projectId === selectedProjectId)
+    .filter((draft) => !draft.needsRecheck && (!selectedProjectId || draft.projectId === selectedProjectId)
       && !events.some((event) => event.appliedProposalIds?.includes(draft.id)))
     .map((draft) => ({ ...draft.proposal, id: draft.id, status: "draft", projectId: draft.projectId, draft })),
   [calendarDrafts, events, selectedProjectId]);
@@ -456,6 +456,9 @@ function Workspace() {
       setCalendarDrafts((rows) => rows.filter(({ id }) => id !== draft.id));
       await decideLiveProposal(draft.meetingId, draft.id, "applied");
     } catch (error) {
+      if (isLiveApprovalConflict(error)) {
+        await listCalendarDrafts().then(setCalendarDrafts).catch(() => {});
+      }
       setError(actionsError(error));
     } finally {
       await loadActions();

@@ -21,8 +21,11 @@ class LiveTranscriptAnalysisResult(AudioAnalysisResult):
     assistant_error_code: str | None = None
     llm_provider: str | None = None
     llm_response_id: str | None = None
+    llm_input_tokens: int | None = None
     gemini_response_id: str | None = None
     technical_suggestions: list[TechnicalSuggestion]
+    draft_updates: list[dict] | None = None
+    draft_context_stats: dict[str, int] | None = None
 
 
 def parse_started_at(raw: str | None) -> datetime | None:
@@ -456,14 +459,19 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -
             meeting_started_at=meeting_started_at,
             workspace_context=workspace_context,
             **({"include_technical_suggestions": True} if live else {}),
+            **({"pending_cards": source["pendingCards"]} if live and isinstance(source.get("pendingCards"), list) else {}),
         )
         result.thought_summary = structured.thought_summary
         result.proposal_batch = structured.proposal_batch
         result.assistant_response = structured.markdown_response
         if isinstance(result, LiveTranscriptAnalysisResult):
             result.technical_suggestions = structured.technical_suggestions
+            if isinstance(source.get("pendingCards"), list):
+                result.draft_updates = structured.draft_updates
+                result.draft_context_stats = structured.draft_context_stats
             result.llm_provider = getattr(agent, "provider", None)
             result.llm_response_id = getattr(agent, "last_response_id", None)
+            result.llm_input_tokens = getattr(agent, "last_input_tokens", None)
             if result.llm_provider == "gemini":
                 result.gemini_response_id = result.llm_response_id
         result.assistant_status = "completed"

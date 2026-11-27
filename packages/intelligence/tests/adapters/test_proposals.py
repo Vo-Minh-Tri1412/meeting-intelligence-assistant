@@ -59,6 +59,38 @@ def make_analyzer(monkeypatch, replies, profile="fast", retry_delays=(0.0, 0.0),
     return analyzer, requests
 
 
+def test_gemini_only_accepts_pending_ids_sent_after_context_is_trimmed(monkeypatch):
+    def update(card_id, segment_id, revision=1):
+        return {"card_id": card_id, "changes": {"owner": "Linh"}, "source_refs": [
+            {"segment_id": segment_id, "revision": revision},
+        ]}
+
+    raw = structured_http_response({
+        "result": "proposals", "summary": "Reassign the draft.", "proposals": [],
+        "draft_updates": [update("live-valid", "new", 2), update("live-trimmed", "new", 2), update("live-other", "old")],
+    })
+    raw["usageMetadata"] = {"promptTokenCount": 178}
+    analyzer, requests = make_analyzer(monkeypatch, [httpx.Response(200, json=raw)])
+    result = analyze_transcript_payload({
+        "meetingId": "m", "analysisMode": "live", "profile": "fast", "contextSegments": [],
+        "segments": [{"segment_id": "new", "revision": 2, "text": "Giao việc đó cho Linh."}],
+        "pendingCards": [
+            {"card_id": "live-valid", "title": "Việc cũ", "excerpt": "á" * 900},
+            {"card_id": "live-other", "title": "Việc khác"},
+            {"card_id": "live-trimmed", "title": "Ngân sách", "description": "á" * 1200},
+        ],
+    }, agent_factory=lambda _: analyzer)
+    request, = requests
+    prompt = request["contents"][0]["parts"][0]["text"]
+    body = json.loads(prompt[prompt.index("{"):])
+    assert [card["card_id"] for card in body["pending_cards"]] == ["live-valid", "live-other"]
+    assert "excerpt" not in body["pending_cards"][0]
+    assert "draft_updates" in request["generationConfig"]["responseSchema"]["properties"]
+    assert result.draft_updates == [update("live-valid", "new", 2)]
+    assert result.draft_context_stats == {"candidates_sent": 2, "context_cuts": 2, "updates_rejected": 2}
+    assert result.llm_input_tokens == 178
+
+
 @pytest.mark.parametrize(
     ("status", "message", "attempts"),
     [(401, "authentication failed", 1), (403, "lacks permission", 1),

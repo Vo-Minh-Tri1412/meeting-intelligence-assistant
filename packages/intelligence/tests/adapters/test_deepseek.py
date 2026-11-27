@@ -113,6 +113,24 @@ def test_incremental_background_is_labeled_separately_and_the_budget_error_is_lo
     assert len(requests) == 1
 
 
+def test_deepseek_live_pending_context_has_typed_updates_and_requires_fresh_revisions(deepseek_api):
+    requests, replies = deepseek_api
+    candidates = [{"card_id": "live-demo", "version": 2, "title": "Demo", "operation": "create_task"}]
+    replies["answer"].update(draft_updates=[{
+        "card_id": "live-demo", "changes": {"title": "Demo cập nhật"},
+        "source_refs": [{"segment_id": "new", "revision": 1}],
+    }])
+    result = transcript_job.analyze_transcript_payload({
+        "analysisMode": "live", "profile": "fast", "pendingCards": candidates,
+        "segments": [{"segment_id": "new", "revision": 2, "text": "Đổi tên đề xuất demo."}],
+    })
+    request, = requests
+    assert request["text"]["format"]["name"] == "LlmLiveDraftEnvelope"
+    assert json.loads(request["input"][request["input"].index("{"):])["pending_cards"] == candidates
+    assert result.draft_updates == []
+    assert result.draft_context_stats["updates_rejected"] == 1
+
+
 def test_budget_on_provider_retry_is_not_reported_as_an_unsent_request(deepseek_api):
     requests, fixture = deepseek_api
     payload = {"rawText": "Linh: x", "profile": "fast", "analysisMode": "live"}

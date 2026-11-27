@@ -6,7 +6,7 @@ import { formatDateTime } from "../../../lib/format";
 import { actionsError, applyProposal } from "../../../service/actionsApi";
 import { decideLiveProposal, getMeetingOutcome, liveError } from "../../../service/liveApi";
 import LiveProposalCard from "../live/LiveProposalCard.jsx";
-import { applyPayloadFromCard } from "../live/liveState.js";
+import { applyPayloadFromCard, isLiveApprovalConflict } from "../live/liveState.js";
 import { outcomeSections, withoutDecided } from "./outcomeModel.mjs";
 
 /**
@@ -36,6 +36,7 @@ export default function CallResults({ meetingId, title }) {
       return { ok: true };
     };
     return {
+      sync: load,
       markApplied: (id) => decide(id, "applied"),
       dismiss: (id) => decide(id, "dismissed"),
       restore: (id) => decide(id, "pending"),
@@ -47,6 +48,7 @@ export default function CallResults({ meetingId, title }) {
           if (err?.response?.status === 409 && data?.code === "EVENT_OVERLAP") {
             return { ok: false, conflicts: data.conflicts || [], message: data.msg };
           }
+          if (isLiveApprovalConflict(err)) void load();
           return { ok: false, message: actionsError(err) };
         }
         return decide(card.id, "applied");

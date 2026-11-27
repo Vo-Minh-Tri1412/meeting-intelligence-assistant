@@ -2,9 +2,12 @@
 // runs the existing transcript job, merges proposals into persistent "cards"
 // and broadcasts changes to the meeting room over socket.io.
 import { randomUUID } from "node:crypto";
-import { draftChanged, findMatchingCard, normalizeTitle } from "./dedupe.js";
+import { draftChanged, findMatchingCard, normalizeTitle, sameIntent } from "./dedupe.js";
 import { buildRouterInput, recentTranscript } from "./routerInput.js";
 import { multitrackEvidence, precedingContext, takeAnalysisBatch } from "./analysisWindow.js";
+import {
+  changedEvidence, hasCurrentEvidence, patchPendingDraft, resolvesDraftTarget, restatesPendingCorrection, selectPendingCards,
+} from "./pendingCards.js";
 
 export const INTERVAL_CHOICES = [30000, 60000, 120000];
 const HISTORY_LIMIT = 5;
@@ -73,6 +76,8 @@ export function createLiveAnalyzer({
   defaultIntervalMs = 60000,
   autoByDefault = true,
   llmConfigured = null,
+  pendingContextEnabled = false,
+  verifyApplied = async () => null,
   tickMs = 5000,
   now = () => Date.now(),
   roomSize = (meetingId) =>
@@ -92,7 +97,7 @@ export function createLiveAnalyzer({
       phraseSegments: new Set(), pendingPhrase: false,
       running: false, auto: autoByDefault, intervalMs: defaultIntervalMs, lastError: null,
       originMs: null, cards: new Map(),
-      isMultiTrack: false, multiTrackSnapshot: null,
+      isMultiTrack: false, multiTrackSnapshot: null, retracted: new Map(), writes: Promise.resolve(), writing: 0,
     };
     s.ready = store.loadCards(meetingId)
       .then((rows) => rows.forEach((c) => s.cards.set(c.id, c)))
@@ -101,6 +106,40 @@ export function createLiveAnalyzer({
     s.timer.unref?.();
     states.set(meetingId, s);
     return s;
+  }
+
+  function serialize(s, operation) {
+    s.writing += 1;
+    const next = s.writes.then(operation).finally(() => { s.writing -= 1; });
+    s.writes = next.catch(() => {});
+    return next;
+  }
+
+  async function persistCard(s, card, expected = null) {
+    if (expected && store.replaceCard) {
+      if (!await store.replaceCard(card, expected)) return false;
+    } else {
+      await store.saveCard(card);
+    }
+    s.cards.set(card.id, card);
+    return true;
+  }
+
+  async function invalidateCards(s) {
+    await s.ready;
+    for (const card of s.cards.values()) {
+      if (card.status !== "pending" || !(pendingContextEnabled || card.guardedApproval)) continue;
+      const refs = changedEvidence(card.proposal.source_refs, s.segments, s.retracted);
+      const affected = new Map((card.needsRecheck || []).map(ref => [ref.segment_id, ref]));
+      const previousCount = affected.size;
+      for (const ref of refs) affected.set(ref.segment_id, ref);
+      if (affected.size === previousCount) continue;
+      const next = {
+        ...card, needsRecheck: [...affected.values()], guardedApproval: true,
+        version: card.version + 1, updatedAt: iso(now()),
+      };
+      if (await persistCard(s, next, card)) emit(s.meetingId, "live:proposal-status", { meetingId: s.meetingId, card: next });
+    }
   }
 
   function status(s) {
@@ -132,7 +171,7 @@ export function createLiveAnalyzer({
   const emitStatus = (s) => emit(s.meetingId, "live:status", status(s));
 
   function tick(s) {
-    if (!s.running && roomSize(s.meetingId) === 0) return dispose(s.meetingId);
+    if (!s.running && !s.writing && roomSize(s.meetingId) === 0) return dispose(s.meetingId);
     if (!s.auto || s.running || !s.pending.size) return;
     if (s.pendingPhrase) return run(s, "phrase", null);
     if (now() - (s.lastRunAt ?? s.windowStart) >= s.intervalMs) return run(s, "auto", null);
@@ -195,6 +234,13 @@ export function createLiveAnalyzer({
       });
     }
     s.segments = nextSegments;
+    s.retracted = new Map(snap.retractedRevisions || []);
+    for (const segment of all) {
+      if (segment.disposition === "RETRACTED") s.retracted.set(segment.segment_id, segment.revision);
+    }
+    if (pendingContextEnabled || [...s.cards.values()].some(card => card.guardedApproval)) {
+      void serialize(s, () => invalidateCards(s)).catch(() => { /* retry on the next snapshot or approval */ });
+    }
 
     for (const key of [...s.pending.keys()]) {
       if (!s.segments.has(key)) s.pending.delete(key);
@@ -214,7 +260,20 @@ export function createLiveAnalyzer({
     if ((wasEmpty && s.pending.size && !s.running) || !s.running) emitStatus(s);
   }
 
-  function mergeDraft(s, draft, run, context) {
+  function reviseCard(card, proposal, run, context) {
+    const t = iso(now());
+    const conflicts = proposal.start && proposal.end
+      ? findOverlaps(context?.events || [], proposal.start, proposal.end, proposal.target_id || null)
+      : [];
+    return {
+      ...card, proposal: { ...proposal, proposal_id: card.id }, conflicts,
+      version: card.version + 1, updatedAt: t, lastRunId: run.id, needsRecheck: null,
+      history: [...card.history, { version: card.version, proposal: card.proposal, replacedAt: t, runId: run.id }]
+        .slice(-HISTORY_LIMIT),
+    };
+  }
+
+  async function mergeDraft(s, draft, run, context, guardedApproval) {
     const isEvent = draft.operation?.endsWith("_event");
     const conflicts = isEvent && draft.start && draft.end
       ? findOverlaps(context?.events || [], draft.start, draft.end, draft.target_id || null)
@@ -227,46 +286,95 @@ export function createLiveAnalyzer({
         id, meetingId: s.meetingId, status: "pending", proposal: { ...draft, proposal_id: id },
         llmIds: [draft.proposal_id], conflicts, version: 1, history: [], createdAt: t, updatedAt: t,
         firstRunId: run.id, lastRunId: run.id, decidedBy: null, decidedAt: null,
+        ...(guardedApproval ? { guardedApproval: true, contextProjectId: context?.project?.id ?? null } : {}),
       };
-      s.cards.set(id, card);
+      await persistCard(s, card);
       run.newIds.push(id);
       return { change: "new", card };
     }
-    if (!existing.llmIds.includes(draft.proposal_id)) {
-      existing.llmIds = [...existing.llmIds, draft.proposal_id].slice(-20);
-    }
-    existing.lastRunId = run.id;
-    if (existing.status !== "pending" || !draftChanged(existing.proposal, draft)) {
-      return { change: "seen", card: existing };
-    }
-    existing.history = [
-      ...existing.history,
-      { version: existing.version, proposal: existing.proposal, replacedAt: t, runId: run.id },
-    ].slice(-HISTORY_LIMIT);
-    existing.proposal = { ...draft, proposal_id: existing.id };
-    existing.version += 1;
-    existing.conflicts = conflicts;
-    existing.updatedAt = t;
+    if (existing.needsRecheck) return null;
+    if ((guardedApproval || existing.guardedApproval) && await verifyApplied(existing.id)) return null;
+    if (guardedApproval && draft.source_refs?.length && !hasCurrentEvidence(draft.source_refs, s.segments)) return null;
+    const updated = existing.status === "pending" && draftChanged(existing.proposal, draft);
+    const card = {
+      ...(updated ? reviseCard(existing, draft, run, context) : existing), lastRunId: run.id,
+      llmIds: [...new Set([...existing.llmIds, draft.proposal_id])].slice(-20),
+    };
+    if (!await persistCard(s, card, existing)) return null;
+    if (!updated) return null;
     run.updatedIds.push(existing.id);
-    return { change: "updated", card: existing };
+    return { change: "updated", card };
+  }
+
+  async function commitDraftUpdates(s, run, context, consumed, candidates, updates) {
+    const versions = new Map(candidates.map(card => [card.card_id, card.version]));
+    const changes = [];
+    let rejected = 0;
+    let stale = 0;
+    for (const update of updates) {
+      const card = s.cards.get(update.card_id);
+      const refs = update.source_refs;
+      if (!versions.has(update.card_id) || !hasCurrentEvidence(refs, consumed)
+          || !resolvesDraftTarget(candidates, update, consumed)) {
+        rejected += 1;
+        continue;
+      }
+      const current = () => hasCurrentEvidence(refs, s.segments)
+        && (card.needsRecheck || hasCurrentEvidence(card.proposal.source_refs, s.segments));
+      if (!card || card.status !== "pending" || versions.get(card.id) !== card.version
+          || !current() || await verifyApplied(card.id) || !current()) {
+        stale += 1;
+        continue;
+      }
+      const proposal = patchPendingDraft(card, update.changes, withQuotes(update, consumed).source_refs);
+      if (!proposal || (card.needsRecheck && proposal.status !== "ready")) {
+        rejected += 1;
+        continue;
+      }
+      if (!card.needsRecheck && !draftChanged(card.proposal, proposal)) continue;
+      const next = {
+        ...reviseCard(card, proposal, run, context), guardedApproval: true,
+        contextProjectId: card.contextProjectId ?? context?.project?.id ?? null,
+      };
+      if (!await persistCard(s, next, card)) {
+        stale += 1;
+        continue;
+      }
+      run.updatedIds.push(card.id);
+      changes.push({ change: "updated", card: next, refs });
+    }
+    return { changes, rejected, stale };
   }
 
   async function run(s, trigger, requestedBy) {
     if (s.running || s.pollingForAnalysis) return { ok: false, message: "Analysis in progress, please wait." };
-    if (mlConsumer?.isMultiTrack(s.meetingId)) {
-      s.pollingForAnalysis = true;
-      try {
+    s.pollingForAnalysis = true;
+    try {
+      if (mlConsumer?.isMultiTrack(s.meetingId)) {
         if (trigger === "manual") await mlConsumer.prepareManualAnalysis?.(s.meetingId);
         await mlConsumer.poll(s.meetingId, { force: trigger === "manual" && !s.segments.size });
-      } catch (error) {
-        s.lastError = String(error?.message || error).slice(0, 300);
-        emitStatus(s);
-        return { ok: false, message: s.lastError };
-      } finally {
-        s.pollingForAnalysis = false;
       }
+      if (pendingContextEnabled && s.isMultiTrack) {
+        await s.writes;
+        if (trigger === "manual") {
+          for (const card of s.cards.values()) {
+            if (card.status !== "pending") continue;
+            for (const ref of card.needsRecheck || []) {
+              const segment = s.segments.get(ref.segment_id);
+              if (segment?.is_final && segment.revision > ref.revision) s.pending.set(ref.segment_id, segment);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      s.lastError = String(error?.message || error).slice(0, 300);
+      emitStatus(s);
+      return { ok: false, message: s.lastError };
+    } finally {
+      s.pollingForAnalysis = false;
     }
     const mt = s.isMultiTrack ? s.multiTrackSnapshot : null;
+    const draftMode = Boolean(mt && pendingContextEnabled);
     const history = s.segments.values();
     const segments = recentTranscript(mt ? [...history].filter(hasMeetingTimestamps) : history);
     if (mt && llmConfigured === false) return {ok:false,message:"LLM_NOT_CONFIGURED"};
@@ -296,6 +404,7 @@ export function createLiveAnalyzer({
       summary: null, questions: [], result: null, newIds: [], updatedIds: [],
       technicalSuggestions: [], profile, routerDecision: null, routerFallback: null,
       routerMode: trigger === "auto" ? routerMode : null, routerVersion: null, routerLatencyMs: null,
+      ...(draftMode ? { draftContext: { candidatesSent: 0, contextCuts: 0, rejectedUpdates: 0, staleUpdates: 0, suspectedRouterSkip: 0 } } : {}),
       ...(mt ? {
         snapshotStatus: mt.status,
         mappedCount: evidence.segments.length,
@@ -319,6 +428,10 @@ export function createLiveAnalyzer({
         }
         const useDecision = run.routerMode === "active" && !run.routerFallback;
         if (useDecision && route.decision === "non") {
+          if (draftMode) {
+            const selection = selectPendingCards(s.cards, consumed, s.segments, { allowRecheck: true });
+            run.draftContext.suspectedRouterSkip = Number(selection.correctionCue && selection.cards.length > 0);
+          }
           if (mt && mlConsumer) {
             s.multiTrackSnapshot = mlConsumer.markRouterSkipped(s.meetingId, consumed);
             for (const [id, { revision }] of consumed) {
@@ -335,7 +448,15 @@ export function createLiveAnalyzer({
       const meeting = await loadMeeting(s.meetingId);
       const context = await loadContext(meeting?.owner?.emailId || "", meeting);
       let result;
+      let candidates = [];
       for (;;) {
+        if (draftMode) {
+          candidates = selectPendingCards(s.cards, consumed, s.segments, {
+            allowRecheck: true,
+            projectId: context?.project?.id ?? null,
+            restrictedProject: Boolean(meeting?.projectId && !context?.project),
+          }).cards;
+        }
         result = await runJob({
           meetingId: s.meetingId,
           profile: run.profile,
@@ -344,10 +465,12 @@ export function createLiveAnalyzer({
           ...evidence,
           contextSegments: background,
           workspaceContext: context,
+          ...(draftMode ? { pendingCards: candidates } : {}),
           analysisMode: "live",
         });
         // This code means the worker rejected the local prompt before sending an inference request.
         if (result?.assistant_error_code !== "input_budget_exceeded") break;
+        if (draftMode) run.draftContext.contextCuts += 1;
         if (background.length) {
           background = [];
         } else if (consumed.size > 1) {
@@ -372,10 +495,43 @@ export function createLiveAnalyzer({
       run.summary = batch.summary || result.assistant_response || null;
       run.questions = batch.questions || [];
       run.result = batch.result || null;
+      if (Number.isSafeInteger(result.llm_input_tokens)) run.llmInputTokens = result.llm_input_tokens;
       run.technicalSuggestions = Array.isArray(result?.technical_suggestions)
         ? result.technical_suggestions : [];
-      const changes = (batch.proposals || []).map((d) => mergeDraft(s, withQuotes(d, s.segments), run, context));
-      await Promise.all(changes.map((c) => store.saveCard(c.card)));
+      const changes = await serialize(s, async () => {
+        const clockChanged = draftMode && mt.clockRevisionResets !== s.multiTrackSnapshot?.clockRevisionResets;
+        const updates = draftMode && Array.isArray(result.draft_updates) ? result.draft_updates : [];
+        const { changes: committed, rejected, stale } = clockChanged
+          ? { changes: [], rejected: 0, stale: updates.length }
+          : await commitDraftUpdates(s, run, context, consumed, candidates, updates);
+        if (draftMode) {
+          run.draftContext.candidatesSent = result.draft_context_stats?.candidates_sent ?? candidates.length;
+          run.draftContext.contextCuts += result.draft_context_stats?.context_cuts ?? 0;
+          run.draftContext.rejectedUpdates = rejected + (result.draft_context_stats?.updates_rejected ?? 0);
+          run.draftContext.staleUpdates = stale;
+          if (committed.length) run.result = "proposals";
+        }
+        const visible = committed.map(({ refs, ...change }) => change);
+        for (const proposal of batch.proposals || []) {
+          if (clockChanged || (draftMode && proposal.source_refs?.length
+            && !hasCurrentEvidence(proposal.source_refs, s.segments))) continue;
+          if (committed.some(({ card, refs }) => sameIntent(card.proposal, proposal)
+            && refs.some(ref => proposal.source_refs?.some(source => source.segment_id === ref.segment_id)))) continue;
+          if (draftMode && restatesPendingCorrection(candidates, proposal, consumed)) {
+            run.draftContext.rejectedUpdates += 1;
+            continue;
+          }
+          const change = await mergeDraft(s, withQuotes(proposal, s.segments), run, context, draftMode);
+          if (change) visible.push(change);
+        }
+        if (draftMode && run.draftContext.rejectedUpdates && !run.questions.length) {
+          run.questions = [context?.meeting?.output_language === "vi"
+            ? "Bạn muốn sửa đề xuất nào và thay đổi chi tiết gì?"
+            : "Which pending proposal should change, and what should change?"];
+          if (!visible.length) run.result = "needs_clarification";
+        }
+        return visible;
+      });
       if (mt && mlConsumer) {
         const sameClock = mt.clockRevisionResets === mlConsumer.getState(s.meetingId)?.clockRevisionResets;
         const receipt = sameClock
@@ -392,8 +548,7 @@ export function createLiveAnalyzer({
           if(s.pending.get(id)?.revision===seg.revision && mt.clockRevisionResets===latestState?.clockRevisionResets)s.pending.delete(id);
         }
       }
-      const visible = changes.filter((c) => c.change !== "seen");
-      if (visible.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes: visible });
+      if (changes.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes });
       s.lastError = null;
     } catch (error) {
       run.status = "failed";
@@ -418,6 +573,10 @@ export function createLiveAnalyzer({
       if (payload && !s.multiTrackSnapshot) ingestMultiTrackSnapshot(meetingId, payload);
     }
     await s.ready;
+    if (s.isMultiTrack && (pendingContextEnabled || [...s.cards.values()].some(card => card.guardedApproval))) {
+      await serialize(s, () => invalidateCards(s));
+    }
+    await s.writes;
     const runs = await store.listRuns(meetingId).catch(() => []);
     return { status: status(s), cards: [...s.cards.values()], runs };
   }
@@ -440,19 +599,76 @@ export function createLiveAnalyzer({
   async function decide(meetingId, cardId, nextStatus, email, extra = {}) {
     const s = ensure(meetingId);
     await s.ready;
-    const card = s.cards.get(cardId);
-    if (!card) return { ok: false, message: "Proposal not found." };
-    if (card.status === nextStatus) return { ok: true, card };
-    const allowed = card.status === "pending" || (card.status === "dismissed" && nextStatus === "pending");
-    if (!allowed) return { ok: false, message: "This proposal has already been handled." };
-    Object.assign(card, extra, {
-      status: nextStatus,
-      decidedBy: nextStatus === "pending" ? null : email,
-      decidedAt: nextStatus === "pending" ? null : iso(now()),
+    return serialize(s, async () => {
+      const card = s.cards.get(cardId);
+      if (!card) return { ok: false, message: "Proposal not found." };
+      if (card.status === nextStatus) return { ok: true, card };
+      const allowed = card.status === "pending" || (card.status === "dismissed" && nextStatus === "pending");
+      if (!allowed) return { ok: false, message: "This proposal has already been handled." };
+      const guarded = card.guardedApproval || (pendingContextEnabled && (s.isMultiTrack || mlConsumer?.isMultiTrack(meetingId)));
+      const next = {
+        ...card, ...extra, status: nextStatus,
+        decidedBy: nextStatus === "pending" ? null : email,
+        decidedAt: nextStatus === "pending" ? null : iso(now()),
+        ...(guarded ? { version: card.version + 1, guardedApproval: true } : {}),
+      };
+      if (!await persistCard(s, next, card)) return { ok: false, message: "The proposal changed. Refresh and try again." };
+      emit(meetingId, "live:proposal-status", { meetingId, card: next });
+      return { ok: true, card: next };
     });
-    await store.saveCard(card);
-    emit(meetingId, "live:proposal-status", { meetingId, card });
-    return { ok: true, card };
+  }
+
+  function approvalConflict(code, message) {
+    return Object.assign(new Error(message), { code, status: 409 });
+  }
+
+  async function approve(meetingId, cardId, expectedVersion, email, apply, recordedMultiTrack = false) {
+    const s = ensure(meetingId);
+    await s.ready;
+    const canPoll = mlConsumer?.isMultiTrack(meetingId);
+    const initial = s.cards.get(cardId) || await store.loadCard?.(meetingId, cardId);
+    let evidenceAvailable = true;
+    if (canPoll && (pendingContextEnabled || initial?.guardedApproval)) {
+      try {
+        await mlConsumer.poll(meetingId);
+      } catch {
+        evidenceAvailable = false;
+      }
+    }
+    return serialize(s, async () => {
+      if (initial && !s.cards.has(cardId)) s.cards.set(cardId, initial);
+      await invalidateCards(s);
+      const card = s.cards.get(cardId);
+      if (!card) throw approvalConflict("LIVE_CARD_CHANGED", "This proposal is no longer available. Refresh the meeting.");
+      if (!(pendingContextEnabled && (s.isMultiTrack || recordedMultiTrack || canPoll)) && !card.guardedApproval) return apply();
+      const finish = async ({ kind, id }) => {
+        if (card.status === "applied") return;
+        const next = {
+          ...card, status: "applied", version: card.version + 1, guardedApproval: true,
+          appliedKind: kind, appliedItemId: id, decidedBy: email, decidedAt: iso(now()),
+        };
+        if (!await persistCard(s, next, card)) throw new Error("Unable to record the approval.");
+        emit(meetingId, "live:proposal-status", { meetingId, card: next });
+      };
+      const existing = await verifyApplied(cardId);
+      if (existing) {
+        await finish(existing);
+        return apply(undefined, existing);
+      }
+      const assertCurrent = () => {
+        if (!evidenceAvailable || card.needsRecheck || changedEvidence(card.proposal.source_refs, s.segments, s.retracted).length
+            || !hasCurrentEvidence(card.proposal.source_refs, s.segments)) {
+          throw approvalConflict("LIVE_CARD_NEEDS_RECHECK", "The transcript evidence needs to be checked again before approval.");
+        }
+        if (card.status !== "pending" || card.version !== expectedVersion) {
+          throw approvalConflict("LIVE_CARD_CHANGED", "This proposal changed. Refresh and review the latest version.");
+        }
+      };
+      assertCurrent();
+      const result = await apply(assertCurrent, undefined, card);
+      await finish({ kind: result.body.kind, id: result.body.item.id });
+      return result;
+    });
   }
 
   function dispose(meetingId) {
@@ -468,7 +684,7 @@ export function createLiveAnalyzer({
   }
 
   const api = {
-    onTranscript, ingestMultiTrackSnapshot, setMlConsumer, snapshot, updateSettings, decide, dispose,
+    onTranscript, ingestMultiTrackSnapshot, setMlConsumer, snapshot, updateSettings, decide, approve, dispose,
     analyzeNow: (meetingId, email) => run(ensure(meetingId), "manual", email),
     getCard: (meetingId, cardId) => states.get(meetingId)?.cards.get(cardId) || null,
     _states: states,

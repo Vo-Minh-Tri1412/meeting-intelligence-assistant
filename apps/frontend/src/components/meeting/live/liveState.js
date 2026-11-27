@@ -105,6 +105,7 @@ export function applyPayloadFromCard(card, meetingId, { allowOverlap = false } =
   const isEvent = String(p.operation || "").endsWith("_event");
   return {
     proposalId: card.id,
+    expectedCardVersion: card.version ?? 1,
     operation: p.operation,
     targetId: p.target_id || undefined,
     title: p.title,
@@ -119,4 +120,9 @@ export function applyPayloadFromCard(card, meetingId, { allowOverlap = false } =
     sourceRefs: p.source_refs || [],
     allowOverlap,
   };
+}
+
+export function isLiveApprovalConflict(error) {
+  const code = error?.response?.data?.code;
+  return code === "LIVE_CARD_CHANGED" || code === "LIVE_CARD_NEEDS_RECHECK";
 }

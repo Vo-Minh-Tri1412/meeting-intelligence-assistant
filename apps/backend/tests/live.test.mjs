@@ -320,7 +320,8 @@ test("multi-track router non consumes only the routed revisions across snapshot 
         const cursor = String(segment.revision);
         const snapshot = {
           status: "COMPLETE",
-          segments: query.since_cursor === cursor ? [] : [{ ...segment }],
+          segments: query.since_cursor === cursor || (!query.since_cursor && segment.disposition === "RETRACTED")
+            ? [] : [{ ...segment }],
           next_cursor: cursor,
         };
         db.prepare("INSERT INTO snapshots VALUES (?, ?, ?)").run(service.identity, query.request_id, JSON.stringify(snapshot));
@@ -393,6 +394,17 @@ test("multi-track router non consumes only the routed revisions across snapshot 
   assert.deepEqual(consumer.getState("m1").pendingSegmentIds, []);
   assert.deepEqual(inputs, ["Bản đầu", "Bản hai", "Bản ba"]);
   assert.equal(f.jobs.length, 0);
+
+  segment.disposition = "RETRACTED";
+  assert.deepEqual((await publishRevision(4, "")).retractedRevisions, [[segment.segment_id, 4]]);
+  capture.sync_revision = 2;
+  resetClock = true;
+  assert.deepEqual((await consumer.poll("m1")).retractedRevisions, [[segment.segment_id, 4]]);
+  resetClock = false;
+  consumer = freshConsumer();
+  const restarted = await consumer.poll("m1");
+  assert.deepEqual(restarted.retractedRevisions, [[segment.segment_id, 4]]);
+  assert.deepEqual(restarted.pendingSegmentIds, []);
 });
 
 test("multi-track router requires validated timestamps only for pending segments", async (t) => {

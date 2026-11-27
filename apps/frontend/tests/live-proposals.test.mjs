@@ -50,9 +50,10 @@ test("sortedCards puts pending first then most recently updated", () => {
   assert.deepEqual(sortedCards(s).map((c) => c.id), ["c", "b", "a"]);
 });
 
-test("apply payload uses card id and meeting id, event fields only", () => {
-  const body = applyPayloadFromCard(card(), "m1", { allowOverlap: true });
+test("apply payload uses card id, reviewed version and meeting id, event fields only", () => {
+  const body = applyPayloadFromCard(card({ version: 3 }), "m1", { allowOverlap: true });
   assert.equal(body.proposalId, "live-1");
+  assert.equal(body.expectedCardVersion, 3);
   assert.equal(body.sourceMeetingId, "m1");
   assert.equal(body.deadline, undefined);
   assert.equal(body.start, "2026-11-13T09:00:00+07:00");
