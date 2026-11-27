@@ -27,7 +27,7 @@ function json(p,value){
 }
 export class CaptureError extends Error {constructor(message,status=409){super(message);this.status=status;}}
 export class CaptureStore {
-  constructor(root,{maxMeetingBytes=512*1024**2,maxTotalBytes=2*1024**3,retentionMs=86400000,preserveLegacy=false,segmentSeconds=Number(process.env.MULTITRACK_SEGMENT_SECONDS||45),minFreeBytes=Number(process.env.MULTITRACK_MIN_FREE_BYTES??67108864),sealedMaintenance=false,segmentPrimary=true}={}){
+  constructor(root,{maxMeetingBytes=10*1024**3,maxTotalBytes=30*1024**3,retentionMs=86400000,preserveLegacy=false,segmentSeconds=Number(process.env.MULTITRACK_SEGMENT_SECONDS||45),minFreeBytes=Number(process.env.MULTITRACK_MIN_FREE_BYTES??67108864),sealedMaintenance=false,segmentPrimary=true}={}){
     if(![maxMeetingBytes,maxTotalBytes].every(n=>Number.isSafeInteger(n)&&n>0)||maxMeetingBytes>maxTotalBytes)throw Error('Invalid capture quota');
     if(!Number.isFinite(segmentSeconds)||segmentSeconds<1||segmentSeconds>120||!Number.isSafeInteger(minFreeBytes)||minFreeBytes<0)throw Error('Invalid segment/headroom limit');
     this.derivativeBudget=Number(process.env.MULTITRACK_DERIVATIVE_BYTES||maxTotalBytes*3);

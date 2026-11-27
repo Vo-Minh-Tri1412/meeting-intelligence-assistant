@@ -29,7 +29,7 @@ $env:VITE_API_BASE_URL='http://127.0.0.1:8010'
 & ./node_modules/.bin/vite.cmd --host 127.0.0.1 --port 3010 --strictPort
 ```
 
-Default raw budgets are 512 MiB per meeting and 2 GiB for the store. Set `MULTITRACK_MEETING_BYTES` and `MULTITRACK_TOTAL_BYTES` for the admitted workload. Five 48 kHz mono float32 devices require 3,456,000,000 original bytes per hour, plus space for WAVs, derivatives and exports. Each epoch is bounded by RIFF size, disk quotas and 100,000 chunks. Browser chunks are about 100 ms. Grant limits assume one backend process per capture store.
+Default raw budgets are 10 GiB per meeting and 30 GiB for the store. Set `MULTITRACK_MEETING_BYTES` and `MULTITRACK_TOTAL_BYTES` for the admitted workload. Five 48 kHz mono float32 devices require 3,456,000,000 original bytes per hour, plus space for WAVs, derivatives and exports. Each epoch is bounded by RIFF size, disk quotas and 100,000 chunks. Browser chunks are about 100 ms. Grant limits assume one backend process per capture store.
 
 ## Capture and permission lifecycle
 

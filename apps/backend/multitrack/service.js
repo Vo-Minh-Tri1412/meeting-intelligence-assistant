@@ -46,7 +46,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
   const releaseRoot=ownCaptureRoot(captureRoot);
   let store;
   try{store=givenStore||new CaptureStore(captureRoot,{
-    preserveLegacy:true,maxMeetingBytes:Number(process.env.MULTITRACK_MEETING_BYTES||512*1024**2),maxTotalBytes:Number(process.env.MULTITRACK_TOTAL_BYTES||2*1024**3)});}catch(error){releaseRoot();throw error;}
+    preserveLegacy:true,maxMeetingBytes:Number(process.env.MULTITRACK_MEETING_BYTES||10*1024**3),maxTotalBytes:Number(process.env.MULTITRACK_TOTAL_BYTES||30*1024**3)});}catch(error){releaseRoot();throw error;}
   const isOpen=id=>{
     const state=store.load(id);
     return state?.phase==='OPEN'&&!state.deleted;

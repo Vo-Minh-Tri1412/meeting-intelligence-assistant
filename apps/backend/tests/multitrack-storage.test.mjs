@@ -64,7 +64,7 @@ test('quota, disk headroom and pending grants cannot acknowledge an unavailable 
   await assert.rejects(a.put(1),/quota/);assert.equal(a.track.bytes,25600);
   const b=fixture(t,{minFreeBytes:Number.MAX_SAFE_INTEGER});await assert.rejects(b.put(0),/headroom/);
   assert.equal(b.track.bytes,0);
-  const c=fixture(t);await c.put(0);await c.put(2);
+  const c=fixture(t);assert.equal(c.store.maxMeetingBytes,10*1024**3);assert.equal(c.store.maxTotalBytes,30*1024**3);await c.put(0);await c.put(2);
   assert.throws(()=>[...readRange(c.dir,c.track,3199,6401)],/Uncommitted/);
   c.store.faultPoint=stage=>{if(stage==='data_synced')throw Object.assign(Error('Injected ENOSPC'),{code:'ENOSPC'});};
   await assert.rejects(c.put(3),/ENOSPC/);assert.equal(c.track.chunks.length,2);
