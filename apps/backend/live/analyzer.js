@@ -256,6 +256,7 @@ export function createLiveAnalyzer({
     if (mlConsumer?.isMultiTrack(s.meetingId)) {
       s.pollingForAnalysis = true;
       try {
+        if (trigger === "manual") await mlConsumer.prepareManualAnalysis?.(s.meetingId);
         await mlConsumer.poll(s.meetingId, { force: trigger === "manual" && !s.segments.size });
       } catch (error) {
         s.lastError = String(error?.message || error).slice(0, 300);

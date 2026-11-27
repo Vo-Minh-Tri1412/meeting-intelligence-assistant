@@ -81,7 +81,7 @@ function summarizeCoverage(result){
   };
 }
 
-export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator,email,safe}){
+export function installLiveDemo(app,{store,streaming,analysisWorker=()=>streaming,jobs,enabled=false,operator,email,safe}){
   const telemetry=new Map();
 
   function metricFor(id){
@@ -176,9 +176,10 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
   async function handleMlSnapshot(req,res,id,registry,checkCapacity){
     const service=serviceIdentity(req,id,registry);
     store.required(id);
-    if(streaming.storageFailure)throw new CaptureError(streaming.storageFailure,503);
+    const worker=analysisWorker(id);
+    if(worker.storageFailure)throw new CaptureError(worker.storageFailure,503);
+    const journal=worker.journal(id);
     const release=checkCapacity();
-    const journal=streaming.journal(id);
     const body=req.body||{};
     const exchangeId=randomUUID(),at=Date.now(),started=performance.now();
     const isFixture=isFixtureIdentity(service);
@@ -323,7 +324,7 @@ export function installLiveDemo(app,{store,streaming,jobs,enabled=false,operator
     app.post('/pilot/:id/ml/receipt',safe((req,res)=>{
       const id=req.params.id;
       const service=serviceIdentity(req,id,getRegistry());
-      const out=confirmMlReceipt(id,req.body,service);
+      const out=confirmMlReceipt(id,req.body,service,analysisWorker(id));
       res.set('Cache-Control','no-store').json(out);
     }));
   }

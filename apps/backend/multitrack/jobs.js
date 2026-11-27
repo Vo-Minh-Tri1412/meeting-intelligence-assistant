@@ -12,7 +12,8 @@ export class BatchJobs {
     this.enqueueCount++;this.ids.add(id);this.queue.push(id);this.pump();
   }
   pump(){if(this.active||!this.queue.length)return;
-    if(this.store.streaming?.backlogSeconds?.()>this.backlogLimit){if(!this.retryTimer){this.retryTimer=setTimeout(()=>{this.retryTimer=null;this.pump();},250);this.retryTimer.unref();}return;}
+    const liveBacklog=Math.max(this.store.streaming?.backlogSeconds?.()??0,this.store.s02Streaming?.backlogSeconds?.()??0);
+    if(liveBacklog>this.backlogLimit){if(!this.retryTimer){this.retryTimer=setTimeout(()=>{this.retryTimer=null;this.pump();},250);this.retryTimer.unref();}return;}
     this.active=true;const id=this.queue.shift(),s=this.store.required(id);s.job.status='RUNNING';this.store.save(s);this.onChange(id);
     const dir=this.store.dir(id),log=fs.openSync(path.join(dir,'worker.log'),'a');let child,finished=false;
     const finish=async(code,error)=>{if(finished)return;finished=true;clearTimeout(timer);let result;

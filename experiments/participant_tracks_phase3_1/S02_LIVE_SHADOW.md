@@ -1,6 +1,28 @@
-# S02 Live Shadow pilot
+# S02 live analysis and Shadow QA
 
-The pilot is opt-in. It adds the `live_s02_shadow` QA transcript alongside the normal S01 meeting and ML transcript. The post-meeting S02 path uses the existing sealed-track workflow.
+New multi-track rooms with live ASR enabled use S02 for live analysis. The
+room persists its source when capture is initialized. Its tracks use a 300 ms
+merge gap and a strict 10 s model input limit, including padding. The
+recognizer decodes each crop independently and publishes FINAL results to
+the room's live journal. Internal analysis, recaps and the authenticated ML
+snapshot read that journal. S02 snapshots support FINAL_ONLY.
+
+When the host presses Analyze, the live worker requests a cut on each track
+with committed PCM. It uses the latest queued chunk or the next chunk if
+that extent is already being read. The worker records the cut sequence for
+deterministic replay. The cut finalizes pending speech without ending the
+track or resetting its VAD. Analyze waits up to 12 s for these cuts before
+calling the analysis provider. The timeout reports that the audio is still
+processing. Batch S02 after End Meeting continues to read the sealed original
+tracks. Its scheduling check includes live S02 backlog.
+
+Rooms with an existing capture state keep their original ASR source and
+cursor namespace. S01 stays available for those sessions and its diagnostic
+paths. S02 failures do not trigger an automatic switch to S01.
+
+## Shadow QA for existing S01 rooms
+
+The QA switch adds the `live_s02_shadow` transcript alongside the S01 transcript of an existing S01 room.
 
 On an isolated Daily backend with transcript access enabled, set `MULTITRACK_S02_SOLO_PRIMARY=true` with Shadow and cap 10 enabled. A one-person Daily room with one microphone slot opens **Transcript S02** for its host. **Diagnostics → S01 · Đối chiếu** shows S01 FINAL. Analyze still reads S01.
 
@@ -36,9 +58,33 @@ The shadow SQLite journal commits FINAL and its source cursor in one transaction
 
 The host opens **Diagnostics → S02 Live Shadow · Host QA** on the standard call route. The same panel is available in the `?qa=1` capture view. The host-only `GET /pilot/:id/s02-shadow` returns recent FINALs, source and ASR context ranges, split cause, queue and backlog telemetry, and clock eligibility. Queue depth counts ready track cursors. Queue wait comes from the time the triggering PCM extent became available to dispatch. The in-memory arrival and commit stamps are sampled within bounded history and can be null after restart. They are distinct from crop-ready, native inference and browser visibility. Subtract browser and server clock values directly only on the same clock or after verifying their offset.
 
-`POST /pilot/:id/s02-shadow/snapshot` exercises the signed cursor and `FINAL_ONLY` contract as an authenticated host QA consumer. It uses a separate key and keeps unvalidated audio in `unmapped_segments`. Production ML still consumes the existing S01 endpoint. A cutover would require an explicit source contract version, a fresh cursor, client provenance checks and verified clock/coverage handling. The pilot snapshot does not trigger Gemini analysis.
+`POST /pilot/:id/s02-shadow/snapshot` exercises the signed cursor and `FINAL_ONLY` contract as an authenticated host QA consumer. It uses a separate identity and keeps unvalidated audio in `unmapped_segments`. Reading this diagnostic snapshot does not trigger analysis. The standard ML snapshot endpoint reads the room's selected S01 or S02 journal and returns its namespace.
 
 ## Release evidence
+
+### Default multi-track flow and manual Analyze
+
+On 2026-11-27, a loopback replay used two authenticated capture clients with
+separate tracks. Both used ordinary room admission. Each track committed all
+400 PCM chunks, with matching audio hashes and no missing samples. The native
+S02 worker made the live transcript with zero S01 calls. The host's Analyze
+request emitted four on-demand crops across the two tracks and sent six
+transcript segments to local Ollama. The request took 19.95 s end to end,
+including 0.50 s waiting for S02 and 19.43 s for the local LLM. The test
+used Qwen3 4B Instruct with a one-sentence summary prompt. Batch S02 completed
+for both tracks after End Meeting. The merged timeline reported unvalidated
+synchronization because the replay supplied no physical clock calibration.
+
+A separate native benchmark decoded a fixed 10 s PCM crop five times after
+model warm-up. Decode time was 397–449 ms, excluding capture, VAD, queueing
+and the LLM. A six-track run with a local LLM on the same host encountered
+capture ACK timeouts and exhausted the AudioWorklet queue. The capture
+reports showed the affected tracks as incomplete. A six-track control used
+native S02 and a fixture LLM response. It committed 2,400 chunks without
+ACK timeouts, requested cuts on all six tracks and returned Analyze in
+1.39 s, including 1.36 s waiting for S02. Three tracks had pending speech
+and emitted on-demand crops. These runs used audio replay, not physical
+microphones or a production deployment.
 
 Run the accelerated S02-only lab from the repository root with the same native worker environment, a closed single-track 48 kHz float32 capture as source, and the local Ollama `qwen3:4b-instruct` model.
 

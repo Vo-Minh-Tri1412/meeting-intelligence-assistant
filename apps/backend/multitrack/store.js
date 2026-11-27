@@ -377,7 +377,9 @@ export class CaptureStore {
   async bundle(id,email,temporary=false){const s=this.owner(id,email);if(s.phase!=='FINALIZED')throw new CaptureError('Finalization pending');
     const pending=this.exportLocks.get(id);
     if(pending){await pending.catch(()=>{});return this.bundle(id,email,temporary);}
-    const journal=this.streaming?.journals.get(id) || (this.streaming && fs.existsSync(path.join(this.dir(id),'streaming.sqlite'))?this.streaming.journal(id):null);
+    const worker=this.liveTranscriptWorker?.(id)??this.streaming;
+    const journalFile=worker?.shadow?'live_s02_shadow.sqlite':'streaming.sqlite';
+    const journal=worker?.journals.get(id) || (worker&&fs.existsSync(path.join(this.dir(id),journalFile))?worker.journal(id):null);
     const streamHead=journal?.db.prepare('SELECT coalesce(max(id),0) AS n FROM events').get().n||0;
     const token=temporary?randomUUID():null;
     const scratch=temporary?this.exportFolder(s,token):this.dir(id);
@@ -417,12 +419,12 @@ export class CaptureStore {
       const projectionDir=path.join(scratch,'export-projection-'+randomUUID().replaceAll('-',''));
       fs.mkdirSync(projectionDir,{mode:0o700});
       try {
-      if(journal)entries.push({name:'streaming_s01/events.jsonl',file:journal.export(projectionDir,id,s)});
       if(journal){
-        for(const {track} of journal.db.prepare('SELECT DISTINCT track FROM events').all())entries.push({name:`streaming_s01/${track}.jsonl`,file:journal.export(projectionDir,id,s,track)});
+        entries.push({name:`${journal.namespace}/events.jsonl`,file:journal.export(projectionDir,id,s)});
+        for(const {track} of journal.db.prepare('SELECT DISTINCT track FROM events').all())entries.push({name:`${journal.namespace}/${track}.jsonl`,file:journal.export(projectionDir,id,s,track)});
         const file=path.join(projectionDir,'snapshots.jsonl'),fd=fs.openSync(file,'wx');
         try{for(const snap of journal.db.prepare('SELECT response FROM snapshots ORDER BY rowid').iterate())fs.writeFileSync(fd,snap.response+'\n');}finally{fs.closeSync(fd);}
-        entries.push({name:'streaming_s01/snapshots.jsonl',file});
+        entries.push({name:`${journal.namespace}/snapshots.jsonl`,file});
       }
       await projectEntries(entries,projectionDir);
       for(const t of s.tracks.filter(t=>t.storage)){

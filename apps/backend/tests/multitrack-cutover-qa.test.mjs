@@ -164,7 +164,7 @@ function createMemoryCollection() {
   });
 }
 
-test("Scenario A & G: New meetings default to MULTITRACK with S01 streaming; Legacy Live rejects MULTITRACK; historical LEGACY meetings preserved", async () => {
+test("Scenario A & G: New meetings default to MULTITRACK with live ASR; Legacy Live rejects MULTITRACK; historical LEGACY meetings preserved", async () => {
   const names = ["MULTITRACK_PRIMARY_ENABLED", "MULTITRACK_CAPTURE_ENABLED", "MULTITRACK_MIC_CAPACITY"];
   const savedEnv = names.map((k) => process.env[k]);
   try {
@@ -895,8 +895,7 @@ test("Scenario D Pagination & Idempotent Retry: ML Snapshot Consumer drains mult
 
   t.after(async () => {
     liveAnalyzer.dispose(meetingId);
-    pilot.close();
-    await store.closeWriters();
+    await pilot.close();
     io.close();
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });

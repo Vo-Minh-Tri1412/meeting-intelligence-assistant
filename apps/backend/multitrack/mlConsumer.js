@@ -4,6 +4,7 @@ export function createMlSnapshotConsumer({
   store,
   streaming,
   analysisWorker = () => streaming,
+  prepareManualAnalysis,
   liveDemo,
   liveAnalyzer = null,
   identity = "mia-ml-snapshot-consumer",
@@ -337,6 +338,7 @@ export function createMlSnapshotConsumer({
 
   return {
     isMultiTrack,
+    prepareManualAnalysis,
     poll,
     markRouterSkipped,
     confirmPendingReceipts,
