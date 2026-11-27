@@ -5,6 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import readline from 'node:readline';
 import {DatabaseSync} from 'node:sqlite';
+import {setTimeout as delay} from 'node:timers/promises';
 import {project} from './timeline.js';
 
 export const S02_SHADOW_NAMESPACE = 'live_s02_shadow';
@@ -91,7 +92,7 @@ export class StreamingJournal {
     return expected.at(-1).id;
   }
   export(directory,meetingId,state,trackId=null){
-    const file=path.join(directory,trackId?`s01-${trackId}.jsonl`:'streaming_s01.jsonl');
+    const file=path.join(directory,trackId?`${this.namespace}-${trackId}.jsonl`:`${this.namespace}.jsonl`);
     const fd=fs.openSync(file,'wx');
     const rows=trackId?this.db.prepare('SELECT row FROM events WHERE track=? ORDER BY id').iterate(trackId):this.db.prepare('SELECT row FROM events ORDER BY id').iterate();
     try{for(const r of rows){const row=JSON.parse(r.row),t=state.tracks.find(t=>t.track_id===row.track_id);fs.writeFileSync(fd,JSON.stringify({...row,meeting_id:meetingId,...project(state,t,row.source_sample_start,row.source_sample_end)})+'\n');}}
@@ -114,6 +115,43 @@ export class StreamingWorker {
   requestShadowAdmission(){
     this.shadowAdmissionPending=true;
     this.wake();
+  }
+  async finalizeForAnalysis(id){
+    const state=this.store.required(id);
+    if(state.phase!=='OPEN')return;
+    const targets=[];
+    for(const track of state.tracks){
+      if(!track.s02_shadow_merge_gap_ms)continue;
+      const {next}=this.store.chunkIndex(track);
+      if(!next)continue;
+      if(track.closed||track.failure){
+        targets.push({track,sequence:next-1,terminal:true});
+        continue;
+      }
+      const inFlight=this.dispatching?.track===track?this.dispatching.seq+1:0;
+      const sequence=Math.max(next-1,inFlight,this.active.get(track.track_id)?.seq??0);
+      const cuts=track.s02_analyze_cuts??=[];
+      if(cuts.at(-1)!==sequence)cuts.push(sequence);
+      targets.push({track,sequence,terminal:false});
+    }
+    if(!targets.length)return;
+    // Persist cut decisions before dispatch, so replay uses the same input boundaries.
+    this.store.save(state);
+    this.requestShadowAdmission();
+    const deadline=performance.now()+12_000;
+    const journal=this.journal(id);
+    while(performance.now()<deadline){
+      const pending=targets.filter(({track,sequence,terminal})=>{
+        const mark=journal.mark(track.track_id);
+        if(['FINALIZED','INCOMPLETE'].includes(mark?.status))return false;
+        return terminal||!(mark?.seq>sequence);
+      });
+      if(!pending.length)return;
+      if(this.failed||this.storageFailure||pending.some(({track})=>journal.mark(track.track_id)?.status?.startsWith('BLOCKED')))
+        throw Error('S02 could not prepare the latest audio for Analyze.');
+      await delay(25);
+    }
+    throw Error('S02 is still processing the latest audio. Please retry Analyze.');
   }
   sourceCommitted(trackId,seq){
     const key=trackId+':'+seq;
@@ -182,11 +220,13 @@ export class StreamingWorker {
   }
   recoverCommitted(){
     if(this.shadow){
+      let recover=false;
       for(const [id,state] of this.store.cache){
         if(state.deleted||!state.tracks.some(track=>track.s02_shadow_max_seconds))continue;
         this.journal(id).db.prepare("UPDATE progress SET status='PENDING' WHERE status NOT IN ('FINALIZED','INCOMPLETE')").run();
+        recover=true;
       }
-      this.requestShadowAdmission();
+      if(recover)this.requestShadowAdmission();
       return;
     }
     for(const id of [...this.store.restartIds]){
@@ -211,7 +251,7 @@ export class StreamingWorker {
     return peak;
   }
   wake(){
-    if(this.running||this.storageFailure||this.closing)return;
+    if(this.running||this.storageFailure||this.closing||(!this.active.size&&!this.shadowAdmissionPending))return;
     this.running=true;setImmediate(()=>{void this.pump().catch(()=>{this.storageFailure=this.label+'_JOURNAL_UNAVAILABLE';});});
   }
   async pump(){
@@ -250,7 +290,8 @@ export class StreamingWorker {
           const dispatchedAt=Date.now(),arrivalKey=key+':'+item.seq;
           const sourceCommittedAt=chunk?this.arrivals.get(arrivalKey):null;
           const result=await this.call({profile:Boolean(this.store.observe),track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
-            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds,merge_gap_ms:track.s02_shadow_merge_gap_ms}:{}),
+            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds,merge_gap_ms:track.s02_shadow_merge_gap_ms,
+              analyze_cut:Boolean(chunk&&track.s02_analyze_cuts?.includes(item.seq))}:{}),
             ...source});
           if(result.error)throw Error(result.error);
           const speechFinalizedThrough=result.finalized;

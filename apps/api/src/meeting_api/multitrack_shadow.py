@@ -1,4 +1,4 @@
-"""Committed-PCM worker for the isolated S02 live shadow pilot."""
+"""Committed-PCM worker for live S02 recognition and Shadow QA."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from collections import deque
 
 import numpy as np
 
+from meeting_audio.asr.audio_utils import DEFAULT_OFFLINE_MIN_DURATION_S
 from meeting_audio.asr.backends.sherpa_offline import SherpaZipformerOfflineBackend
 from meeting_audio.asr.config import CanonicalASRConfig
 from meeting_audio.asr.contracts import ASRRequest
@@ -79,7 +80,7 @@ class AdaptiveCropSegmenter:
             waveform=self._audio(left, right),
         )
         self.handed_off = end
-        self.retired_before = end if boundary == "FORCED" else end - PADDING
+        self.retired_before = end if boundary in ("FORCED", "ANALYZE") else end - PADDING
         return crop
 
     def _ready(self, eof: bool):
@@ -140,7 +141,7 @@ class MergedCropSegmenter(AdaptiveCropSegmenter):
 
     def _emit_group(self, start: int, end: int, boundary: str):
         left = self._left(start)
-        right = end if boundary == "FORCED" else min(self.vad.next_sample_index, end + PADDING)
+        right = end if boundary in ("FORCED", "ANALYZE") else min(self.vad.next_sample_index, end + PADDING)
         right = min(right, left + self.maximum)
         if end > right:
             raise ValueError("Merged shadow crop exceeds model input cap")
@@ -171,7 +172,7 @@ class MergedCropSegmenter(AdaptiveCropSegmenter):
             best[i] = min(choices)
         return best[0][2]
 
-    def _ready(self, eof: bool):
+    def _ready(self, eof: bool, *, analyze_cut: bool = False):
         active, frontier = self.vad.speech_frontier()
         received = self.vad.next_sample_index
         while self.pending:
@@ -193,25 +194,33 @@ class MergedCropSegmenter(AdaptiveCropSegmenter):
             # Keep a linked run until a real pause, or bound lookahead on rapid speech.
             last = spans[-1].end_sample
             closed = len(spans) < len(self.pending) or frontier > last + self.gap
-            if not eof and (received < last + PADDING or
+            if not eof and not analyze_cut and (received < last + PADDING or
                             (not closed and received - start < 2 * self.maximum)):
                 frontier = min(frontier, start)
                 break
             for _ in spans:
                 self.pending.popleft()
             for left, right in self._partition(spans, received):
-                reason = "EOF" if eof and right + PADDING > received else "NATURAL"
+                reason = "ANALYZE" if analyze_cut else "EOF" if eof and right + PADDING > received else "NATURAL"
                 yield self._emit_group(left, right, reason)
         if not self.pending and not eof and active is not None:
             start = max(active, self.handed_off)
-            if received >= self._left(start) + self.maximum:
+            limit = self._left(start) + self.maximum
+            if received >= limit:
                 yield self._emit_group(start, self._forced_end(start), "FORCED")
+            elif analyze_cut and received - self._left(start) >= DEFAULT_OFFLINE_MIN_DURATION_S * RATE:
+                yield self._emit_group(start, received, "ANALYZE")
         self.finalized = received if eof else max(self.handed_off, frontier)
         cutoff = received if eof else max(self.history_start, self.retired_before, frontier - PADDING)
         del self.history[:(cutoff - self.history_start) * 4]
         self.history_start = cutoff
         if self.buffered_samples > 2 * self.maximum + RATE:
             raise ValueError("Merged shadow crop retention bound exceeded")
+
+    def consume(self, audio: np.ndarray, *, eof: bool = False, analyze_cut: bool = False):
+        yield from super().consume(audio, eof=eof)
+        if analyze_cut and not eof:
+            yield from self._ready(False, analyze_cut=True)
 
 
 class ShadowTrack(CommittedSourceTrack):
@@ -228,7 +237,10 @@ class ShadowTrack(CommittedSourceTrack):
     def process(self, message):
         audio, *_ = self.read_audio(message)
         rows = []
-        for crop, boundary in self.crops.consume(audio, eof=message["eof"]):
+        kwargs = {"eof": message["eof"]}
+        if isinstance(self.crops, MergedCropSegmenter):
+            kwargs["analyze_cut"] = message.get("analyze_cut", False)
+        for crop, boundary in self.crops.consume(audio, **kwargs):
             start = self.source_index(round(crop.segment.start_time_s * RATE))
             end = self.source_index(round(crop.segment.end_time_s * RATE))
             ready = time.time_ns() / 1e6
