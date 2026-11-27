@@ -33,7 +33,9 @@ class AgentSettings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     deepseek_api_key: SecretStr | None = None
     deepseek_timeout_ms: int = Field(default=60000, ge=1000, le=300000)
-    deepseek_max_output_tokens: int = Field(default=4096, ge=1, le=65536)
+    deepseek_max_output_tokens: int | None = Field(default=None, ge=1, le=65536)
+    deepseek_fast_max_output_tokens: int | None = Field(default=None, ge=1, le=65536)
+    deepseek_deep_max_output_tokens: int | None = Field(default=None, ge=1, le=65536)
     gemini_timeout_ms: int = Field(default=60000, ge=1000, le=300000)
     gemini_max_output_tokens: int = Field(default=4096, ge=1, le=65536)
     gemini_max_history_chars: int = Field(default=60000, ge=1000)
@@ -80,6 +82,11 @@ class AgentSettings(BaseSettings):
         ):
             raise ValueError("Gemini fast and deep models must be distinct")
         return self
+
+    def deepseek_output_token_limit(self, profile: ProfileName) -> int:
+        if profile == "deep":
+            return self.deepseek_deep_max_output_tokens or self.deepseek_max_output_tokens or 8192
+        return self.deepseek_fast_max_output_tokens or self.deepseek_max_output_tokens or 4096
 
     def profile(self, name: ProfileName) -> ModelProfile:
         if name == "fast":

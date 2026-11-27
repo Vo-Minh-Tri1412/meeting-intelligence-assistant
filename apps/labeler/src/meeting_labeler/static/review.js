@@ -74,7 +74,7 @@ function card(item) {
     <p><strong>Transcript trước cửa sổ</strong></p>
     <div class="review-context-text">${escape(item.prior_context || 'Bắt đầu cuộc họp, chưa có transcript trước.')}</div>
     <p><strong>Đề xuất đang mở</strong></p>
-    <div class="review-context-text">${escape(item.draft_context || 'Không có trong dữ liệu mô phỏng.')}</div>
+    <div class="review-context-text">${escape(item.draft_context || 'Không có đề xuất đang mở trong dữ liệu này.')}</div>
   </details>` : '';
   const evidence = item.evidence.length ? `<details class="review-evidence">
     <summary>Dẫn chứng</summary><ul>
@@ -121,7 +121,9 @@ function render() {
   const reviewed = scoped.filter(item => item.reviewer).length;
   const scope = element('review-scope');
   scope.hidden = source.value !== meetingSource && !windows;
-  if (windows && windowBatch === realViBatch) {
+  if (windows && windowBatch.startsWith('vi-task-pairs-')) {
+    scope.textContent = 'Các cặp cùng chủ đề từ họp tiếng Việt có giao việc. Mở Nguồn gốc để đối chiếu từng đoạn.';
+  } else if (windows && windowBatch === realViBatch) {
     scope.textContent = 'Cửa sổ từ bản ghi họp nhóm thật, theo mốc thời gian gốc. Kiểm tra transcript với bản ghi khi duyệt.';
   } else if (windows && windowBatch.includes('independent')) {
     scope.textContent = 'Tập song ngữ lưu để đối chiếu, ngoài phạm vi nghiệm thu hiện tại.';
@@ -168,7 +170,8 @@ async function loadItems(preferredSource = source.value) {
     .map(item => item.batch_id).filter(Boolean))].sort();
   const requestedBatch = batchControl.value || query.get('batch');
   batchControl.replaceChildren(...batches.map(name => {
-    const title = name === realViBatch ? 'Test mới · Họp nhóm tiếng Việt'
+    const title = name.startsWith('vi-task-pairs-') ? 'Họp thật · Bàn và giao việc'
+      : name === realViBatch ? 'Test mới · Họp nhóm tiếng Việt'
       : name.includes('independent') ? 'Lưu đối chiếu · Test song ngữ' : 'Đợt duyệt ban đầu';
     return new Option(title, name);
   }));

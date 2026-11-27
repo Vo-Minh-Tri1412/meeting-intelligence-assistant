@@ -9,6 +9,7 @@ from meeting_intelligence.ml.config import TrainConfig  # noqa: E402
 from meeting_intelligence.ml.data import RouterSample  # noqa: E402
 from meeting_intelligence.ml.features import RouterFeatures  # noqa: E402
 from meeting_intelligence.ml.model import JointLinearRouter, TwoHeadRouter, masked_router_loss  # noqa: E402
+from meeting_intelligence.ml.worker import Request, Router  # noqa: E402
 
 
 def test_two_head_forward_shapes_and_masked_unknown_effort():
@@ -32,6 +33,23 @@ def test_joint_route_preserves_call_and_conditional_effort_probabilities():
         call, deep = router(features).sigmoid().unbind(dim=1)
         torch.testing.assert_close(call, probabilities[:, 1:].sum(dim=1))
         torch.testing.assert_close(call * deep, probabilities[:, 2])
+
+
+def test_router_abstains_when_intercepts_are_the_only_signal():
+    config = TrainConfig(data_dir="data/processed/intelligence/fixture",
+                         output_dir="artifacts/intelligence/fixture",
+                         fast_model="fast", deep_model="deep", prompt_version="fixture",
+                         min_df=1, call_threshold=0.65, deep_threshold=0.45)
+    train = [RouterSample(sample_id="t", source="fixture", source_id="t", group_id="t",
+                          split="train", text="gửi báo cáo")]
+    encoder = RouterFeatures(config).fit(train)
+    model = JointLinearRouter(encoder.input_dim)
+    with torch.no_grad():
+        model.outcomes.weight.zero_()
+        model.outcomes.bias.zero_()
+    router = Router(encoder, model, config, "fixture", False)
+    assert router.predict(Request(id=1, text="…", context="", draft_context="")) is None
+    assert router.predict(Request(id=2, text="gửi báo cáo", context="", draft_context="")) == "deep"
 
 
 def test_feature_encoder_fits_training_only_and_roundtrips(tmp_path):

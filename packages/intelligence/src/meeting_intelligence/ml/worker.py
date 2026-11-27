@@ -35,8 +35,11 @@ class Router:
     version: str
     qualified: bool
 
-    def predict(self, item: Request) -> str:
-        features = torch.from_numpy(self.encoder.transform([item]).toarray())
+    def predict(self, item: Request) -> str | None:
+        encoded = self.encoder.transform([item])
+        if not encoded.nnz:
+            return None
+        features = torch.from_numpy(encoded.toarray())
         with torch.inference_mode():
             call, effort = self.model(features).sigmoid().squeeze(0).tolist()
         if call < self.config.call_threshold:
@@ -62,6 +65,7 @@ def load_router(directory: Path) -> Router:
     model.load_state_dict(torch.load(directory / "weights.pt", map_location="cpu", weights_only=True))
     model.eval()
     settings = AgentSettings()
+    fast, deep = settings.profile("fast"), settings.profile("deep")
     qualified = (
         config.input_policy == "live-window-v1"
         and manifest.get("acceptance", {}).get("passed") is True
@@ -70,8 +74,8 @@ def load_router(directory: Path) -> Router:
             and bool(manifest.get("independent_real_vi_source_sha256"))
             and manifest.get("independent_test_batch_id") == VI_TEST_BATCH
         ))
-        and (config.fast_model, config.deep_model, config.prompt_version)
-        == (settings.fast_llm_model, settings.deep_llm_model, LIVE_PROMPT_VERSION)
+        and config.profiles == ((fast.provider, fast.model, fast.effort), (deep.provider, deep.model, deep.effort))
+        and config.prompt_version == LIVE_PROMPT_VERSION
     )
     return Router(encoder, model, config, file_sha256(manifest_path)[:12], qualified)
 
@@ -98,7 +102,9 @@ def main() -> int:
             payload = json.loads(line)
             request_id = payload.get("id") if isinstance(payload, dict) else None
             request = Request.model_validate(payload)
-            send({"id": request.id, "decision": router.predict(request)})
+            decision = router.predict(request)
+            result = {"reason": "no_features"} if decision is None else {"decision": decision}
+            send({"id": request.id, **result})
         except Exception:
             send({"id": request_id, "error": "prediction_failed"})
     return 0

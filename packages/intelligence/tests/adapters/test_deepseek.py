@@ -11,17 +11,26 @@ from meeting_intelligence.settings import AgentSettings
 
 @pytest.fixture
 def deepseek_api(monkeypatch):
-    settings = AgentSettings(
-        _env_file=None,
-        deepseek_api_key="fixture-deepseek-key",
-        gemini_api_key="fixture-gemini-key",
-        fast_llm_provider="deepseek",
-        fast_llm_model="deepseek-flash",
-        fast_llm_effort="none",
-        deep_llm_provider="deepseek",
-        deep_llm_model="deepseek-flash",
-        deep_llm_effort="high",
-    )
+    for name in (
+        "DEEPSEEK_MAX_OUTPUT_TOKENS",
+        "DEEPSEEK_FAST_MAX_OUTPUT_TOKENS",
+        "DEEPSEEK_DEEP_MAX_OUTPUT_TOKENS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    def settings():
+        return AgentSettings(
+            _env_file=None,
+            deepseek_api_key="fixture-deepseek-key",
+            gemini_api_key="fixture-gemini-key",
+            fast_llm_provider="deepseek",
+            fast_llm_model="deepseek-flash",
+            fast_llm_effort="none",
+            deep_llm_provider="deepseek",
+            deep_llm_model="deepseek-flash",
+            deep_llm_effort="high",
+        )
+
     requests = []
     result = {"status": 200, "answer": {
         "result": "no_change", "summary": "No tasks.", "proposals": [],
@@ -33,27 +42,38 @@ def deepseek_api(monkeypatch):
         requests.append(json.loads(request.content))
         if result["status"] != 200:
             return httpx.Response(result["status"], text="Sensitive upstream detail")
+        if reason := result.get("incomplete_reason"):
+            return httpx.Response(200, json={
+                "status": "incomplete", "incomplete_details": {"reason": reason},
+                "output": [
+                    {"type": "message", "content": [
+                        {"type": "output_text", "text": '{"result":'},
+                    ]},
+                ],
+            })
+        raw_outputs = result.get("raw_outputs", [])
+        text = raw_outputs.pop(0) if raw_outputs else json.dumps(result["answer"])
         return httpx.Response(200, json={
-            "id": "resp-fixture",
+            "id": "resp-fixture" if len(requests) == 1 else "resp-retry",
             "status": "completed",
             "output": [
                 {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "Private"}]},
                 {"type": "message", "content": [
-                    {"type": "output_text", "text": json.dumps(result["answer"])},
+                    {"type": "output_text", "text": text},
                 ]},
             ],
         })
 
     client = httpx.Client
-    monkeypatch.setattr(audio_analysis, "AgentSettings", lambda: settings)
+    monkeypatch.setattr(audio_analysis, "AgentSettings", settings)
     monkeypatch.setattr(deepseek.httpx, "Client", lambda **kwargs: client(
         transport=httpx.MockTransport(respond), **kwargs,
     ))
     return requests, result
 
 
-@pytest.mark.parametrize("profile,effort", [("fast", "none"), ("deep", "high")])
-def test_default_worker_uses_flash_for_both_profiles(deepseek_api, profile, effort):
+@pytest.mark.parametrize("profile,effort,max_tokens", [("fast", "none", 4096), ("deep", "high", 8192)])
+def test_worker_sends_profile_specific_effort_and_token_limit(deepseek_api, profile, effort, max_tokens):
     requests, _ = deepseek_api
     result = transcript_job.analyze_transcript_payload({
         "rawText": "Linh: No new tasks.", "profile": profile, "analysisMode": "live",
@@ -66,8 +86,34 @@ def test_default_worker_uses_flash_for_both_profiles(deepseek_api, profile, effo
     request, = requests
     assert request["model"] == "deepseek-flash"
     assert request["reasoning"] == {"effort": effort}
+    assert request["max_output_tokens"] == max_tokens
     assert request["text"]["format"]["type"] == "json_schema"
     assert request["text"]["format"]["name"] == "LlmLiveProposalEnvelope"
+
+
+@pytest.mark.parametrize(("overrides", "expected"), [
+    ({}, (2048, 2048)),
+    ({"DEEPSEEK_DEEP_MAX_OUTPUT_TOKENS": "12000"}, (2048, 12000)),
+    (
+        {"DEEPSEEK_FAST_MAX_OUTPUT_TOKENS": "3072", "DEEPSEEK_DEEP_MAX_OUTPUT_TOKENS": "12000"},
+        (3072, 12000),
+    ),
+])
+def test_profile_token_overrides_take_precedence_over_shared_limit(
+    deepseek_api, monkeypatch, overrides, expected,
+):
+    requests, _ = deepseek_api
+    monkeypatch.setenv("DEEPSEEK_MAX_OUTPUT_TOKENS", "2048")
+    for name, value in overrides.items():
+        monkeypatch.setenv(name, value)
+
+    for profile in ("fast", "deep"):
+        result = transcript_job.analyze_transcript_payload({
+            "rawText": "Linh: No new tasks.", "profile": profile, "analysisMode": "live",
+        })
+        assert result.assistant_status == "completed"
+
+    assert tuple(request["max_output_tokens"] for request in requests) == expected
 
 
 def test_recap_uses_fast_and_retains_the_live_schema(deepseek_api):
@@ -77,14 +123,69 @@ def test_recap_uses_fast_and_retains_the_live_schema(deepseek_api):
     assert result["status"] == "completed"
     request, = requests
     assert request["reasoning"] == {"effort": "none"}
+    assert request["max_output_tokens"] == 4096
     assert request["text"]["format"]["name"] == "LiveRecap"
 
 
 def test_deepseek_auth_error_preserves_transcript_and_hides_upstream_body(deepseek_api):
-    _, result = deepseek_api
+    requests, result = deepseek_api
     result["status"] = 401
     output = transcript_job.analyze_transcript_payload({"rawText": "Linh: No new tasks."})
     assert output.assistant_status == "failed"
     assert output.transcripts
     assert "DeepSeek API key authentication failed" in output.assistant_error
     assert "Sensitive upstream detail" not in output.assistant_error
+    assert len(requests) == 1
+
+
+@pytest.mark.parametrize("invalid_output", ['{"result":"truncated-for-test"', " ", '{"summary":"missing result"}'])
+def test_invalid_structured_result_is_regenerated_once(deepseek_api, invalid_output):
+    requests, result = deepseek_api
+    result["raw_outputs"] = [invalid_output]
+    output = transcript_job.analyze_transcript_payload({
+        "rawText": "Linh: No new tasks.", "profile": "fast", "analysisMode": "live",
+    })
+    assert output.assistant_status == "completed"
+    assert output.llm_response_id == "resp-retry"
+    first, second = requests
+    assert first["input"] == second["input"]
+    assert first["text"] == second["text"]
+    assert first["reasoning"] == second["reasoning"]
+    assert first["max_output_tokens"] == second["max_output_tokens"] == 4096
+    assert second["instructions"] == first["instructions"] + deepseek.JSON_RETRY_INSTRUCTION
+    assert "truncated-for-test" not in second["instructions"]
+
+
+def test_second_invalid_result_reports_failure_and_preserves_transcript(deepseek_api):
+    requests, result = deepseek_api
+    result["raw_outputs"] = ['{"result":', '{"result":"no_change","summary":']
+    output = transcript_job.analyze_transcript_payload({
+        "rawText": "Linh: No new tasks.", "profile": "fast", "analysisMode": "live",
+    })
+    assert output.assistant_status == "failed"
+    assert output.transcripts
+    assert output.proposal_batch is None
+    assert "after one retry" in output.assistant_error
+    assert len(requests) == 2
+
+
+def test_recap_regenerates_invalid_schema(deepseek_api):
+    requests, result = deepseek_api
+    result["raw_outputs"] = ['{"topics":null}']
+    result["answer"] = {"topics": [], "current_topic": None}
+    output = transcript_job.analyze_insights_payload({"analysisMode": "live_recap"})
+    assert output["status"] == "completed"
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize("reason,message", [
+    ("max_output_tokens", "reached the 8192-token output limit"),
+    ("content_filter", "filtered the response"),
+])
+def test_incomplete_response_reports_upstream_reason_without_retrying(deepseek_api, reason, message):
+    requests, result = deepseek_api
+    result["incomplete_reason"] = reason
+    output = transcript_job.analyze_transcript_payload({"rawText": "Linh: No new tasks."})
+    assert output.assistant_status == "failed"
+    assert message in output.assistant_error
+    assert len(requests) == 1

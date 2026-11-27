@@ -49,11 +49,12 @@ export class StreamingJournal {
           if(row.status!=='FINAL')throw Error('Shadow accepts only FINAL');
           const {context_sample_start:left,source_sample_start:start,source_sample_end:end,context_sample_end:right}=row;
           if(![left,start,end,right].every(Number.isSafeInteger)||left<0||left>start||start>=end||end>right||right>cursor||
-            end-start>track.s02_shadow_max_seconds*track.sample_rate)
+            end-start>track.s02_shadow_max_seconds*track.sample_rate||
+            (track.s02_shadow_merge_gap_ms&&right-left>track.s02_shadow_max_seconds*track.sample_rate))
             throw Error('Invalid shadow sample bounds');
           Object.assign(record,{
             context_sample_start:row.context_sample_start,context_sample_end:row.context_sample_end,boundary:row.boundary,
-            max_seconds:track.s02_shadow_max_seconds,source_sequence:seq,
+            max_seconds:track.s02_shadow_max_seconds,merge_gap_ms:track.s02_shadow_merge_gap_ms,source_sequence:seq,
             timings:{...dispatch,crop_ready_at_ms:row.crop_ready_at_ms,inference_start_at_ms:row.inference_start_at_ms,
               inference_end_at_ms:row.inference_end_at_ms,journal_write_at_ms:Date.now()},
           });
@@ -105,7 +106,7 @@ export class StreamingWorker {
     this.maxStreams=maxStreams;this.admitted=new Set();this.store=store;this.root=root;this.active=new Map();this.journals=new Map();this.running=false;this.callCount=0;
     this.shadow=shadow;
     this.label=shadow?'S02_SHADOW':'S01';
-    this.onCommitted=shadow?undefined:onCommitted;
+    this.onCommitted=onCommitted;
     this.metrics=new Map();
     this.arrivals=new Map();
     this.shadowAdmissionPending=false;
@@ -142,8 +143,9 @@ export class StreamingWorker {
       const journal=new StreamingJournal(this.store.dir(id),this.shadow);
       if(!this.shadow&&this.store.restartIds?.has(id)){
         journal.db.prepare("UPDATE progress SET status='BLOCKED_RESTART' WHERE status='RUNNING'").run();
-        for(const track of this.store.required(id).tracks){
-          if(!journal.mark(track.track_id)&&track.turn_id)journal.commit(track,{rows:[],processed:0,finalized:0},0,0,'BLOCKED_RESTART');
+        const state=this.store.required(id);
+        for(const track of state.tracks){
+          if(!journal.mark(track.track_id)&&track.turn_id&&state.live_asr_mode!=='S02_ONLY')journal.commit(track,{rows:[],processed:0,finalized:0},0,0,'BLOCKED_RESTART');
         }
         this.store.restartIds.delete(id);
       }
@@ -248,7 +250,7 @@ export class StreamingWorker {
           const dispatchedAt=Date.now(),arrivalKey=key+':'+item.seq;
           const sourceCommittedAt=chunk?this.arrivals.get(arrivalKey):null;
           const result=await this.call({profile:Boolean(this.store.observe),track_id:key,first:chunk?.first_sample??item.cursor,gap_before:gap,eof,rate:track.sample_rate,channels:track.channels,
-            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds}:{}),
+            ...(this.shadow?{max_seconds:track.s02_shadow_max_seconds,merge_gap_ms:track.s02_shadow_merge_gap_ms}:{}),
             ...source});
           if(result.error)throw Error(result.error);
           const speechFinalizedThrough=result.finalized;

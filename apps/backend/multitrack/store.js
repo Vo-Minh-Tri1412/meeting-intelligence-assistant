@@ -191,8 +191,9 @@ export class CaptureStore {
     while(index.bySeq.has(index.next))index.next++;
     t.bytes+=c.byte_count;s.bytes+=c.byte_count;if(!t.ledger)this.save(s);return c;
   }
-  async appendSegment(record,bytes){
+  async appendSegment(record,bytes,timing){
     const {t,c,p}=record;
+    const started=timing?performance.now():0;
     this.handles??=new Map();
     let open=this.handles.get(t.track_id);
     if(open?.file!==p){
@@ -203,6 +204,7 @@ export class CaptureStore {
       this.handles.set(t.track_id,open);
     }
     if(open.end!==c.offset)throw Error('Unexpected segment append position');
+    const writing=timing?performance.now():0;
     for(let written=0;written<bytes.length;){
       const {bytesWritten}=await open.fd.write(bytes,written,bytes.length-written,c.offset+written);
       if(!bytesWritten)throw Error('Short segment write');
@@ -210,8 +212,10 @@ export class CaptureStore {
     }
     open.end+=bytes.length;
     this.faultPoint?.('append',c);
+    const syncing=timing?performance.now():0;
     await open.fd.sync();
     this.faultPoint?.('data_synced',c);
+    if(timing)Object.assign(timing,{segment_open_ms:writing-started,pcm_write_ms:syncing-writing,pcm_fsync_ms:performance.now()-syncing});
   }
   releaseWriter(tid){
     const open=this.handles?.get(tid);
@@ -221,15 +225,35 @@ export class CaptureStore {
   }
   async persistChunk(id,tid,email,socketId,input,authorize){
     this.writes??=new Map();this.reserved??=new Map();
-    const entry=this.writes.get(tid)||{id,pending:0,tail:Promise.resolve()};
-    if(entry.pending>=16)throw new CaptureError('Capture write queue full',429);
+    const entry=this.writes.get(tid)||{id,inFlight:new Map(),tail:Promise.resolve()};
+    const {sequence,first_sample,graph_frame,pcm}=input;
+    const pending=entry.inFlight.get(sequence);
+    if(pending){
+      this.bind(id,tid,email,socketId);
+      authorize();
+      const prior=pending.input;
+      if(prior.first_sample!==first_sample||(prior.graph_frame??null)!==(graph_frame??null)||
+        !Buffer.isBuffer(pcm)||!Buffer.isBuffer(prior.pcm)||!prior.pcm.equals(pcm))
+        throw new CaptureError('Conflicting chunk retry');
+      this.observe?.({stage:'capture_retry',track:tid,seq:sequence,outcome:'shared',queue_depth:entry.inFlight.size});
+      const committed=await pending.task;
+      authorize();
+      return {...committed,duplicate:true};
+    }
+    if(entry.inFlight.size>=16){
+      this.observe?.({stage:'capture_retry',track:tid,seq:sequence,outcome:'queue_full',queue_depth:entry.inFlight.size});
+      throw new CaptureError('Capture write queue full',429);
+    }
     const received=performance.now();
-    entry.pending++;this.writes.set(tid,entry);
     const task=entry.tail.then(async()=>{
       const dequeued=performance.now();
       authorize();
       const record=this.prepareChunk(id,tid,email,socketId,input);
-      if(record.duplicate){const [,track]=this.track(id,tid);await readChunkAsync(this.dir(id),track,record.duplicate);return record.duplicate;}
+      if(record.duplicate){
+        const [,track]=this.track(id,tid);await readChunkAsync(this.dir(id),track,record.duplicate);
+        this.observe?.({stage:'capture_retry',track:tid,seq:sequence,outcome:'already_committed',queue_depth:entry.inFlight.size});
+        return record.duplicate;
+      }
       record.t.received_end=Math.max(record.t.received_end||0,record.c.first_sample+record.c.sample_count);
       const bytes=input.pcm.length;this.reserved.set(id,(this.reserved.get(id)||0)+bytes);
       const prepared=performance.now();
@@ -237,8 +261,9 @@ export class CaptureStore {
         const fd=await fs.promises.open(file,mode,0o600);
         try{await fd.writeFile(body);await fd.sync();}finally{await fd.close();}
       };
+      const timing=this.observe?{}:undefined;
       try{
-        if(record.t.storage)await this.appendSegment(record,input.pcm);
+        if(record.t.storage)await this.appendSegment(record,pcm,timing);
         else await durable(record.p,'wx',input.pcm);
         const synced=performance.now();
         if(record.t.ledger&&!record.t.storage)await durable(record.ledger,'a',JSON.stringify(record.c)+'\n');
@@ -246,15 +271,21 @@ export class CaptureStore {
         const committed=this.commitChunk(record);
         this.faultPoint?.('committed',record.c);
         this.lastAck={at:performance.now(),ms:performance.now()-received};
-        this.observe?.({stage:'capture',track:tid,seq:committed.sequence,queue_ms:dequeued-received,validate_hash_ms:prepared-dequeued,
-          data_sync_ms:synced-prepared,index_commit_ms:performance.now()-synced,durable_ms:performance.now()-received});
+        this.observe?.({stage:'capture',track:tid,seq:committed.sequence,queue_depth:entry.inFlight.size,
+          queue_ms:dequeued-received,validate_hash_ms:prepared-dequeued,data_sync_ms:synced-prepared,
+          index_commit_ms:this.lastAck.at-synced,durable_ms:this.lastAck.ms,...timing});
         this.onDemoMetric?.({stage:'capture',meetingId:id,durable_ms:this.lastAck.ms});
         return committed;
       }catch(error){
         await this.releaseWriter(tid);record.t.failure='PCM_WRITE_FAILED';this.save(record.s);throw error;
       }finally{this.reserved.set(id,this.reserved.get(id)-bytes);}
+    }).finally(()=>{
+      entry.inFlight.delete(sequence);
+      if(!entry.inFlight.size)this.writes.delete(tid);
     });
-    entry.tail=task.catch(()=>{}).finally(()=>{if(--entry.pending===0)this.writes.delete(tid);});
+    entry.inFlight.set(sequence,{input,task});
+    this.writes.set(tid,entry);
+    entry.tail=task.catch(()=>{});
     return task;
   }
   async drain(id,tid){

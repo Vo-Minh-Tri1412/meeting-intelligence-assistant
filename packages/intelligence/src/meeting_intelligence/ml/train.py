@@ -56,8 +56,7 @@ def preflight(config: TrainConfig, *, development: bool = False) -> tuple[dict, 
             if config.input_policy == "live-window-v1":
                 if row.annotation.get("origin") != "human":
                     raise ValueError(f"Live window needs explicit human review: {row.sample_id}")
-                expected = [config.fast_model, config.deep_model, config.prompt_version]
-                if row.needs_deep is not None and row.annotation.get("effort_profile") != expected:
+                if row.needs_deep is not None and row.annotation.get("effort_profile") != config.effort_profile:
                     raise ValueError(f"Effort label provenance differs from training config: {row.sample_id}")
     summary = validate_splits(
         [row for rows in splits.values() for row in rows],

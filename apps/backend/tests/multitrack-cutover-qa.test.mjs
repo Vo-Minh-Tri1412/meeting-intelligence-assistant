@@ -74,8 +74,14 @@ elif mock_envelope is not None:
     def fixture_factory(profile="fast"):
         settings = AgentSettings(
             _env_file=None,
-            GEMINI_API_KEY="fixture-key-for-real-analyzer-pipeline",
-            MEETING_TIMEZONE="Asia/Ho_Chi_Minh",
+            fast_llm_provider="gemini",
+            fast_llm_model="fixture-fast",
+            fast_llm_effort="low",
+            fast_llm_api_key="fixture-key-for-real-analyzer-pipeline",
+            deep_llm_provider="gemini",
+            deep_llm_model="fixture-deep",
+            deep_llm_api_key="fixture-key-for-real-analyzer-pipeline",
+            meeting_timezone="Asia/Ho_Chi_Minh",
         )
         analyzer = GeminiProposalAnalyzer(settings, profile=profile, retry_delays=())
         def fake_generate(prompt, *, config=None):

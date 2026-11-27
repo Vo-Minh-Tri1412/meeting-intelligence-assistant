@@ -30,6 +30,18 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
   const shadowEnabled=process.env.MULTITRACK_S02_SHADOW_ENABLED==='true';
   const shadowMax=Number(process.env.MULTITRACK_S02_SHADOW_MAX_SECONDS??10);
   if(shadowEnabled&&![8,10].includes(shadowMax))throw Error('S02 shadow maximum must be 8 or 10 seconds');
+  const soloS02Primary=process.env.MULTITRACK_S02_SOLO_PRIMARY==='true';
+  const isSoloS02Room=state=>soloS02Primary&&transcriptAccess&&shadowEnabled&&shadowMax===10&&
+    state.primaryCapture&&state.mediaTransport==='daily'&&state.roster.length===1&&state.micCapacity===1;
+  const soloS02Only=process.env.MULTITRACK_S02_SOLO_ONLY==='true';
+  if(soloS02Only&&(!soloS02Primary||!transcriptAccess||!shadowEnabled||shadowMax!==10))
+    throw Error('S02-only pilot requires solo primary, transcript access, Shadow and the 10 s cap');
+  const usesS02Only=state=>state?.live_asr_mode==='S02_ONLY';
+  const analysisWorker=id=>{
+    if(!usesS02Only(store.required(id)))return streaming;
+    if(!shadow)throw new CaptureError('S02 worker unavailable',503);
+    return shadow;
+  };
   rtcConfig('configuration-validation');
   const captureRoot=givenStore?.root??process.env.MULTITRACK_STORAGE_ROOT??path.join(root,'runtime/multitrack');
   const releaseRoot=ownCaptureRoot(captureRoot);
@@ -48,7 +60,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     readTranscript:id=>{
       const state=store.required(id);
       return {
-        ...readInsightsTranscript(state,state.tracks.length?streaming.journal(id):null),
+        ...readInsightsTranscript(state,state.tracks.length?analysisWorker(id).journal(id):null),
         agenda: state.agenda || [],
       };
     },
@@ -80,7 +92,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     store.save(state);
     return highlight;
   }
-  const streaming=new StreamingWorker(store,root,2*serverMicCapacity,{onCommitted:(id,update)=>{
+  const onTranscriptCommitted=(id,update)=>{
     const state = store.load(id);
     if (state?.phase !== 'OPEN' || !state.roster.includes(update.track.participant_id)) return;
     const { track, result } = update;
@@ -98,9 +110,12 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     }
     if (changed) publish(id);
     insights?.onCommitted(id,update);
-  }});
+  };
+  const streaming=new StreamingWorker(store,root,2*serverMicCapacity,{onCommitted:onTranscriptCommitted});
   store.streaming=streaming;
-  const shadow=shadowEnabled?new StreamingWorker(store,root,2*serverMicCapacity,{shadow:true}):null;
+  const shadow=shadowEnabled?new StreamingWorker(store,root,2*serverMicCapacity,{shadow:true,onCommitted:(id,update)=>{
+    if(usesS02Only(store.load(id)))onTranscriptCommitted(id,update);
+  }}):null;
   const wake=()=>{streaming.wake();shadow?.wake();};
   if(shadow){shadow.prewarm();shadow.recoverCommitted();}
   if(process.env.MULTITRACK_S01_PREWARM==='true')streaming.prewarm();
@@ -136,6 +151,9 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       : undefined;
     return {...status,mic_on:micOn,waiting,moderators:state.moderators||[],demo_enabled:Boolean(liveDemoEnabled&&operator),...(operator?{storage_capacity:store.capacity(state),streaming_startup:streaming.startup??null}:{}),audible_sessions,last_turn:previous?{turn_id:previous.turn_id,reason:previous.reason,ended_at:previous.endedAt}:null,job:operator?status.job:{status:status.job.status}, result:operator?status.result:null, operator, is_host:state.owner===email, active_microphones:(state.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length,turns, mic_capacity:state.micCapacity||1,
       s02_shadow_enabled:Boolean(shadow&&state.primaryCapture&&state.owner===email),
+      s02_only:usesS02Only(state),
+      s02_primary_enabled:Boolean(shadow&&state.owner===email&&(usesS02Only(state)||
+        (isSoloS02Room(state)&&state.tracks.every(t=>t.s02_shadow_merge_gap_ms===300)))),
       roster:status.roster,tracks,voice_sessions,recording_failures:[...new Set(recording_failures)],media_peers:mediaPeers,
       highlights:state.highlights||[]};
   }
@@ -204,6 +222,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
   const mlConsumer=createMlSnapshotConsumer({
     store,
     streaming,
+    analysisWorker,
     liveDemo,
     liveAnalyzer,
     checkCapacity:checkSnapshotCapacity,
@@ -373,13 +392,15 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       if(record.captureMode==='MULTITRACK'){
         if(!record.participants?.includes(e)&&record.projectId&&await claimProjectParticipant?.(record,e))record=await getMeeting(r.meeting_id);
         if(!record.participants?.includes(e)) throw Error('Join the meeting before connecting');
-        const state=store.load(r.meeting_id) || store.configure(r.meeting_id,record.owner.emailId,record.participants);
+        const existing=store.load(r.meeting_id);
+        const state=existing||store.configure(r.meeting_id,record.owner.emailId,record.participants);
         state.primaryCapture=true;state.roster=record.participants;state.expected_participants=state.roster.length;
         state.moderators=record.moderators || [];
         state.micCapacity=record.micCapacity;state.primaryStreaming=record.primaryStreaming===true;
         state.outputLanguage=record.outputLanguage||'vi';
         state.agenda=record.agenda||[];
         state.mediaTransport=record.mediaTransport==='daily'?'daily':'mesh';
+        if(soloS02Only&&!existing&&isSoloS02Room(state))state.live_asr_mode='S02_ONLY';
         store.save(state);
       }
       const authedState=store.authorize(r.meeting_id,e);
@@ -444,14 +465,21 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       wake();io.sockets.sockets.get(turn.socketId)?.emit('pilot:turn-ended',{turn_id:turn.turn_id});
       return turn;
     }));
-    handle('pilot:start',r=>{const state=member(r.meeting_id);const grant=requireGrant(state,account(),socket.id,r.turn_id);if(state.tracks.some(t=>t.turn_id===r.turn_id))throw Error('Speaking turn already used');const t=store.start(r.meeting_id,account(),socket.id,r);grant.capture_started_at=t.created_at;grant.track_id=t.track_id;t.streaming_requested=Boolean(process.env.MULTITRACK_PRIMARY_ENABLED==='true'||state.primaryStreaming);
+    handle('pilot:start',r=>{const state=member(r.meeting_id);const grant=requireGrant(state,account(),socket.id,r.turn_id);if(state.tracks.some(t=>t.turn_id===r.turn_id))throw Error('Speaking turn already used');
+      const s02Only=usesS02Only(state);
+      const t=store.start(r.meeting_id,account(),socket.id,r);grant.capture_started_at=t.created_at;grant.track_id=t.track_id;
+      t.streaming_requested=!s02Only&&Boolean(process.env.MULTITRACK_PRIMARY_ENABLED==='true'||state.primaryStreaming);
       if(shadow&&state.primaryCapture&&t.storage&&t.streaming_requested)t.s02_shadow_max_seconds=shadowMax;
+      if(t.s02_shadow_max_seconds&&isSoloS02Room(state))t.s02_shadow_merge_gap_ms=300;
+      if(s02Only){t.s02_shadow_max_seconds=10;t.s02_shadow_merge_gap_ms=300;}
       store.save(state);if(t.streaming_requested)streaming.add(r.meeting_id,t);if(t.s02_shadow_max_seconds)shadow.requestShadowAdmission();publish(r.meeting_id);return {track_id:t.track_id,recording_epoch:t.recording_epoch,participant_id:t.participant_id};});
-    handle('pilot:chunk',async r=>{const state=member(r.meeting_id);const [,track]=store.track(r.meeting_id,r.track_id);requireGrant(state,account(),socket.id,track.turn_id);if(state.phase==='FINALIZING'&&Date.now()>=state.flush_deadline)throw Error('Capture flush deadline passed');
+    handle('pilot:chunk',async r=>{const received=store.observe?performance.now():0;const state=member(r.meeting_id);const [,track]=store.track(r.meeting_id,r.track_id);requireGrant(state,account(),socket.id,track.turn_id);if(state.phase==='FINALIZING'&&Date.now()>=state.flush_deadline)throw Error('Capture flush deadline passed');
       if(Number.isFinite(r.prev_ack_rtt_ms))store.onDemoMetric?.({stage:'client_rtt',meetingId:r.meeting_id,rtt_ms:r.prev_ack_rtt_ms});
       const chunk=await store.persistChunk(r.meeting_id,r.track_id,account(),socket.id,r,()=>requireGrant(state,account(),socket.id,track.turn_id));
-      if(track.s02_shadow_max_seconds)shadow?.sourceCommitted(track.track_id,chunk.sequence);
-      wake();return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
+      if(track.s02_shadow_max_seconds&&!chunk.duplicate)shadow?.sourceCommitted(track.track_id,chunk.sequence);
+      wake();
+      store.observe?.({stage:'capture_ack',track:track.track_id,seq:chunk.sequence,duplicate:Boolean(chunk.duplicate),handler_ms:performance.now()-received});
+      return {sequence:chunk.sequence,first_sample:chunk.first_sample,sample_count:chunk.sample_count,sha256:chunk.sha256};});
     handle('pilot:capture-failed',r=>{const state=member(r.meeting_id),[,t]=store.bind(r.meeting_id,r.track_id,account(),socket.id);
       if(!t.closed&&!t.failure){
         const gap=r.graph_gap;

@@ -8,8 +8,7 @@ from typing import get_args
 
 from meeting_intelligence.ml.config import load_config
 from meeting_intelligence.ml.data import file_sha256, read_samples
-from meeting_intelligence.ml.vi_real_holdout import BATCH as VI_TEST_BATCH
-from meeting_intelligence.ml.vi_real_holdout import verify_real_test
+from meeting_intelligence.ml.vi_real_holdout import REVIEW_BATCHES, verify_real_test
 from meeting_labeler.models import (
     WINDOW_SOURCE,
     WINDOW_TURN,
@@ -35,7 +34,7 @@ def import_drafts(store: Store, candidates: Path, drafts: Path, config_path: Pat
     config = load_config(config_path)
     if config.input_policy != "live-window-v1":
         raise ValueError("The review batch requires the live-window configuration")
-    profile = [config.fast_model, config.deep_model, config.prompt_version]
+    profile = config.effort_profile
     ids, fingerprints = set(), set()
     staged = []
     classes = Counter()
@@ -83,8 +82,9 @@ def import_drafts(store: Store, candidates: Path, drafts: Path, config_path: Pat
     groups = len({item[0].group_id for item in staged})
     if not staged:
         raise ValueError("The draft batch is empty")
-    if split == "test" and batch["batch_id"] == VI_TEST_BATCH:
-        verify_real_test(ROOT, [rows[draft["source_id"]] for draft in batch["items"]])
+    if split == "test" and batch["batch_id"] in REVIEW_BATCHES:
+        verify_real_test(ROOT, [rows[draft["source_id"]] for draft in batch["items"]],
+                         batch_id=batch["batch_id"])
     elif split == "test" and (
         len(staged) < 60 or groups < 12 or any(classes[label] < 15 for label in get_args(Label))
     ):
