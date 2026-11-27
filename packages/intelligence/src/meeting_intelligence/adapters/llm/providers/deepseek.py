@@ -9,7 +9,7 @@ from meeting_intelligence.adapters.llm.providers.proposals import (
     AnalysisConfig,
     StructuredProposalAnalyzer,
 )
-from meeting_intelligence.ports.chat import AgentError
+from meeting_intelligence.ports.chat import AgentError, PromptBudgetError
 from meeting_intelligence.prompts.meeting import system_instruction
 from meeting_intelligence.settings import AgentSettings, ProfileName
 from meeting_intelligence.tools.definitions.proposals import (
@@ -136,7 +136,11 @@ class DeepSeekProposalAnalyzer(StructuredProposalAnalyzer):
             instruction = config.system_instruction
             if retry:
                 instruction += JSON_RETRY_INSTRUCTION
-                self._check_prompt(prompt, AnalysisConfig(instruction, schema))
+                try:
+                    self._check_prompt(prompt, AnalysisConfig(instruction, schema))
+                except PromptBudgetError as exc:
+                    # An inference request was already sent. A caller must not split and resend it.
+                    raise AgentError(str(exc)) from exc
             try:
                 text = self._client.generate(prompt, instruction, schema=schema)
                 validator.model_validate_json(text)

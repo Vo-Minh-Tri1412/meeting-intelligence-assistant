@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { draftChanged, findMatchingCard, normalizeTitle } from "./dedupe.js";
 import { buildRouterInput, recentTranscript } from "./routerInput.js";
+import { multitrackEvidence, precedingContext, takeAnalysisBatch } from "./analysisWindow.js";
 
 export const INTERVAL_CHOICES = [30000, 60000, 120000];
 const HISTORY_LIMIT = 5;
@@ -267,26 +268,37 @@ export function createLiveAnalyzer({
     const mt = s.isMultiTrack ? s.multiTrackSnapshot : null;
     const history = s.segments.values();
     const segments = recentTranscript(mt ? [...history].filter(hasMeetingTimestamps) : history);
-    const totalCount = mt ? ((mt.segments?.length || 0) + (mt.unmapped_segments?.length || 0)) : segments.length;
     if (mt && llmConfigured === false) return {ok:false,message:"LLM_NOT_CONFIGURED"};
-    if (!totalCount) return { ok: false, message: "No transcript to analyze yet." };
-    if (trigger === "auto" && !s.pending.size) return { ok: false, message: "No new transcript to analyze yet." };
+    if (!s.segments.size) return { ok: false, message: "No transcript to analyze yet." };
+    if (!s.pending.size) return { ok: false, message: "No new transcript to analyze yet." };
+    const pendingIds = new Set(s.pending.keys());
+    let consumed = takeAnalysisBatch(s.pending);
+    let background = precedingContext(s.segments.values(), consumed, pendingIds);
+    const evidenceFor = (batch) => mt ? multitrackEvidence(mt, batch) : { segments: [...batch.values()] };
+    let evidence = evidenceFor(consumed);
+    const restore = (entries) => {
+      const retained = [];
+      for (const [id, segment] of entries) {
+        const latest = s.segments.get(id);
+        if (latest?.revision === segment.revision) retained.push([id, latest]);
+      }
+      s.pending = new Map([...retained, ...s.pending]);
+    };
     s.running = true;
-    const consumed = s.pending;
-    s.pending = new Map();
+    for (const id of consumed.keys()) s.pending.delete(id);
     s.pendingPhrase = false;
     s.lastRunAt = now();
     emitStatus(s);
     const run = {
       id: randomUUID(), meetingId: s.meetingId, trigger, requestedBy, startedAt: iso(s.lastRunAt),
-      finishedAt: null, status: "ok", error: null, segmentCount: totalCount,
+      finishedAt: null, status: "ok", error: null, segmentCount: consumed.size,
       summary: null, questions: [], result: null, newIds: [], updatedIds: [],
       technicalSuggestions: [], profile, routerDecision: null, routerFallback: null,
       routerMode: trigger === "auto" ? routerMode : null, routerVersion: null, routerLatencyMs: null,
       ...(mt ? {
         snapshotStatus: mt.status,
-        mappedCount: mt.segments?.length || 0,
-        unmappedCount: mt.unmapped_segments?.length || 0,
+        mappedCount: evidence.segments.length,
+        unmappedCount: evidence.unmapped_segments.length,
         mlReceipt: null,
       } : {}),
     };
@@ -321,26 +333,37 @@ export function createLiveAnalyzer({
       }
       const meeting = await loadMeeting(s.meetingId);
       const context = await loadContext(meeting?.owner?.emailId || "", meeting);
-      const jobPayload = mt
-        ? {
-            meetingId: s.meetingId,
-            profile: run.profile,
-            meetingStartedAt: mt.meetingStartedAt || iso(s.originMs),
-            status: mt.status,
-            policy: mt.policy,
-            window: mt.window,
-            coverage: mt.coverage,
-            has_more: mt.has_more,
-            segments: mt.segments,
-            unmapped_segments: mt.unmapped_segments,
-            workspaceContext: context,
-            analysisMode: "live",
+      let result;
+      for (;;) {
+        result = await runJob({
+          meetingId: s.meetingId,
+          profile: run.profile,
+          meetingStartedAt: mt?.meetingStartedAt || iso(s.originMs),
+          ...(mt ? { status: mt.status, policy: mt.policy, window: mt.window, has_more: mt.has_more } : {}),
+          ...evidence,
+          contextSegments: background,
+          workspaceContext: context,
+          analysisMode: "live",
+        });
+        // This code means the worker rejected the local prompt before sending an inference request.
+        if (result?.assistant_error_code !== "input_budget_exceeded") break;
+        if (background.length) {
+          background = [];
+        } else if (consumed.size > 1) {
+          const entries = [...consumed];
+          const count = Math.ceil(entries.length / 2);
+          restore(entries.slice(count));
+          consumed = new Map(entries.slice(0, count));
+          evidence = evidenceFor(consumed);
+          run.segmentCount = consumed.size;
+          if (mt) {
+            run.mappedCount = evidence.segments.length;
+            run.unmappedCount = evidence.unmapped_segments.length;
           }
-        : {
-            meetingId: s.meetingId, profile: run.profile, meetingStartedAt: iso(s.originMs),
-            segments, workspaceContext: context, analysisMode: "live",
-          };
-      const result = await runJob(jobPayload);
+        } else {
+          break;
+        }
+      }
       const batch = result?.proposal_batch;
       if (result?.assistant_status === "failed" || !batch) {
         throw new Error(result?.assistant_error || "The analysis worker returned no proposal batch.");
@@ -353,7 +376,10 @@ export function createLiveAnalyzer({
       const changes = (batch.proposals || []).map((d) => mergeDraft(s, withQuotes(d, s.segments), run, context));
       await Promise.all(changes.map((c) => store.saveCard(c.card)));
       if (mt && mlConsumer) {
-        const receipt = mlConsumer.confirmPendingReceipts(s.meetingId, consumed, mt.lastExchange?.exchange_id);
+        const sameClock = mt.clockRevisionResets === mlConsumer.getState(s.meetingId)?.clockRevisionResets;
+        const receipt = sameClock
+          ? mlConsumer.confirmPendingReceipts(s.meetingId, consumed, mt.lastExchange?.exchange_id)
+          : null;
         const hasProviderResponse = result.llm_response_id || result.gemini_response_id;
         s.externalInference = mlConsumer.service.fixture ? "FIXTURE_ONLY"
           : hasProviderResponse ? "LLM_COMPLETED" : "NOT_VERIFIED";
@@ -372,7 +398,7 @@ export function createLiveAnalyzer({
       run.status = "failed";
       run.error = String(error?.message || error).slice(0, 300);
       s.lastError = run.error;
-      s.pending = new Map([...consumed, ...s.pending]);
+      restore(consumed);
     } finally {
       run.finishedAt = iso(now());
       await store.saveRun(run).catch(() => {});

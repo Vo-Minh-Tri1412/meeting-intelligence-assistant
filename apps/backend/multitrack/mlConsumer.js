@@ -288,17 +288,17 @@ export function createMlSnapshotConsumer({
     const c=states.get(meetingId);
     if(!c)return null;
     const end=c.unconfirmedExchanges.findIndex(ex=>ex.exchange_id===throughExchange);
-    if(end<0)return c.lastReceipt?.exchange_id===throughExchange?c.lastReceipt:null;
+    let receipt=end<0&&c.lastReceipt?.exchange_id===throughExchange?c.lastReceipt:null;
+    if(end<0&&!receipt)return null;
     const db=analysisWorker(meetingId).journal(meetingId).db;
     db.exec('BEGIN IMMEDIATE');
-    let receipt;
     try{
       for(const ex of c.unconfirmedExchanges.slice(0,end+1)){
         receipt=liveDemo.confirmMlReceipt(meetingId,ex,service,analysisWorker(meetingId));
       }
-      for(const [key,seg] of consumed){
-        db.prepare('INSERT OR REPLACE INTO consumer_ack VALUES(?,?,?)').run(c.scope,key,seg.revision);
-      }
+      const acknowledge=db.prepare(`INSERT INTO consumer_ack VALUES(?,?,?)
+        ON CONFLICT(scope, segment) DO UPDATE SET revision = MAX(revision, excluded.revision)`);
+      for(const [key,seg] of consumed)acknowledge.run(c.scope,key,seg.revision);
       db.exec('COMMIT');
     }catch(error){db.exec('ROLLBACK');throw error;}
     c.unconfirmedExchanges.splice(0,end+1);

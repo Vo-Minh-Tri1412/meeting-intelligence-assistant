@@ -941,11 +941,27 @@ test("Scenario D Pagination & Idempotent Retry: ML Snapshot Consumer drains mult
 
   const runRes = await liveAnalyzer.analyzeNow(meetingId, owner);
   assert.equal(runRes.ok, true);
-  assert.equal(runRes.run.unmappedCount, 1005);
+  assert.ok(runRes.run.unmappedCount > 0 && runRes.run.unmappedCount < 1005);
   assert.equal(callCount, 3); // Page 1 (ok) -> Page 2 attempt 1 (503) -> Page 2 attempt 2 (ok, same request_id)
   assert.equal(seenRequestIds[1], seenRequestIds[2]);
   assert.equal(runRes.run.mlReceipt?.delivery_status, "FIXTURE_RECEIPT_CONFIRMED");
   assert.equal(runRes.run.externalInference,"FIXTURE_ONLY");
+  // The remaining revisions stay pending across a consumer restart, even when
+  // their original snapshot exchange was already acknowledged.
+  let analyzed = runRes.run.unmappedCount;
+  const nextWindow = () => createMlSnapshotConsumer({
+    store, streaming: store.streaming, liveDemo: pilot.liveDemo, fixture:true, maxRetries:0,
+  });
+  const continuation = nextWindow();
+  liveAnalyzer.setMlConsumer(continuation);
+  assert.equal((await continuation.poll(meetingId)).pendingSegmentIds.length, 1005 - analyzed);
+  for (let window = 0; analyzed < 1005 && window < 50; window++) {
+    const next = await liveAnalyzer.analyzeNow(meetingId, owner);
+    assert.equal(next.ok, true, next.message);
+    analyzed += next.run.unmappedCount;
+  }
+  assert.equal(analyzed, 1005);
+  assert.deepEqual((await nextWindow().poll(meetingId)).pendingSegmentIds, []);
   // Lose a response after ASR persisted it. A new consumer instance has no JS state.
   const fresh=()=>createMlSnapshotConsumer({store,streaming:store.streaming,liveDemo:pilot.liveDemo,fixture:true,maxRetries:0});
   const first=fresh();
