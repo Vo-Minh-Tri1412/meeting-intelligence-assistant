@@ -9,7 +9,7 @@ from pathlib import Path
 
 from meeting_api.orchestration.audio_analysis import AudioAnalysisResult, proposal_agent
 from meeting_contracts.models.transcript import TranscriptSegment
-from meeting_intelligence.ports.chat import AgentError
+from meeting_intelligence.ports.chat import AgentError, PromptBudgetError
 from meeting_intelligence.tools.definitions.live_advice import TechnicalSuggestion
 
 TIMESTAMP_LINE_RE = re.compile(
@@ -18,6 +18,7 @@ TIMESTAMP_LINE_RE = re.compile(
 
 
 class LiveTranscriptAnalysisResult(AudioAnalysisResult):
+    assistant_error_code: str | None = None
     llm_provider: str | None = None
     llm_response_id: str | None = None
     gemini_response_id: str | None = None
@@ -429,6 +430,11 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -
         workspace_context = base_ctx
 
     live = source.get("analysisMode") == "live"
+    if live and isinstance(source.get("contextSegments"), list):
+        workspace_context = {
+            **(workspace_context if isinstance(workspace_context, dict) else {}),
+            "preceding_context": source["contextSegments"],
+        }
     result_fields = {
         "meeting_id": meeting_id,
         "transcripts": transcripts,
@@ -464,6 +470,8 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -
     except AgentError as exc:
         result.assistant_status = "failed"
         result.assistant_error = str(exc)
+        if isinstance(result, LiveTranscriptAnalysisResult) and isinstance(exc, PromptBudgetError):
+            result.assistant_error_code = "input_budget_exceeded"
     finally:
         if agent is not None:
             agent.close()

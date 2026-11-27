@@ -99,6 +99,7 @@ test("analyzer creates, merges and ignores decided proposals across runs", async
   assert.equal(card.conflicts.length, 1);
   assert.equal(card.proposal.proposal_id, card.id);
 
+  f.say("s2", "Dời cuộc họp sang 14 giờ.", { start_ms: 20, end_ms: 30 });
   const second = await f.analyzer.analyzeNow("m1", "host@x.com");
   assert.deepEqual(second.run.updatedIds, [card.id]);
   assert.equal(f.saved.size, 1);
@@ -106,10 +107,43 @@ test("analyzer creates, merges and ignores decided proposals across runs", async
   assert.equal(f.saved.get(card.id).conflicts.length, 0);
 
   await f.analyzer.decide("m1", card.id, "dismissed", "host@x.com");
+  f.say("s3", "Xác nhận lịch họp thứ Sáu.", { start_ms: 40, end_ms: 50 });
   const third = await f.analyzer.analyzeNow("m1", "host@x.com");
   assert.deepEqual(third.run.newIds, []);
   assert.equal(f.saved.get(card.id).status, "dismissed");
   assert.equal(f.emitted.filter((e) => e.event === "live:proposals").length, 2);
+  assert.deepEqual(f.jobs.map(job => job.segments.map(segment => segment.segment_id)), [["s1"], ["s2"], ["s3"]]);
+  assert.deepEqual(f.jobs[1].contextSegments, [{ text: "thứ 6 họp lại nhé", speaker_id: null }]);
+  assert.match((await f.analyzer.analyzeNow("m1", "host@x.com")).message, /No new transcript/);
+  assert.equal(f.jobs.length, 3);
+});
+
+test("a local input limit shrinks the batch without losing edits or unprocessed segments", async () => {
+  const budget = { assistant_status: "failed", assistant_error_code: "input_budget_exceeded" };
+  const f = fixture([[], budget, budget, [], []]);
+  f.say("earlier", "Quân phụ trách bản in.", { start_ms: 0, end_ms: 10 });
+  await f.analyzer.analyzeNow("m1", "host@x.com");
+  for (let i = 1; i <= 4; i++) {
+    f.say("new" + i, "Tiến độ " + i, { start_ms: i * 500, end_ms: i * 500 + 10 });
+  }
+  const first = await f.analyzer.analyzeNow("m1", "host@x.com");
+  assert.equal(first.run.segmentCount, 2);
+  assert.equal(f.jobs[1].contextSegments.length, 1);
+  assert.deepEqual(f.jobs.slice(1, 4).map(job => [
+    job.segments.map(segment => segment.segment_id), job.contextSegments.length,
+  ]), [
+    [["new1", "new2", "new3", "new4"], 1],
+    [["new1", "new2", "new3", "new4"], 0],
+    [["new1", "new2"], 0],
+  ]);
+  f.say("new2", "Tiến độ đã sửa", { revision: 2, start_ms: 1000, end_ms: 1010 });
+  const second = await f.analyzer.analyzeNow("m1", "host@x.com");
+  assert.equal(second.ok, true);
+  assert.deepEqual(f.jobs.at(-1).segments.map(segment => [segment.segment_id, segment.revision]), [
+    ["new3", 1], ["new4", 1], ["new2", 2],
+  ]);
+  assert.equal((await f.analyzer.snapshot("m1")).status.pendingSegments, 0);
+  f.analyzer.dispose("m1");
 });
 
 test("failed run keeps pending segments and reports error status", async () => {
@@ -199,7 +233,7 @@ test("phrases arriving during a run are coalesced into one subsequent run", asyn
   await manual;
   const second = await f.nextRun();
   assert.equal(second.trigger, "phrase");
-  assert.deepEqual(f.jobs[1].segments.map((segment) => segment.segment_id), ["s1", "s2", "s3"]);
+  assert.deepEqual(f.jobs[1].segments.map((segment) => segment.segment_id), ["s2", "s3"]);
   f.analyzer.dispose("m1");
 });
 
@@ -406,14 +440,17 @@ test("multi-track router requires validated timestamps only for pending segments
   assert.equal(routed.routerDecision, "deep");
   assert.equal(f.jobs[1].profile, "deep");
   assert.deepEqual(inputs, [{ text: next.text, context: past.text, draft_context: "" }]);
-  assert.deepEqual(f.jobs[1].unmapped_segments, [oldWithoutTime]);
+  assert.deepEqual(f.jobs[1].unmapped_segments, []);
+  assert.deepEqual(f.jobs[1].segments, [next]);
+  assert.deepEqual(f.jobs[1].contextSegments, [{ text: past.text, speaker_id: null }]);
 
   publish([past, next, latest], [oldWithoutTime, newWithoutTime], [latest, newWithoutTime]);
   const fallback = await runAutomatically();
   assert.equal(fallback.routerDecision, null);
   assert.equal(inputs.length, 1);
   assert.equal(f.jobs[2].profile, "fast");
-  assert.deepEqual(f.jobs[2].unmapped_segments, [oldWithoutTime, newWithoutTime]);
+  assert.deepEqual(f.jobs[2].unmapped_segments, [newWithoutTime]);
+  assert.deepEqual(f.jobs[2].segments, [latest]);
 
   const retracted = mapped("track1:retracted", "Đoạn bị thu hồi", 3000);
   publish([past, next, latest, retracted], [oldWithoutTime, newWithoutTime], [retracted]);

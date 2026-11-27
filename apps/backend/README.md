@@ -92,6 +92,15 @@ The call toolbar opens the meeting summary. To request advice, turn on the mic, 
 “Trợ lý ơi” followed by the full project question, then pause briefly. The AI panel shows
 the recognized request and the answer to the admitted participants.
 
+Live Analyze submits pending final transcript revisions in bounded batches.
+At most four preceding excerpts, up to 2,000 serialized characters in total,
+can accompany a batch as background. The worker caps selected workspace
+records separately and requires proposal citations from the new evidence.
+An oversized prompt is reduced before inference by dropping background and
+splitting the batch. Rejected or deferred revisions stay pending and only
+successfully processed revisions are acknowledged. Analyze now uses the same
+rules and skips the provider when no new transcript is pending.
+
 In **Projects → Documents**, upload a searchable PDF, DOCX, or UTF-8 TXT file
 (up to 5 MiB per file and 20 files per project). Run `uv sync --locked` to install
 the document parser. The source files and search index are stored in
