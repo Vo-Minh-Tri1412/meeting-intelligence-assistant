@@ -91,6 +91,45 @@ def test_worker_sends_profile_specific_effort_and_token_limit(deepseek_api, prof
     assert request["text"]["format"]["name"] == "LlmLiveProposalEnvelope"
 
 
+def test_incremental_background_is_labeled_separately_and_the_budget_error_is_local(deepseek_api):
+    requests, _ = deepseek_api
+    payload = {
+        "rawText": "Linh: Confirm the deadline.",
+        "profile": "fast",
+        "analysisMode": "live",
+        "contextSegments": [{"text": "Earlier revision of the plan.", "speaker_id": None}],
+    }
+    result = transcript_job.analyze_transcript_payload(payload)
+    assert result.assistant_status == "completed"
+    assert [segment.text for segment in result.transcripts] == ["Confirm the deadline."]
+    request, = requests
+    body = json.loads(request["input"][request["input"].index("{"):])
+    assert body["preceding_context"] == payload["contextSegments"]
+    assert "cite those new segment IDs" in request["input"]
+
+    result = transcript_job.analyze_transcript_payload({**payload, "rawText": "Linh: " + "x" * 60000})
+    assert result.assistant_status == "failed"
+    assert result.assistant_error_code == "input_budget_exceeded"
+    assert len(requests) == 1
+
+
+def test_budget_on_provider_retry_is_not_reported_as_an_unsent_request(deepseek_api):
+    requests, fixture = deepseek_api
+    payload = {"rawText": "Linh: x", "profile": "fast", "analysisMode": "live"}
+    first = transcript_job.analyze_transcript_payload(payload)
+    assert first.assistant_status == "completed"
+    initial_chars = len(requests[0]["input"]) + len(requests[0]["instructions"])
+    fixture["raw_outputs"] = ["{"]
+    result = transcript_job.analyze_transcript_payload({
+        **payload,
+        "rawText": payload["rawText"] + "x" * (59950 - initial_chars),
+    })
+    assert result.assistant_status == "failed"
+    assert "input character budget" in result.assistant_error
+    assert result.assistant_error_code is None
+    assert len(requests) == 2
+
+
 @pytest.mark.parametrize(("overrides", "expected"), [
     ({}, (2048, 2048)),
     ({"DEEPSEEK_DEEP_MAX_OUTPUT_TOKENS": "12000"}, (2048, 12000)),

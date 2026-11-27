@@ -33,6 +33,14 @@ Team 2 owns role instructions, extraction prompts, retrieved context and source-
 
 Use direct filtered queries for structured current data. Historical text uses source-linked keyword/time/entity retrieval with a SQLite FTS5 adapter in the MVP. Semantic retrieval is an optional adapter upgrade driven by evaluation. RAG context and training datasets have different purposes.
 
+Live proposal analysis selects pending final transcript revisions. It can send a small
+preceding excerpt as separate context and uses only the current window as proposal
+evidence. The worker checks the full serialized prompt against the shared character
+limit before provider inference. Only a rejection before inference permits the caller
+to split the window. Successful revision acknowledgements persist independently of
+an already confirmed snapshot exchange. Transcript Lab and post-meeting analysis
+use their own input paths.
+
 ## Function calling
 
 A function definition describes an allowed name, purpose and argument schema. The LLM returns a structured request; application code validates the request, executes the corresponding handler and can return the result to the model.
