@@ -123,3 +123,27 @@ def test_merged_crops_strict_cap_and_continuity_before_eof():
         assert 0 < len(crop.waveform) <= 10 * RATE
         cursor = crop.crop_end_sample
     assert cursor == len(signal)
+
+
+def test_analyze_cuts_open_speech_and_keeps_vad_and_source_continuity():
+    segmenter = MergedCropSegmenter(10, 300)
+    vad = segmenter.vad = OpenSpeech()
+    signal = np.full(16 * RATE, 0.5, dtype=np.float32)
+    small = 2 * RATE // 50
+    assert not list(segmenter.consume(signal[:small], analyze_cut=True))
+    assert not list(segmenter.consume(signal[small:2 * RATE]))
+    [(first, first_reason)] = segmenter.consume(signal[2 * RATE:3 * RATE], analyze_cut=True)
+    assert first_reason == "ANALYZE"
+    assert first.crop_end_sample == 3 * RATE
+    assert segmenter.vad is vad
+    assert not list(segmenter.consume(signal[:0], analyze_cut=True))
+
+    crops = [(first, first_reason), *segmenter.consume(signal[3 * RATE:], analyze_cut=True)]
+    crops.extend(segmenter.consume(signal[:0], eof=True))
+    cursor = 0
+    for crop, _ in crops:
+        assert crop.crop_start_sample == cursor
+        assert 0 < len(crop.waveform) <= 10 * RATE
+        np.testing.assert_array_equal(crop.waveform, signal[cursor:crop.crop_end_sample])
+        cursor = crop.crop_end_sample
+    assert cursor == len(signal)

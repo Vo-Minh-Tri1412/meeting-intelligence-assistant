@@ -31,6 +31,22 @@ function fixture(t,count=1){
   return {root,id,roster,store,state,start,chunk,cleanup};
 }
 
+test('Analyze waits for its S02 cut even if the track closes before EOF is processed',async t=>{
+  const track={track_id:'mic',s02_shadow_merge_gap_ms:300,closed:false};
+  const state={phase:'OPEN',tracks:[track]};
+  const store={required:()=>state,chunkIndex:()=>({next:11}),save(){}};
+  const worker=new StreamingWorker(store,null,1,{shadow:true});
+  const mark={seq:10,status:'RUNNING'};
+  t.mock.method(worker,'journal',()=>({mark:()=>mark}));
+  t.mock.method(worker,'requestShadowAdmission',()=>{
+    track.closed=true;
+    mark.seq=11;
+  });
+  await worker.finalizeForAnalysis('meeting');
+  assert.deepEqual(track.s02_analyze_cuts,[10]);
+  assert.equal(mark.status,'RUNNING');
+});
+
 test('rollout changes new-room settings only and rejects unsupported capacity',()=>{
   const names=['MULTITRACK_PRIMARY_ENABLED','MULTITRACK_CAPTURE_ENABLED','MULTITRACK_MIC_CAPACITY'];
   const old=names.map(k=>process.env[k]);
