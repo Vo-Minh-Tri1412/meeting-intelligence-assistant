@@ -66,7 +66,11 @@ const chat = createChat({
   loadMeeting: getStoredMeetId,
 });
 const projectRoot = fileURLToPath(new URL("../../", import.meta.url));
-const runInference = createInferenceQueue(defaultPythonRunner({ projectRoot }));
+const meetingInsightsEnabled = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true";
+const transcriptWorker = defaultPythonRunner({ projectRoot });
+const runInference = meetingInsightsEnabled
+  ? createInferenceQueue(transcriptWorker)
+  : createInferenceQueue(transcriptWorker, { concurrency: 2 });
 const projectDocuments = createProjectDocumentStore(fixtureModeEnabled()
   ? ":memory:" : path.join(projectRoot, "runtime", "documents", "projects.sqlite3"));
 const extractProjectDocument = createInferenceQueue(defaultPythonRunner({
@@ -278,7 +282,7 @@ app.get("/meeting/:id/outcome", async (req, res) => {
     return res.sendStatus(503);
   }
 });
-const meetingInsights = process.env.LIVE_MEETING_INSIGHTS_ENABLED === "true" ? {
+const meetingInsights = meetingInsightsEnabled ? {
   store: createInsightsStore(liveInsights),
   runJob: runInference,
   canReadProject: async (id, email) => canAccessProject(await loadProject(id), email),
