@@ -181,7 +181,8 @@ test("MultiTrack sockets share live insights and End reviews the final transcrip
   });
   const pending = await outcome(record, pilot.finalRecapStatus(meetingId));
   assert.equal(pending.summary.reviewStatus, "pending");
-  assert.equal(pending.summary.topics[0].summary, background.text);
+  assert.deepEqual(pending.summary.topics, []);
+  assert.equal(pending.summary.reviewStage, "preparing");
   assert.equal(prompts.some(({ analysisMode }) => analysisMode === "final_recap"), false);
 
   const lateText = "Thống nhất sẽ đo độ trễ vào thứ Hai.";
@@ -195,7 +196,7 @@ test("MultiTrack sockets share live insights and End reviews the final transcrip
   assert.equal(reviewPrompt.analysisMode, "final_recap");
   assert.equal(reviewPrompt.segments[1].start_ms, null);
   assert.equal(reviewPrompt.partial, true);
-  assert.equal(reviewPrompt.liveRecap[0].summary, background.text);
+  assert.equal(reviewPrompt.liveRecap, undefined);
   const finished = await outcome(record, pilot.finalRecapStatus(meetingId));
   assert.equal(finished.summary.reviewStatus, "completed");
   assert.equal(finished.summary.partial, true);
