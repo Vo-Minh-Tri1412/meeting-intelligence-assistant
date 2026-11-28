@@ -198,6 +198,43 @@ test("a recap failure retains the checkpoint and a source correction rebuilds fr
   assert.equal(f.calls[2].previousRecap, null);
 });
 
+test("the final review scans every batch and carries the interim result alongside the original checklist", async (t) => {
+  const first = segment("final:early", "Nội dung đầu cuộc họp. ".repeat(300));
+  const last = segment("final:late", "Quyết định ở cuối cuộc họp. ".repeat(250), 60_000);
+  const f = fixture(t, {
+    readFinalTranscript: async () => ({ segments: [first, last], partial: false, outputLanguage: "vi" }),
+  });
+  const live = segment("live:early", "Thảo luận ban đầu.");
+  f.setSegments([live]);
+  await f.tick(0);
+  f.setActive(false);
+  f.setRun(({ segments, previousRecap }) => ({ status: "completed", output: { topics: [
+    ...(previousRecap?.topics || []),
+    { title: segments[0].id, summary: "Confirmed", source_ids: [segments[0].id] },
+  ] } }));
+
+  await Promise.all([f.insight.finalizeRecap("m1", "job1"), f.insight.finalizeRecap("m1", "job1")]);
+  await f.insight.finalizeRecap("m1", "job1");
+  const calls = f.calls.filter(({ analysisMode }) => analysisMode === "final_recap");
+  assert.deepEqual(calls.map(({ segments }) => segments), [[first], [last]]);
+  assert.deepEqual(calls[0].liveRecap, [{ title: live.text, summary: live.text }]);
+  assert.equal(calls[0].previousRecap, null);
+  assert.deepEqual(calls[1].previousRecap.topics[0].source_ids, [first.id]);
+  assert.deepEqual(f.saved.finalRecap.recap.topics.map(({ title }) => title), [first.id, last.id]);
+  assert.equal(f.saved.recap.topics[0].title, live.text);
+});
+
+test("a failed final review keeps the live recap and records the outcome for the ASR job", async (t) => {
+  const source = segment("final:one", "Disputed deadline");
+  const f = fixture(t, { readFinalTranscript: async () => ({ segments: [source], partial: true }) });
+  f.setSegments([segment("live:one", "Live recap")]);
+  await f.tick(0);
+  f.setRun(() => ({ status: "failed" }));
+  await f.insight.finalizeRecap("m1", "job1");
+  assert.deepEqual(f.saved.finalRecap, { jobId: "job1", status: "failed" });
+  assert.equal(f.saved.recap.topics[0].summary, "Live recap");
+});
+
 test("a corrected segment invalidates an in-flight recap before publishing", async (t) => {
   const f = fixture(t);
   f.setSegments([segment("day", "Thứ Sáu")]);

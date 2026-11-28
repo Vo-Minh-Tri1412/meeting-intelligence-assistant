@@ -277,7 +277,8 @@ app.get("/meeting/:id/outcome", async (req, res) => {
     const record = await getStoredMeetId(req.params.id);
     const isHost = normalizeMeetingEmail(record?.owner?.emailId) === normalizeMeetingEmail(email);
     if (!record || record.deletedAt || (!isHost && !record.participants?.includes(email))) return res.sendStatus(404);
-    return res.set("Cache-Control", "no-store").json({ ...await meetingOutcome(record), isHost });
+    const finalRecapJob = record.captureMode === "MULTITRACK" ? multiTrack.finalRecapStatus?.(record.meetId) : null;
+    return res.set("Cache-Control", "no-store").json({ ...await meetingOutcome(record, finalRecapJob), isHost });
   } catch {
     return res.sendStatus(503);
   }

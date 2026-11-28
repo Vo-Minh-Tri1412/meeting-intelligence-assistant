@@ -24,6 +24,24 @@ export default function CallResults({ meetingId, title }) {
     .catch((err) => setError(liveError(err))), [meetingId]);
   useEffect(() => { void load(); }, [load]);
 
+  const reviewPending = outcome?.summary?.reviewStatus === "pending";
+  useEffect(() => {
+    if (!reviewPending) return undefined;
+    let active = true;
+    let timer;
+    const refreshSummary = async () => {
+      try {
+        const { summary } = await getMeetingOutcome(meetingId);
+        if (!active) return;
+        setOutcome((current) => current && { ...current, summary });
+        if (summary.reviewStatus !== "pending") return;
+      } catch { /* Retry on the next poll. */ }
+      if (active) timer = window.setTimeout(refreshSummary, 3000);
+    };
+    timer = window.setTimeout(refreshSummary, 3000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [meetingId, reviewPending]);
+
   const actions = useMemo(() => {
     const decide = async (id, status) => {
       try {
@@ -81,7 +99,12 @@ export default function CallResults({ meetingId, title }) {
 
       <section className="call-results-section" aria-label={t("Meeting summary")}>
         <h3>{t("Meeting summary")}</h3>
-        {!shown.summary && <p className="call-results-empty">{t("No summary was produced for this meeting.")}</p>}
+        {reviewPending && <p className="call-results-empty" role="status">{t("Final transcript review in progress…")}</p>}
+        {summary.reviewStatus === "completed" && <p className="call-results-state is-ready" role="status">{t("Final transcript reviewed.")}</p>}
+        {["failed", "unavailable"].includes(summary.reviewStatus) && (
+          <p className="call-results-empty" role="status">{t("Final transcript review unavailable.")}</p>
+        )}
+        {!shown.summary && !reviewPending && <p className="call-results-empty">{t("No summary was produced for this meeting.")}</p>}
         {summary.topics.map((topic, index) => (
           <div key={`${topic.title}-${index}`} className="call-results-topic">
             {topic.title && <strong>{topic.title}</strong>}

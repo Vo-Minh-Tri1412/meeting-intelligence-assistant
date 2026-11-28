@@ -67,11 +67,13 @@ function resolveRecap(output, byId, agenda, newSegments) {
 
 export function createMeetingInsights({
   store, readTranscript, isActive, isOpen, canPersist = async () => true, runJob, emit, loadContext, canReadProject,
+  readFinalTranscript,
   searchDocuments = () => [],
   now = Date.now, recapIntervalMs = RECAP_INTERVAL_MS, tickMs = 1000,
   report = ({ mode, status, elapsedMs }) => console.info(`[meeting-insights] ${mode} ${status} ${elapsedMs}ms`),
 }) {
   const rooms = new Map();
+  const finalRecapsRunning = new Set();
   let closed = false;
 
   function open(meetingId) {
@@ -171,6 +173,47 @@ export function createMeetingInsights({
       // Retain the checkpoint and try again at the next interval.
     } finally {
       room.recapRunning = false;
+    }
+  }
+
+  async function reviewFinalTranscript(meetingId, jobId, previousLiveRecap) {
+    const source = await readFinalTranscript(meetingId, jobId);
+    if (!source?.segments.length) return { status: "unavailable" };
+
+    const { segments, partial, outputLanguage, agenda = [] } = source;
+    const liveRecap = (previousLiveRecap?.topics || []).map(({ title, summary }) => ({ title, summary }));
+    const evidence = new Map();
+    let recap = null;
+    for (const batch of recapBatches(segments)) {
+      if (closed) return null;
+      const output = await infer("final_recap", {
+        previousRecap: modelRecap(recap), liveRecap, segments: batch, partial, outputLanguage, agenda,
+      });
+      for (const segment of batch) evidence.set(segment.id, segment);
+      const reviewed = resolveRecap(output, evidence, agenda, batch);
+      if ((output.topics.length || recap?.topics.length) && !reviewed.topics.length) {
+        throw new Error("Final recap evidence unavailable");
+      }
+      recap = reviewed;
+    }
+    return { status: "completed", recap: { topics: recap.topics, agendaProgress: recap.agendaProgress, partial } };
+  }
+
+  async function finalizeRecap(meetingId, jobId) {
+    if (closed || !readFinalTranscript || finalRecapsRunning.has(meetingId)) return;
+    finalRecapsRunning.add(meetingId);
+    try {
+      if (!await canPersist(meetingId) || closed) return;
+      const saved = await store.load(meetingId);
+      if (saved?.finalRecap?.jobId === jobId) return;
+      const review = await reviewFinalTranscript(meetingId, jobId, saved?.recap)
+        .catch(() => ({ status: "failed" }));
+      if (review && !closed && await canPersist(meetingId) && !closed) {
+        await store.save(meetingId, "finalRecap", { jobId, ...review });
+      }
+    } catch { /* A later request can recover when storage is available. */ }
+    finally {
+      finalRecapsRunning.delete(meetingId);
     }
   }
 
@@ -346,7 +389,7 @@ export function createMeetingInsights({
   const timer = setInterval(tick, tickMs);
   timer.unref?.();
   return {
-    open, onCommitted, tick,
+    open, onCommitted, tick, finalizeRecap,
     async snapshot(meetingId, email) {
       const room = open(meetingId);
       await hydrate(room);

@@ -33,6 +33,7 @@ from meeting_intelligence.tools.definitions.live_advice import (
 )
 from meeting_intelligence.tools.definitions.live_insights import (
     DOCUMENT_ADVICE_INSTRUCTION,
+    FINAL_RECAP_INSTRUCTION,
     PROJECT_ADVICE_INSTRUCTION,
     RECAP_INSTRUCTION,
     DocumentAdvice,
@@ -149,6 +150,8 @@ class StructuredProposalAnalyzer(ABC):
     def analyze_live_insight(self, mode: str, context: dict) -> LiveRecap | ProjectAdvice:
         if mode == "live_recap":
             schema, instruction = LiveRecap, RECAP_INSTRUCTION
+        elif mode == "final_recap":
+            schema, instruction = LiveRecap, FINAL_RECAP_INSTRUCTION
         elif mode == "project_advice":
             schema, instruction = ProjectAdvice, PROJECT_ADVICE_INSTRUCTION
             if context.get("documentEvidence"):

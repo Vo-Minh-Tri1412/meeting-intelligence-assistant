@@ -3,6 +3,9 @@
 export default {
   strings: {
     "No summary was produced for this meeting.": "Cuộc họp này chưa có bản tóm tắt.",
+    "Final transcript review in progress…": "Đang rà soát transcript cuối cuộc họp…",
+    "Final transcript reviewed.": "Đã rà soát transcript cuối cuộc họp.",
+    "Final transcript review unavailable.": "Chưa thể rà soát transcript cuối cuộc họp.",
     "Agenda covered:": "Mục chương trình đã bàn:",
     "This summary may be incomplete.": "Bản tóm tắt có thể chưa đầy đủ.",
     "Tasks and events from this meeting": "Công việc và lịch hẹn từ cuộc họp này",

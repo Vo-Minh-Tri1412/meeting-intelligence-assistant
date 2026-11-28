@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,8 @@ import { io as connect } from "../../frontend/node_modules/socket.io-client/buil
 import { createMemoryCollection } from "../config/memoryCollection.js";
 import { createInsightsStore } from "../live/insightsStore.js";
 import { registerLiveHandlers } from "../live/socketHandlers.js";
+import { createMeetingOutcome } from "../meetings/outcome.js";
+import { BatchJobs } from "../multitrack/jobs.js";
 import { installMultiTrack } from "../multitrack/service.js";
 import { CaptureStore } from "../multitrack/store.js";
 
@@ -34,7 +36,7 @@ function adviceResult(socket) {
   });
 }
 
-test("join, late recap sync, transcript evidence and spoken advice work across MultiTrack sockets", { timeout: 15_000 }, async (t) => {
+test("MultiTrack sockets share live insights and End reviews the final transcript", { timeout: 15_000 }, async (t) => {
   const captureRoot = await mkdtemp(path.join(tmpdir(), "meeting-insights-"));
   const app = express();
   const server = app.listen(0, "127.0.0.1");
@@ -43,6 +45,20 @@ test("join, late recap sync, transcript evidence and spoken advice work across M
   const capture = new CaptureStore(captureRoot);
   const collection = createMemoryCollection("multitrack-insights-test");
   const store = createInsightsStore(async () => collection);
+  const batch = Promise.withResolvers();
+  const reviewSaved = Promise.withResolvers();
+  t.mock.method(BatchJobs.prototype, "enqueue", function (id) {
+    const state = capture.required(id);
+    state.job.status = "RUNNING";
+    capture.save(state);
+    this.onChange(id);
+    batch.resolve(async (transcript) => {
+      await writeFile(path.join(capture.dir(id), "merged_transcript.json"), JSON.stringify(transcript));
+      state.job.status = "ASR_BATCH_BLOCKED";
+      capture.save(state);
+      this.onChange(id);
+    });
+  });
   const record = { meetId: meetingId, captureMode: "MULTITRACK", owner: { emailId: hostEmail }, participants: [hostEmail, guestEmail] };
   const getMeeting = async (id) => id === meetingId ? record : null;
   let time = Date.now();
@@ -52,11 +68,21 @@ test("join, late recap sync, transcript evidence and spoken advice work across M
   const pilot = installMultiTrack(app, io, {
     enabled: true, root, store: capture, getMeeting,
     meetingInsights: {
-      store, now: () => time, tickMs: 60_000, report() {},
+      store: {
+        ...store,
+        async save(id, field, value) {
+          await store.save(id, field, value);
+          if (field === "finalRecap") reviewSaved.resolve(value);
+        },
+      },
+      now: () => time, tickMs: 60_000, report() {},
       loadContext: async () => ({ meeting: { purpose: "Thảo luận tính năng" } }),
       canReadProject: async () => true,
       async runJob(payload) {
         prompts.push(payload);
+        if (payload.analysisMode === "final_recap") return { status: "completed", output: {
+          topics: payload.segments.map(({ id, text }) => ({ title: "Kết luận", summary: text, source_ids: [id] })),
+        } };
         const output = payload.analysisMode === "live_recap" ? {
           topics: [{ title: "Độ trễ phụ đề", summary: payload.segments[0].text, source_ids: [payload.segments[0].id] }],
           current_topic: "Cách cải thiện phụ đề",
@@ -143,4 +169,35 @@ test("join, late recap sync, transcript evidence and spoken advice work across M
   const rejoin = await ack(returned, "live:insights:sync", { meetingId });
   assert.deepEqual(rejoin.recap, recap);
   assert.deepEqual(rejoin.advice, guestAnswer);
+
+  const flush = once(host, "pilot:flush-request", { signal: AbortSignal.timeout(3000) })
+    .then(() => ack(host, "pilot:flush", { meeting_id: meetingId, track_id: track.track_id, final_sample: 0, final_sequence: 0 }));
+  assert.equal((await ack(host, "pilot:end", { meeting_id: meetingId })).type, "OK");
+  assert.equal((await flush).type, "OK");
+  const finishBatch = await batch.promise;
+  const empty = async () => createMemoryCollection("multitrack-insights-outcome-empty");
+  const outcome = createMeetingOutcome({
+    liveInsights: async () => collection, liveRuns: empty, liveProposals: empty, tasks: empty, events: empty,
+  });
+  const pending = await outcome(record, pilot.finalRecapStatus(meetingId));
+  assert.equal(pending.summary.reviewStatus, "pending");
+  assert.equal(pending.summary.topics[0].summary, background.text);
+  assert.equal(prompts.some(({ analysisMode }) => analysisMode === "final_recap"), false);
+
+  const lateText = "Thống nhất sẽ đo độ trễ vào thứ Hai.";
+  await finishBatch({ meeting_id: meetingId, segments: [
+    { segment_id: "mapped", track_id: track.track_id, text: background.text, start_ms: 0, end_ms: 900, clock_status: "VALIDATED_RELATIVE" },
+  ], unsynchronized_segments: [
+    { segment_id: "unmapped", track_id: secondMic.track_id, text: lateText, clock_status: "UNVALIDATED" },
+  ] });
+  assert.equal((await reviewSaved.promise).status, "completed");
+  const reviewPrompt = prompts.at(-1);
+  assert.equal(reviewPrompt.analysisMode, "final_recap");
+  assert.equal(reviewPrompt.segments[1].start_ms, null);
+  assert.equal(reviewPrompt.partial, true);
+  assert.equal(reviewPrompt.liveRecap[0].summary, background.text);
+  const finished = await outcome(record, pilot.finalRecapStatus(meetingId));
+  assert.equal(finished.summary.reviewStatus, "completed");
+  assert.equal(finished.summary.partial, true);
+  assert.deepEqual(finished.summary.topics.map(({ summary }) => summary), [background.text, lateText]);
 });

@@ -5,18 +5,25 @@ const topicsOf = (recap) => (recap?.topics || [])
   .filter(({ title, summary }) => title || summary)
   .map(({ title, summary }) => ({ title: title || "", summary: summary || "" }));
 
-function summaryOf(record, insight, runs) {
-  const topics = topicsOf(insight?.recap);
+function summaryOf(record, insight, runs, finalRecapJob) {
+  const storedReview = insight?.finalRecap;
+  const review = !finalRecapJob?.jobId || storedReview?.jobId === finalRecapJob.jobId ? storedReview : null;
+  const reviewStatus = review?.status ?? finalRecapJob?.status;
+  const reviewed = review?.status === "completed" ? review.recap : null;
+  const useFinalRecap = reviewed && (!reviewed.partial || reviewed.topics?.length);
+  const recap = useFinalRecap ? reviewed : insight?.recap;
+  const topics = topicsOf(recap);
   const agendaTitles = new Map((record.agenda || []).map((item) => [item.id, item.title]));
-  const agendaDone = (insight?.recap?.agendaProgress || [])
+  const agendaDone = (recap?.agendaProgress || [])
     .map(({ itemId }) => agendaTitles.get(itemId)).filter(Boolean);
   const latestRun = runs.find((run) => run.status === "ok" && String(run.summary || "").trim());
   return {
     topics,
     agendaDone,
     // Meeting insights may be off; the latest proposal run still says what was decided.
-    text: topics.length ? null : (latestRun?.summary?.trim() || null),
-    partial: Boolean(insight?.recap?.partial),
+    text: topics.length || useFinalRecap ? null : (latestRun?.summary?.trim() || null),
+    partial: Boolean(recap?.partial || reviewed?.partial),
+    ...(reviewStatus && { reviewStatus }),
   };
 }
 
@@ -35,7 +42,7 @@ const proposalView = (card) => ({
 });
 
 export function createMeetingOutcome({ liveProposals, liveRuns, liveInsights, tasks, events }) {
-  return async function meetingOutcome(record) {
+  return async function meetingOutcome(record, finalRecapJob = null) {
     const meetingId = record.meetId;
     const [cards, runs, insight] = await Promise.all([
       (await liveProposals()).find({ meetingId }).sort({ createdAt: 1 }).limit(500).toArray(),
@@ -57,7 +64,7 @@ export function createMeetingOutcome({ liveProposals, liveRuns, liveInsights, ta
     return {
       meetingId,
       title: record.name || "",
-      summary: summaryOf(record, insight, runs),
+      summary: summaryOf(record, insight, runs, finalRecapJob),
       tasks: live(taskRows).map(taskView),
       events: live(eventRows).map(eventView),
       pending: cards.filter((card) => card.status === "pending").map(proposalView),
