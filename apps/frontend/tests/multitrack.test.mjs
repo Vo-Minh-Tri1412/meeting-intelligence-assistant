@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
 import {MultiTrackCapture} from '../src/hooks/multiTrackCapture.js';
+test('multi-track room requests browser noise suppression and echo cancellation',()=>{
+  const room=fs.readFileSync(new URL('../src/components/meeting/MultiTrackRoom.jsx',import.meta.url),'utf8');
+  assert.match(room,/const AUDIO_CONSTRAINTS=\{echoCancellation:true,noiseSuppression:true/);
+  assert.match(room,/getUserMedia\(\{audio:AUDIO_CONSTRAINTS\}\)/);
+});
 function worklet(channels=1,rate=48000,backlogChunks=0){let Class;const messages=[];const env={Float32Array,Number,sampleRate:rate,currentFrame:100,currentTime:.2,AudioWorkletProcessor:class{constructor(){this.port={postMessage:m=>messages.push(m)};}},registerProcessor:(n,c)=>{Class=c;}};vm.runInNewContext(fs.readFileSync(new URL('../public/audio/multitrack-capture-worklet.js',import.meta.url),'utf8'),env);const p=new Class({processorOptions:{channels,backlogChunks}}),process=p.process.bind(p);p.process=inputs=>{const result=process(inputs);env.currentFrame+=inputs[0]?.[0]?.length||128;return result;};return {p,messages};}
 test('delayed credits drain bounded backlog before EOF with exact sample coverage',()=>{
   const {p,messages}=worklet(1,8000,4);

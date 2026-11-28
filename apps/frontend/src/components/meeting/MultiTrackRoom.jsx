@@ -11,6 +11,7 @@ import LiveAsrDemoPanel from './LiveAsrDemoPanel.jsx';
 import S02ShadowPanel from './S02ShadowPanel.jsx';
 import {applyLiveStreamingEvents} from './liveAsrDemoState.mjs';
 const origin=import.meta.env.VITE_API_BASE_URL||(['3000','5173'].includes(location.port)?`${location.protocol}//${location.hostname}:8000`:location.origin);
+const AUDIO_CONSTRAINTS={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
 function Remote({stream,name}){const ref=useRef();useEffect(()=>{if(ref.current)ref.current.srcObject=stream;},[stream]);return <figure><video ref={ref} autoPlay playsInline style={{maxWidth:260}}/><figcaption>{name}</figcaption></figure>;}
 export default function MultiTrackRoom(){
   const {meetingId}=useParams(),navigate=useNavigate(),{loggedIn}=useAuth();
@@ -148,7 +149,7 @@ export default function MultiTrackRoom(){
   const join=act(async()=>{const r=await request(socket.current,'pilot:join',{meeting_id:meetingId});setStatus(r.status);capture.current=new MultiTrackCapture(socket.current,meetingId,setRecording);setRecording({phase:'IDLE'});setJoined(true);if(r.status?.operator)liveProposals.sync();});
   const start=act(async()=>{if(!consent)throw Error('Recording consent required');const turn=status.turns.find(t=>t.mine&&t.approvedAt);
     if(!turn)throw Error('Speaking approval required');
-    media.current=await navigator.mediaDevices.getUserMedia({audio:true});
+    media.current=await navigator.mediaDevices.getUserMedia({audio:AUDIO_CONSTRAINTS});
     try {
       await capture.current.start(media.current.getAudioTracks()[0],turn.turn_id);
       await Promise.all([...peers.current.values()].map(p=>p.sender.replaceTrack(media.current.getAudioTracks()[0])));
