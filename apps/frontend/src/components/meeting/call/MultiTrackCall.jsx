@@ -342,11 +342,11 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
       <div className="meeting-room meeting-lobby-screen multitrack-lobby" {...roomProps}>
         <form className="meeting-lobby-card" onSubmit={doJoin}>
           <h2>{title}</h2>
-          {brief && (brief.projectId || brief.purpose || brief.tasks.length > 0 || brief.events?.length > 0 || brief.history.length > 0 || agendaItems.length > 0) && (
+          {brief && (brief.documentProjectId || brief.purpose || brief.tasks.length > 0 || brief.events?.length > 0 || brief.history.length > 0 || agendaItems.length > 0) && (
             <details>
               <summary>{t("Before you join")}</summary>
-              {brief.projectId && <p className="lobby-context-note" role="status">
-                {t("Project context loaded · {count} documents", { count: brief.documents?.length || 0 })}
+              {brief.documentProjectId && <p className="lobby-context-note" role="status">
+                {t("Project documents · {count}", { count: brief.documents?.length || 0 })}
               </p>}
               {brief.purpose && <p>{brief.purpose}</p>}
               {agendaItems.length > 0 && <><strong>{t("Agenda")}</strong>
@@ -452,9 +452,11 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
   const sheets = {
     calendar: { title: t("Project calendar"), body:
       <RoomCalendar origin={call.origin} meetingId={meetingId} cards={live.state.cards} focus={calendarFocus} onReview={viewCard}/> },
-    documents: { title: t("Project documents"), body: brief?.projectId
-      ? <RoomDocuments projectId={brief.projectId} documents={brief.documents || []} selected={documentSelection} onSelect={setDocumentSelection}/>
-      : <p className="call-empty">{t("No shared project is available in this room.")}</p> },
+    documents: { title: t("Project documents"), body: brief?.documentProjectId
+      ? <RoomDocuments key={brief.documentProjectId} projectId={brief.documentProjectId} documents={brief.documents || []}
+          selected={documentSelection} onSelect={setDocumentSelection} />
+      : <p className="call-empty">{t(brief?.hasLinkedProject ? "Only project members can access these documents."
+        : "No shared project is available in this room.")}</p> },
     recap: { title: t("Meeting summary"), body: <MeetingRecap recap={insights.recap} /> },
     highlights: {
       title: t("Meeting highlights"),

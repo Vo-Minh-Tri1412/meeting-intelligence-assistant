@@ -108,6 +108,11 @@
 .room-resource article, .room-resource .room-document { padding: 10px; background: var(--mt-input); border: 1px solid var(--mt-border); border-radius: 8px; }
 .room-resource article { display: grid; gap: 4px; }
 .room-resource .room-document { justify-content: flex-start; overflow-wrap: anywhere; text-align: left; }
+.room-document-upload { display: grid; gap: 8px; }
+.room-document-upload label { display: grid; gap: 5px; min-width: 0; font-size: 12px; }
+.room-document-upload input { max-width: 100%; }
+.room-resource .room-document-upload button { justify-self: start; border-color: var(--mt-border-strong); }
+.room-document-upload button:disabled { opacity: .55; cursor: not-allowed; }
 .room-month { display: flex; align-items: center; justify-content: space-between; }
 .room-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; gap: 2px; }
 .room-days button { position: relative; padding: 7px 0; font-variant-numeric: tabular-nums; }

@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import { useT } from "../../../i18n/I18nProvider";
 import { uiLocale } from "../../../i18n/locale.js";
 import { formatDateTime, toISODate } from "../../../lib/format";
-import { projectDocumentUrl } from "../../../service/projectsApi";
+import { listProjectDocuments, projectDocumentUrl, projectsError, uploadProjectDocument } from "../../../service/projectsApi";
 
 function useResource(url, refreshKey) {
   const [state, setState] = useState({});
@@ -82,13 +82,59 @@ export function RoomCalendar({ origin, meetingId, cards, focus, onReview }) {
 
 export function RoomDocuments({ projectId, documents, selected, onSelect }) {
   const t = useT();
+  const [listed, setListed] = useState(null);
+  const [file, setFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState("");
+  const input = useRef(null);
   const { data, error } = useResource(selected && projectDocumentUrl(projectId, selected.id) + "/text");
+  useEffect(() => {
+    const controller = new AbortController();
+    listProjectDocuments(projectId, controller.signal).then(setListed).catch((err) => {
+      if (!controller.signal.aborted) setMessage(projectsError(err));
+    });
+    return () => controller.abort();
+  }, [projectId]);
   useEffect(() => {
     if (data && selected?.start) document.getElementById("room-source-" + selected.start)?.scrollIntoView({ block: "nearest" });
   }, [data, selected]);
+
+  async function upload(event) {
+    event.preventDefault();
+    if (!file || uploading) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage(t("Documents must be 5 MB or smaller."));
+      return;
+    }
+    setUploading(true);
+    setMessage("");
+    try {
+      const added = await uploadProjectDocument(projectId, file);
+      setListed((rows) => [added, ...(rows ?? documents).filter(({ id }) => added.id !== id)]);
+      setFile(null);
+      if (input.current) input.current.value = "";
+    } catch (err) {
+      setMessage(projectsError(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  const rows = listed ?? documents;
   if (!selected) return <div className="room-resource">
-    {!documents.length && <p>{t("No project documents yet.")}</p>}
-    {documents.map(doc => <button className="room-document" key={doc.id} onClick={() => onSelect(doc)}><FileText size={16}/>{doc.name}</button>)}
+    <form className="room-document-upload" onSubmit={upload}>
+      <label>{t("Select a PDF, DOCX, or TXT file (up to 5 MB)")}
+        <input ref={input} type="file" accept=".pdf,.docx,.txt" disabled={uploading} onChange={(event) => {
+          setFile(event.target.files?.[0] || null);
+          setMessage("");
+        }} />
+      </label>
+      <button type="submit" disabled={!file || uploading || listed === null}>{t("Upload")}</button>
+    </form>
+    {uploading && <p role="status">{t("Processing document…")}</p>}
+    {message && <p role="alert">{message}</p>}
+    {!rows.length && !message && !uploading && <p>{t(listed ? "No project documents yet." : "Loading project documents…")}</p>}
+    {rows.map(doc => <button className="room-document" key={doc.id} onClick={() => onSelect(doc)}><FileText size={16}/>{doc.name}</button>)}
   </div>;
   return <div className="room-resource"><button onClick={() => onSelect(null)}>{t("Project documents")}</button><h3>{selected.name}</h3>
     {error ? <p role="alert">{t("Could not open this document.")}</p> : !data ? <p>{t("Loading…")}</p>
