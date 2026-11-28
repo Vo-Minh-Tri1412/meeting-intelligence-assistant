@@ -43,6 +43,8 @@ class StreamingAudioHandoffBuffer:
         post_roll_ms: float = 80.0,
         adapter: Optional[VADIngestAdapter] = None,
         max_history_seconds: float = 10.0,
+        *,
+        retain_emitted_history: bool = True,
         **adapter_kwargs: Any,
     ) -> None:
         self._sample_rate = validate_sample_rate(sample_rate)
@@ -71,6 +73,7 @@ class StreamingAudioHandoffBuffer:
             raise ValueError(f"max_history_seconds must be >= 1.0, got {mhs}.")
         self._max_history_seconds = mhs
         self._max_history_samples = int(round(self._max_history_seconds * self._sample_rate))
+        self._retain_emitted_history = retain_emitted_history
 
         self.reset()
 
@@ -213,7 +216,10 @@ class StreamingAudioHandoffBuffer:
             if is_flushing or (self._buffer_end_index >= needed_end):
                 seg = self._build_speech_segment_audio(span, is_flushing=is_flushing)
                 ready_segments.append(seg)
-                self._emitted_segments.append(seg)
+                if self._retain_emitted_history:
+                    self._emitted_segments.append(seg)
+                else:
+                    self._emitted_segments[:] = [seg]  # EOF only needs the latest emitted crop.
                 self._next_segment_id += 1
             else:
                 remaining_spans.append(span)

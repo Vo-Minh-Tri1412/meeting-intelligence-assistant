@@ -3,8 +3,6 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
-import sys
 import time
 import uuid
 from pathlib import Path
@@ -22,7 +20,7 @@ def publish(source, target):
                 raise ValueError(f'Immutable output conflict at {target.name}')
 
 
-def track_attempt(directory, manifest, track, worker):
+async def track_attempt(directory, manifest, track, run_attempt):
     tid = track['track_id']
     base = directory / 'batch_s02' / tid
     base.mkdir(parents=True, exist_ok=True)
@@ -43,12 +41,8 @@ def track_attempt(directory, manifest, track, worker):
         'sync_clocks': manifest.get('sync_clocks', {}),
     }
     (attempt / 'input_manifest.json').write_text(json.dumps(input_manifest), encoding='utf-8')
-    # Child workers install the existing native memory guard independently.
-    command = [sys.executable, '-X', 'utf8', str(worker), '--job-dir', str(attempt)]
-    if track.get('audio', {}).get('virtual'):
-        command.extend(['--source-directory', str(directory)])
-    result = subprocess.run(command)
-    if result.returncode not in (0, 2) or not (attempt / 'batch_result.json').exists():
+    code = await run_attempt(attempt, directory)
+    if code not in (0, 2) or not (attempt / 'batch_result.json').exists():
         raise RuntimeError(f'Interrupted native attempt for {tid}')
     for name in [
         'batch_result.json',
@@ -64,7 +58,7 @@ def track_attempt(directory, manifest, track, worker):
     return attempt
 
 
-def run_primary(directory, manifest, worker):
+async def run_primary(directory, manifest, run_attempt):
     # Use extended Win32 paths on Windows for nested immutable attempts in deep evidence directories.
     if os.name == 'nt':
         absolute = str(directory.resolve())
@@ -98,7 +92,7 @@ def run_primary(directory, manifest, worker):
         with (stage / 'native_transcripts.jsonl').open('xb') as combined:
             for track in manifest['tracks']:
                 tid = track['track_id']
-                attempt = track_attempt(directory, manifest, track, worker)
+                attempt = await track_attempt(directory, manifest, track, run_attempt)
                 batch = json.loads((attempt / 'batch_result.json').read_text(encoding='utf-8'))
                 tracks.extend(batch['tracks'])
                 peaks.append(batch.get('peak_private_commit_bytes') or 0)

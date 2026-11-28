@@ -1,4 +1,4 @@
-"""Opt-in bounded disk reader using existing MIA native coordinator, never GT."""
+"""Bounded post-meeting transcription using the existing VAD and native S02."""
 import argparse
 import asyncio
 import dataclasses
@@ -7,7 +7,7 @@ import json
 import os
 import sys
 import time
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,15 +107,21 @@ def guard(count, rate):
         )
 
 
-async def transcribe(directory, manifest, track, native_file, source_directory=None):
-    import numpy as np
+async def transcribe(directory, manifest, track, native_file, get_service, source_directory):
     import soundfile as sf
 
-    from meeting_api.live_audio_session import HEADER, LiveAudioSession
+    from meeting_api.live_audio_session import UnknownSpeaker
+    from meeting_audio.application._observation_reliability import (
+        CompletedSegmentBridge,
+        Identity,
+        ResultTranscriptRouter,
+    )
+    from meeting_audio.application.reconciliation_fsm import ReconciliationFSM
+    from meeting_audio.application.transcript_serializer import to_transcript_segment
     from meeting_audio.application.wav_reader import wav_blocks
-    from meeting_audio.asr.config import CanonicalASRConfig, create_canonical_coordinator
+    from meeting_audio.asr.config import CanonicalASRConfig
     from meeting_audio.settings import AudioSettings
-    from meeting_contracts.models.transcript import TranscriptSegment
+    from meeting_audio.vad.pipeline.streaming_handoff import StreamingAudioHandoffBuffer
 
     source = directory / track['audio']['file']
     virtual = track['audio'].get('virtual', False)
@@ -146,134 +152,134 @@ async def transcribe(directory, manifest, track, native_file, source_directory=N
         working_context = nullcontext(working)
     rows = []
     canonical = []
-    fatal = []
     config = CanonicalASRConfig()
+    handoff = StreamingAudioHandoffBuffer(
+        sample_rate=config.sample_rate,
+        state_machine_config=config.state_machine_config,
+        retain_emitted_history=False,
+    )
+    track_id = track['track_id']
 
-    def factory(**kw):
-        coordinator = create_canonical_coordinator(config, **kw)
-        original = coordinator.offline_service.process_segment
+    def serialize(snapshot):
+        row = to_transcript_segment(snapshot).model_dump(mode='json')
+        row['meeting_id'] = manifest['meeting_id']
+        return row
 
-        def bounded(audio):
-            try:
-                children = []
-                for window_index, child in split(audio):
-                    guard(len(child.waveform), child.sample_rate)
-                    raw, projected = original(child)
-                    children.append(raw)
-                    source_rate = track['sample_rate']
-                    derived_rate = child.sample_rate
-                    source_segment_id = (
-                        str(raw.segment_id)
-                        if len(audio.waveform) <= 20 * audio.sample_rate
-                        else f'{audio.segment_id}:window-{window_index}'
-                    )
-                    if track['audio'].get('status') == 'INCOMPLETE':
-                        source_segment_id = f'recovered-{base_sample}:{source_segment_id}'
-                    start_sample = base_sample + round(
-                        child.crop_start_sample * source_rate / derived_rate
-                    )
-                    end_sample = base_sample + min(
-                        track['audio']['sample_count'],
-                        round(child.crop_end_sample * source_rate / derived_rate),
-                    )
-                    row = {
-                        'namespace': 'batch_s02',
-                        'turn_id': track.get('turn_id'),
-                        'meeting_id': manifest['meeting_id'],
-                        'participant_id': track['participant_id'],
-                        'track_id': track['track_id'],
-                        'recording_epoch': track['recording_epoch'],
-                        'source_segment_id': source_segment_id,
-                        'segment_id': f"{track['track_id']}:{source_segment_id}",
-                        'revision': 1,
-                        'parent_vad_segment_id': int(audio.segment_id),
-                        'window_index': window_index,
-                        'parent_crop_start_sample': audio.crop_start_sample,
-                        'parent_crop_end_sample': audio.crop_end_sample,
-                        'derived_start_sample': child.crop_start_sample,
-                        'derived_end_sample': child.crop_end_sample,
-                        'partition_policy': 'DISJOINT_BALANCED_MAX20S_PARENT_MAX120S_NO_LEXICAL_DEDUP',
-                        'source_start_sample': start_sample,
-                        'source_end_sample': end_sample,
-                        'source_provenance': 'VERIFIED_ORIGINAL_PCM_VAD_S02',
-                        'source_sample_start': start_sample,
-                        'source_sample_end': end_sample,
-                        'status': 'FINAL',
-                        'source_sample_rate': source_rate,
-                        'start_s': base_sample / source_rate + child.crop_start_sample / derived_rate,
-                        'end_s': base_sample / source_rate + child.crop_end_sample / derived_rate,
-                        'timestamp_provenance': 'NATIVE_S02_INPUT_CROP_BOUNDS_NOT_WORD_TIMESTAMPS',
-                        'text': raw.text,
-                        'native_result': dataclasses.asdict(raw),
-                        'speaker_id': None,
-                        'speaker_attribution': 'UNVERIFIED_TRACK_OWNER_ONLY',
-                        'audio_source': track['audio'],
-                        'individual_transcript': f"{track['track_id']}/transcript.json",
-                        'raw_s02_reference': {
-                            'file': 'native_transcripts.jsonl',
-                            'track_id': track['track_id'],
-                            'source_segment_id': source_segment_id,
-                        },
-                        'native_input_sha256': hashlib.sha256(
-                            child.waveform.astype('<f4').tobytes()
-                        ).hexdigest(),
-                        'native_input_samples': len(child.waveform),
-                        'native_input_sample_rate': derived_rate,
-                    }
-                    native_file.write(json.dumps(row, ensure_ascii=False) + '\n')
-                    native_file.flush()
-                    os.fsync(native_file.fileno())
-                    rows.append(row)
-                if len(children) == 1:
-                    return raw, projected
-                combined = dataclasses.replace(
-                    children[0],
-                    segment_id=audio.segment_id,
-                    text=' '.join(r.text for r in children),
-                    words=None,
-                )
-                return combined, coordinator.offline_service.projector.project(combined, audio)
-            except Exception as e:
-                fatal.append(str(e))
-                raise
+    router = ResultTranscriptRouter(ReconciliationFSM(track_id), serializer=serialize)
+    bridge = CompletedSegmentBridge(router, UnknownSpeaker())
 
-        coordinator.offline_service.process_segment = bounded
-        return coordinator
+    async def recognize(audio):
+        children = []
+        for window_index, child in split(audio):
+            guard(len(child.waveform), child.sample_rate)
+            service = get_service()
+            raw, projected = service.process_segment(child)
+            children.append(raw)
+            source_rate = track['sample_rate']
+            derived_rate = child.sample_rate
+            source_segment_id = (
+                str(raw.segment_id)
+                if len(audio.waveform) <= 20 * audio.sample_rate
+                else f'{audio.segment_id}:window-{window_index}'
+            )
+            if track['audio'].get('status') == 'INCOMPLETE':
+                source_segment_id = f'recovered-{base_sample}:{source_segment_id}'
+            start_sample = base_sample + round(
+                child.crop_start_sample * source_rate / derived_rate
+            )
+            end_sample = base_sample + min(
+                track['audio']['sample_count'],
+                round(child.crop_end_sample * source_rate / derived_rate),
+            )
+            row = {
+                'namespace': 'batch_s02',
+                'turn_id': track.get('turn_id'),
+                'meeting_id': manifest['meeting_id'],
+                'participant_id': track['participant_id'],
+                'track_id': track['track_id'],
+                'recording_epoch': track['recording_epoch'],
+                'source_segment_id': source_segment_id,
+                'segment_id': f"{track['track_id']}:{source_segment_id}",
+                'revision': 1,
+                'parent_vad_segment_id': int(audio.segment_id),
+                'window_index': window_index,
+                'parent_crop_start_sample': audio.crop_start_sample,
+                'parent_crop_end_sample': audio.crop_end_sample,
+                'derived_start_sample': child.crop_start_sample,
+                'derived_end_sample': child.crop_end_sample,
+                'partition_policy': 'DISJOINT_BALANCED_MAX20S_PARENT_MAX120S_NO_LEXICAL_DEDUP',
+                'source_start_sample': start_sample,
+                'source_end_sample': end_sample,
+                'source_provenance': 'VERIFIED_ORIGINAL_PCM_VAD_S02',
+                'source_sample_start': start_sample,
+                'source_sample_end': end_sample,
+                'status': 'FINAL',
+                'source_sample_rate': source_rate,
+                'start_s': base_sample / source_rate + child.crop_start_sample / derived_rate,
+                'end_s': base_sample / source_rate + child.crop_end_sample / derived_rate,
+                'timestamp_provenance': 'NATIVE_S02_INPUT_CROP_BOUNDS_NOT_WORD_TIMESTAMPS',
+                'text': raw.text,
+                'native_result': dataclasses.asdict(raw),
+                'speaker_id': None,
+                'speaker_attribution': 'UNVERIFIED_TRACK_OWNER_ONLY',
+                'audio_source': track['audio'],
+                'individual_transcript': f"{track['track_id']}/transcript.json",
+                'raw_s02_reference': {
+                    'file': 'native_transcripts.jsonl',
+                    'track_id': track['track_id'],
+                    'source_segment_id': source_segment_id,
+                },
+                'native_input_sha256': hashlib.sha256(
+                    child.waveform.astype('<f4').tobytes()
+                ).hexdigest(),
+                'native_input_samples': len(child.waveform),
+                'native_input_sample_rate': derived_rate,
+            }
+            native_file.write(json.dumps(row, ensure_ascii=False) + '\n')
+            native_file.flush()
+            os.fsync(native_file.fileno())
+            rows.append(row)
+        if len(children) > 1:
+            combined = dataclasses.replace(
+                children[0],
+                segment_id=audio.segment_id,
+                text=' '.join(r.text for r in children),
+                words=None,
+            )
+            projected = service.projector.project(combined, audio)
+        segment_id = audio.segment_id
+        identity = Identity(track_id, 0, f'utterance:{segment_id}', segment_id, 1, segment_id)
+        await bridge.accept_completed(audio, projected, identity)
+        router._finalize_content(identity.unit)
+        for payload in router.pending_output:
+            canonical.append(payload)
+            router._acknowledge(payload)
+        router._retire_closed(identity.unit)
 
-    async def sink(segment):
-        canonical.append(TranscriptSegment.model_validate(segment).model_dump(mode='json'))
-
-    start = {
-        'stream_id': track['track_id'],
-        'meeting_id': manifest['meeting_id'],
-        'offset_sample': 0,
-        'sequence_offset': 0,
-    }
-    session = LiveAudioSession(start, sink, factory=factory)
-    cursor = sequence = 0
+    cursor = 0
     try:
-        await session.initialize()
         from experiments.participant_tracks_phase3_1.batch_source import open_working
 
+        chunk_samples = round(config.streaming_chunk_ms * 1e-3 * config.sample_rate)
         with working_context as working, open_working(working, track, virtual) as (reader, info):
             working_sha = sha(working)
+            if info.sample_rate != config.sample_rate:
+                raise RuntimeError('ASR_BATCH_BLOCKED: unexpected derivative sample rate')
+            expected_samples = (
+                info.frames * info.sample_rate + info.original_sample_rate - 1
+            ) // info.original_sample_rate
             for offset, block in wav_blocks(reader, info, AudioSettings()):
                 if offset != cursor:
                     raise RuntimeError('Source read gap')
-                # Transport adapter is 16k; existing reader leaves 8k native, reject before feed.
-                if info.sample_rate != 16000:
-                    raise RuntimeError('ASR_BATCH_BLOCKED: existing live adapter requires16k derivative')
-                for i in range(0, len(block), 1600):
-                    part = np.asarray(block[i : i + 1600], dtype='<f4')
-                    await session.feed(HEADER.pack(sequence, cursor, len(part)) + part.tobytes())
+                for i in range(0, len(block), chunk_samples):
+                    part = block[i : i + chunk_samples]
+                    ready = handoff.feed(part, first_sample_index=cursor)
                     cursor += len(part)
-                    sequence += 1
-                    if fatal:
-                        raise RuntimeError(fatal[-1])
-        await session.close()
-        if fatal:
-            raise RuntimeError(fatal[-1])
-        if not session.closed or session.pipeline.source.cursor != cursor:
+                    for crop in ready:
+                        await recognize(crop)
+            for crop in handoff.flush():
+                await recognize(crop)
+        if handoff.next_sample_index != cursor or cursor != expected_samples:
             raise RuntimeError('Native source coverage incomplete')
         return {
             'status': 'COMPLETE',
@@ -295,42 +301,53 @@ async def transcribe(directory, manifest, track, native_file, source_directory=N
             'error': str(e),
             'derived_samples_processed': cursor,
         }
-    finally:
-        if session.coordinator is not None:
-            # After failure do not flush/replay uncertain input through another session.
-            if not session.closed:
-
-                def no_replay(*args, **kwargs):
-                    raise RuntimeError('Failed session: native replay forbidden during cleanup')
-
-                session.coordinator.offline_service.process_segment = no_replay
-                await asyncio.to_thread(session.coordinator.close)
-        if not virtual and sha(source) != track['audio']['sha256']:
-            raise RuntimeError('Original source changed')
 
 
 async def run(directory, source_directory=None):
+    manifest = json.loads((directory / 'input_manifest.json').read_text(encoding='utf-8'))
+
+    def peak():
+        return None
+
+    error = None
+    try:
+        _, peak = memory_guard()
+    except Exception as exc:
+        error = str(exc)
+
+    with ExitStack() as resources:
+        service = None
+
+        def get_service():
+            nonlocal service
+            if service is None:
+                from meeting_audio.asr.backends.sherpa_offline import SherpaZipformerOfflineBackend
+                from meeting_audio.asr.config import CanonicalASRConfig
+                from meeting_audio.asr.service import ASRTranscriptionService
+
+                backend = SherpaZipformerOfflineBackend(CanonicalASRConfig().s02_config)
+                resources.callback(backend.close)
+                service = ASRTranscriptionService(backend)
+            return service
+
+        async def attempt(attempt_dir, source_dir):
+            return await run_attempt(attempt_dir, source_dir, get_service, error, peak)
+
+        if manifest.get('primaryCapture'):
+            from experiments.participant_tracks_phase3_1.resumable_batch import run_primary
+
+            return await run_primary(directory, manifest, attempt)
+        return await attempt(directory, source_directory)
+
+
+async def run_attempt(directory, source_directory, get_service, error, peak):
     begun = time.perf_counter()
     manifest = json.loads((directory / 'input_manifest.json').read_text(encoding='utf-8'))
-    if manifest.get('primaryCapture'):
-        from experiments.participant_tracks_phase3_1.resumable_batch import run_primary
-
-        return run_primary(directory, manifest, Path(__file__).resolve())
     if (directory / 'batch_result.json').exists():
         raise FileExistsError('Batch is immutable; no automatic rerun')
     tracks = []
     docs = []
     clocks = {}
-    error = None
-
-    def default_peak():
-        return None
-
-    peak = default_peak
-    try:
-        handle, peak = memory_guard()
-    except Exception as e:
-        error = str(e)
     with (directory / 'native_transcripts.jsonl').open('x', encoding='utf-8') as native_file:
         for t in manifest['tracks']:
             base = {
@@ -347,7 +364,12 @@ async def run(directory, source_directory=None):
                 for run_item in t['recovery']['runs']:
                     try:
                         partial = await transcribe(
-                            directory, manifest, {**t, 'audio': run_item}, native_file
+                            directory,
+                            manifest,
+                            {**t, 'audio': run_item},
+                            native_file,
+                            get_service,
+                            source_directory,
                         )
                     except Exception as exc:
                         partial = {'status': 'FAILED', 'error': str(exc), 'segments': []}
@@ -371,7 +393,9 @@ async def run(directory, source_directory=None):
                 try:
                     d = {
                         **base,
-                        **await transcribe(directory, manifest, t, native_file, source_directory),
+                        **await transcribe(
+                            directory, manifest, t, native_file, get_service, source_directory
+                        ),
                     }
                 except Exception as e:
                     d = {**base, 'status': 'FAILED', 'error': str(e)}

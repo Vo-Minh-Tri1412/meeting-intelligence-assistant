@@ -1,6 +1,6 @@
+import asyncio
 import hashlib
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -45,7 +45,7 @@ def test_cleanup_retains_held_and_unknown_scratch(tmp_path):
     assert not folder.exists()
 
 
-def test_batch_restart_uses_only_sealed_tracks(tmp_path, monkeypatch):
+def test_batch_restart_uses_only_sealed_tracks(tmp_path):
     manifest = {
         'meeting_id': 'fixture',
         'tracks': [{'track_id': tid, 'clock': {}} for tid in ['first', 'second']],
@@ -54,12 +54,12 @@ def test_batch_restart_uses_only_sealed_tracks(tmp_path, monkeypatch):
         (tmp_path / t['track_id']).mkdir()
     calls = []
 
-    def child(args):
-        attempt = Path(args[-1])
+    async def run_attempt(attempt, source_directory):
+        assert source_directory.samefile(tmp_path)
         tid = json.loads((attempt / 'input_manifest.json').read_text())['tracks'][0]['track_id']
         calls.append(tid)
         if calls == ['first', 'second']:
-            return type('Result', (), {'returncode': 1})()
+            return 1
         doc = {'track_id': tid, 'status': 'COMPLETE', 'segments': []}
         (attempt / tid / 'transcript.json').write_text(json.dumps(doc))
         (attempt / tid / 'transcript.txt').write_text('')
@@ -67,17 +67,62 @@ def test_batch_restart_uses_only_sealed_tracks(tmp_path, monkeypatch):
         (attempt / 'batch_result.json').write_text(
             json.dumps({'status': 'COMPLETE', 'tracks': [doc]})
         )
-        return type('Result', (), {'returncode': 0})()
+        return 0
 
-    monkeypatch.setattr(resumable_batch.subprocess, 'run', child)
     with pytest.raises(RuntimeError, match='Interrupted native attempt'):
-        resumable_batch.run_primary(tmp_path, manifest, Path('mock.py'))
-    assert resumable_batch.run_primary(tmp_path, manifest, Path('mock.py')) == 0
+        asyncio.run(resumable_batch.run_primary(tmp_path, manifest, run_attempt))
+    assert asyncio.run(resumable_batch.run_primary(tmp_path, manifest, run_attempt)) == 0
     assert calls == ['first', 'second', 'second']
     files = list(tmp_path.glob('*/transcript.json')) + [tmp_path / 'native_transcripts.jsonl']
     before = [hashlib.sha256(p.read_bytes()).digest() for p in files]
-    assert resumable_batch.run_primary(tmp_path, manifest, Path('mock.py')) == 0
+    assert asyncio.run(resumable_batch.run_primary(tmp_path, manifest, run_attempt)) == 0
     assert before == [hashlib.sha256(p.read_bytes()).digest() for p in files]
+
+
+def test_primary_batch_reuses_one_s02_backend(tmp_path, monkeypatch):
+    from experiments.participant_tracks_phase3 import batch
+    from meeting_audio.asr.backends import sherpa_offline, sherpa_streaming
+
+    loaded, closed, decoded = [], [], []
+
+    class Offline:
+        backend_name = 'fixture'
+
+        def __init__(self, config):
+            loaded.append(self)
+
+        def transcribe(self, request):
+            return None
+
+        def close(self):
+            closed.append(self)
+
+    def no_s01(*args, **kwargs):
+        pytest.fail('Batch must not construct S01')
+
+    async def transcribe(directory, manifest, track, native_file, get_service, source_directory):
+        decoded.append(get_service().backend)
+        return {'status': 'COMPLETE', 'segments': []}
+
+    monkeypatch.setattr(sherpa_offline, 'SherpaZipformerOfflineBackend', Offline)
+    monkeypatch.setattr(sherpa_streaming, 'SherpaZipformerStreamingBackend', no_s01)
+    monkeypatch.setattr(batch, 'memory_guard', lambda: (None, lambda: 0))
+    monkeypatch.setattr(batch, 'transcribe', transcribe)
+    tracks = [
+        {'track_id': tid, 'participant_id': tid, 'recording_epoch': tid,
+         'clock': {}, 'audio': {'virtual': True}}
+        for tid in ['first', 'second']
+    ]
+    for track in tracks:
+        (tmp_path / track['track_id']).mkdir()
+    manifest = {'meeting_id': 'fixture', 'primaryCapture': True, 'tracks': tracks}
+    (tmp_path / 'input_manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+
+    assert asyncio.run(batch.run(tmp_path)) == 0
+    assert len(loaded) == 1
+    assert decoded == loaded * 2
+    assert closed == loaded
+
 
 @pytest.mark.parametrize('virtual', [False, True])
 def test_batch_8k_uses_adapter_rate_and_preserves_source_coordinates(tmp_path, virtual):
