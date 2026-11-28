@@ -43,6 +43,14 @@ test("multi-track meetings open the call screen; ?qa=1 keeps the ASR QA view", (
   assert.ok(hook.includes('"pilot:open-mic"'), "mic on asks for an automatic speaking grant");
 });
 
+test("the call stays mounted in a dock while workspace routes render", () => {
+  const routes = fs.readFileSync(new URL("../src/app/routes.jsx", import.meta.url), "utf8");
+  assert.match(routes, /const activeCallId = routeMeetingId \|\| dockedCallId/);
+  assert.match(routes, /setDockedCallId\(meetingId\)/);
+  assert.match(routes, /<MeetingRoom[\s\S]*meetingId=\{activeCallId\}/);
+  assert.match(routes, /meeting-call-dock/);
+});
+
 test("camera / mic errors become actionable hints, all translated", async () => {
   const { mediaErrorKey } = await import("../src/components/meeting/call/callModel.mjs");
   const vi = (await import("../src/i18n/vi.js")).default;

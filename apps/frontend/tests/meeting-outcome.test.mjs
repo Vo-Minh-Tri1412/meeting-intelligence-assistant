@@ -48,7 +48,7 @@ test("users get no transcript, recordings or ZIP in the call or after it", () =>
 
 test("End sends everyone back to the workspace; ended meetings offer their results instead of joining", () => {
   const call = read("../src/components/meeting/call/MultiTrackCall.jsx");
-  assert.match(call, /if \(!call\.ended \|\| !call\.joined\) return;\s*void call\.leave\(\);\s*navigate\("\/workspace\?view=meetings", \{ replace: true \}\);/);
+  assert.match(call, /if \(!call\.ended \|\| !call\.joined\) return;\s*void call\.leave\(\);\s*onCallExit\?\.\(\);\s*navigate\("\/workspace\?view=meetings", \{ replace: true \}\);/);
   const workspace = read("../src/components/workspace/Workspace.jsx");
   // ENDED is plain accent-coloured text (no box) that follows the light / dark theme; no meeting ID on the card.
   assert.match(workspace, /meeting\.ended && <span className="meeting-ended-tag">\{t\("ENDED"\)\}<\/span>/);

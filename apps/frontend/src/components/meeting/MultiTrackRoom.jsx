@@ -13,8 +13,9 @@ import {applyLiveStreamingEvents} from './liveAsrDemoState.mjs';
 const origin=import.meta.env.VITE_API_BASE_URL||(['3000','5173'].includes(location.port)?`${location.protocol}//${location.hostname}:8000`:location.origin);
 const AUDIO_CONSTRAINTS={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
 function Remote({stream,name}){const ref=useRef();useEffect(()=>{if(ref.current)ref.current.srcObject=stream;},[stream]);return <figure><video ref={ref} autoPlay playsInline style={{maxWidth:260}}/><figcaption>{name}</figcaption></figure>;}
-export default function MultiTrackRoom(){
-  const {meetingId}=useParams(),navigate=useNavigate(),{loggedIn}=useAuth();
+export default function MultiTrackRoom({meetingId:requestedMeetingId}){
+  const {meetingId:routeMeetingId}=useParams(),navigate=useNavigate(),{loggedIn}=useAuth();
+  const meetingId=requestedMeetingId||routeMeetingId;
   const socket=useRef(),media=useRef(),capture=useRef(),peers=useRef(new Map()),local=useRef(),rtc=useRef({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   const liveHeadRef=useRef(0),liveMapRef=useRef(new Map()),liveMinIdRef=useRef(null);
   const [enabled,setEnabled]=useState(false),[joined,setJoined]=useState(false),[status,setStatus]=useState(),[recording,setRecording]=useState({phase:'IDLE'}),[consent,setConsent]=useState(false),[error,setError]=useState(''),[remotes,setRemotes]=useState([]),[transcripts,setTranscripts]=useState();

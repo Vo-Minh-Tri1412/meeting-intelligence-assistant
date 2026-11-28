@@ -92,8 +92,9 @@ function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted,
   );
 }
 
-export default function MultiTrackCall({ mediaTransport, openDiagnostics = false }) {
-  const { meetingId } = useParams();
+export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTransport, openDiagnostics = false, onBrowseWorkspace, onCallExit }) {
+  const { meetingId: routeMeetingId } = useParams();
+  const meetingId = requestedMeetingId || routeMeetingId;
   const navigate = useNavigate();
   const { loggedIn } = useAuth();
   const { t } = useI18n();
@@ -221,8 +222,9 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
   useEffect(() => {
     if (!call.ended || !call.joined) return;
     void call.leave();
+    onCallExit?.();
     navigate("/workspace?view=meetings", { replace: true });
-  }, [call.ended, call.joined]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [call.ended, call.joined, navigate, onCallExit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = call.status;
   const phase = micPhase({ wanted: call.micWanted, turn: call.turn, capture: call.capturePhase });
@@ -284,7 +286,7 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
     }
   };
 
-  const leave = async () => { await call.leave(); navigate("/workspace?view=meetings"); };
+  const leave = async () => { await call.leave(); onCallExit?.(); navigate("/workspace?view=meetings"); };
   const endForAll = async () => {
     setConfirmEnd(false);
     try { await call.endForAll(); } catch (e) { call.setError(e.message); }
@@ -509,6 +511,11 @@ export default function MultiTrackCall({ mediaTransport, openDiagnostics = false
             <button type="button" onClick={copyLink} title={t("Copy HTTPS room link")}>
               {copied ? <Check size={15} /> : <Copy size={15} />} {copied ? t("Copied link") : t("Copy link")}
             </button>
+            {onBrowseWorkspace && (
+              <button type="button" onClick={() => onBrowseWorkspace(meetingId)} title={t("Browse workspace")}>
+                {t("Workspace")}
+              </button>
+            )}
           </div>
         </header>
 

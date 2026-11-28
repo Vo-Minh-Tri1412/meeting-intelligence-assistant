@@ -119,9 +119,10 @@ function RemoteTile({ peer, onSpeakingChange, profile }) {
   );
 }
 
-function MeetingRoom() {
+function MeetingRoom({ meetingId: requestedMeetingId, onBrowseWorkspace, onCallExit }) {
   const t = useT();
-  const { meetingId } = useParams();
+  const { meetingId: routeMeetingId } = useParams();
+  const meetingId = requestedMeetingId || routeMeetingId;
   const navigate = useNavigate();
   const { loggedIn, logoutHandle } = useAuth();
 
@@ -792,6 +793,7 @@ function MeetingRoom() {
       peersRef.current.clear();
       localStreamRef.current?.getTracks().forEach((track) => track.stop());
       socket.disconnect();
+      onCallExit?.();
       navigate("/workspace?view=meetings", { replace: true });
     });
 
@@ -957,6 +959,7 @@ function MeetingRoom() {
     }
     socketRef.current?.emit("meeting:leave", meetingId);
     socketRef.current?.disconnect();
+    onCallExit?.();
     navigate("/workspace?view=meetings", { replace: true });
   };
 
@@ -1198,6 +1201,11 @@ function MeetingRoom() {
             {copiedNotice === "LINK" ? <FiCheck /> : <FiCopy />}
             {copiedNotice === "LINK" ? i18nT("Copied link") : i18nT("Copy link")}
           </button>
+          {onBrowseWorkspace && (
+            <button type="button" onClick={() => onBrowseWorkspace(meetingId)} title={t("Browse workspace")}>
+              {t("Workspace")}
+            </button>
+          )}
         </div>
       </header>
 
@@ -1341,8 +1349,9 @@ function MeetingRoom() {
   );
 }
 
-export default function MeetingRoomEntry() {
-  const {meetingId} = useParams();
+export default function MeetingRoomEntry({ meetingId: requestedMeetingId, onBrowseWorkspace, onCallExit }) {
+  const {meetingId: routeMeetingId} = useParams();
+  const meetingId = requestedMeetingId || routeMeetingId;
   const t = useT();
   const [resolved, setResolved] = useState(null);
   const {loggedIn}=useAuth();
@@ -1363,9 +1372,12 @@ export default function MeetingRoomEntry() {
   if (resolved?.meetingId !== meetingId) return <p>{t("Loading meeting…")}</p>;
   if (resolved.error) return <p role="alert">{t(resolved.error)}</p>;
   // Multi-track meetings open the call screen; `?qa=1` keeps the ASR team's QA view (MultiTrackRoom).
-  if (resolved.mode !== "MULTITRACK") return <MeetingRoom key={meetingId}/>;
+  if (resolved.mode !== "MULTITRACK") {
+    return <MeetingRoom key={meetingId} meetingId={meetingId} onBrowseWorkspace={onBrowseWorkspace} onCallExit={onCallExit} />;
+  }
   const qa = new URLSearchParams(window.location.search).get("qa") === "1";
   return qa && resolved.mediaTransport !== "daily"
-    ? <MultiTrackRoom key={meetingId}/>
-    : <MultiTrackCall key={meetingId} mediaTransport={resolved.mediaTransport} openDiagnostics={qa}/>;
+    ? <MultiTrackRoom key={meetingId} meetingId={meetingId}/>
+    : <MultiTrackCall key={meetingId} meetingId={meetingId} mediaTransport={resolved.mediaTransport}
+      openDiagnostics={qa} onBrowseWorkspace={onBrowseWorkspace} onCallExit={onCallExit}/>;
 }
