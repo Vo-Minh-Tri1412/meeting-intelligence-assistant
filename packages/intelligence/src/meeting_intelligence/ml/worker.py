@@ -69,7 +69,7 @@ def load_router(directory: Path) -> Router:
     qualified = (
         config.input_policy == "live-window-v1"
         and manifest.get("acceptance", {}).get("passed") is True
-        and (config.architecture != "window-linear" or (
+        and (config.architecture == "mlp" or (
             bool(manifest.get("independent_test_sha256"))
             and bool(manifest.get("independent_real_vi_source_sha256"))
             and manifest.get("independent_test_batch_id") == VI_TEST_BATCH

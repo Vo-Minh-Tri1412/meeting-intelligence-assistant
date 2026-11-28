@@ -16,7 +16,7 @@ class TrainConfig(BaseModel):
     output_dir: str
     label_policy: Literal["router-v1"] = "router-v1"
     input_policy: Literal["anchor-v1", "live-window-v1"] = "anchor-v1"
-    architecture: Literal["mlp", "window-linear"] = "mlp"
+    architecture: Literal["mlp", "window-linear", "decision-linear", "decision-linear-evidence"] = "mlp"
     recent_context_chars: int = Field(default=800, ge=0, le=50000)
     seed: int = 42
     device: Literal["auto", "cpu", "cuda"] = "auto"

@@ -64,6 +64,8 @@ export default {
     "{count} proposals": "{count} đề xuất",
     "No new proposals": "Chưa có đề xuất mới",
     "No shared project is available in this room.": "Phòng này chưa có dự án dùng chung.",
+    "Only project members can access these documents.": "Chỉ thành viên đã tham gia dự án mới có thể mở tài liệu.",
+    "Project documents · {count}": "Tài liệu dự án · {count} tệp",
     "{day} · {count} items": "{day} · {count} mục",
     "Could not load the project calendar.": "Chưa tải được lịch dự án.",
     "Loading…": "Đang tải…",

@@ -80,10 +80,12 @@ const loadProject = async (id) => (await projects()).findOne({ id, deletedAt: nu
 const roomContexts = new Map();
 const ROOM_CONTEXT_TTL = 15_000;
 
-async function loadSharedMeetingContext(record) {
+async function loadSharedMeetingContext(record, linkedProject) {
   const participants = record?.participants || [];
   const meeting = meetingContextFor(record) || { title: record?.name || null };
-  const project = record?.projectId && !record.deletedAt ? await loadProject(record.projectId) : null;
+  const project = linkedProject === undefined
+    ? record?.projectId && !record.deletedAt ? await loadProject(record.projectId) : null
+    : linkedProject;
   if (!project || !participants.length || !participants.every((email) => canAccessProject(project, email))) {
     if (record?.meetId) roomContexts.delete(record.meetId);
     return {
@@ -279,14 +281,20 @@ app.get("/meeting/:id/brief", async (req, res) => {
   try {
     const record = await getStoredMeetId(req.params.id);
     if (!record || record.deletedAt || !record.participants?.includes(email)) return res.sendStatus(404);
-    const context = await loadSharedMeetingContext(record);
+    const project = record.projectId ? await loadProject(record.projectId) : null;
+    const context = await loadSharedMeetingContext(record, project);
+    const documentProjectId = canAccessProject(project, email) ? project.id : null;
+    const documents = documentProjectId
+      ? context.project?.documents ?? projectDocuments.catalog(documentProjectId) : [];
     return res.set("Cache-Control", "no-store").json({
       purpose: record.purpose || "",
       agenda: record.agenda || [],
       durationMinutes: record.durationMinutes || null,
       projectNotes: context.project?.description || "",
       projectId: context.project?.id ?? null,
-      documents: context.project?.documents?.map(({ id, name }) => ({ id, name })) ?? [],
+      hasLinkedProject: Boolean(record.projectId),
+      documentProjectId,
+      documents: documents.map(({ id, name }) => ({ id, name })),
       participants: (record.participants || []).map((email) => {
         const member = context.project?.members?.find((item) => item.email === email);
         return { name: context.participant_directory?.[email]?.name || member?.name || email, role: member?.role || "" };
