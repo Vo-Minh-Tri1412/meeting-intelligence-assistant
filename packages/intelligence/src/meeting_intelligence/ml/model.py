@@ -33,9 +33,23 @@ class JointLinearRouter(nn.Module):
         return torch.stack((call, effort), dim=1)
 
 
+class DecisionLinearRouter(nn.Module):
+    """Optimize call eligibility separately from conditional effort."""
+
+    def __init__(self, input_dim: int) -> None:
+        super().__init__()
+        self.call_head = nn.Linear(input_dim, 1)
+        self.effort_head = nn.Linear(input_dim, 1)
+
+    def forward(self, features: torch.Tensor) -> torch.Tensor:
+        return torch.cat((self.call_head(features), self.effort_head(features)), dim=1)
+
+
 def make_router(config: TrainConfig, input_dim: int) -> nn.Module:
     if config.architecture == "window-linear":
         return JointLinearRouter(input_dim)
+    if config.architecture in ("decision-linear", "decision-linear-evidence"):
+        return DecisionLinearRouter(input_dim)
     return TwoHeadRouter(input_dim, config.hidden_dim, config.dropout)
 
 

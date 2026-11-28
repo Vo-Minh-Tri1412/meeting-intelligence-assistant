@@ -8,7 +8,13 @@ pytest.importorskip("sklearn")
 from meeting_intelligence.ml.config import TrainConfig  # noqa: E402
 from meeting_intelligence.ml.data import RouterSample  # noqa: E402
 from meeting_intelligence.ml.features import RouterFeatures  # noqa: E402
-from meeting_intelligence.ml.model import JointLinearRouter, TwoHeadRouter, masked_router_loss  # noqa: E402
+from meeting_intelligence.ml.model import (  # noqa: E402
+    DecisionLinearRouter,
+    JointLinearRouter,
+    TwoHeadRouter,
+    masked_router_loss,
+)
+from meeting_intelligence.ml.window_features import _call_evidence, _decision_signals  # noqa: E402
 from meeting_intelligence.ml.worker import Request, Router  # noqa: E402
 
 
@@ -33,6 +39,34 @@ def test_joint_route_preserves_call_and_conditional_effort_probabilities():
         call, deep = router(features).sigmoid().unbind(dim=1)
         torch.testing.assert_close(call, probabilities[:, 1:].sum(dim=1))
         torch.testing.assert_close(call * deep, probabilities[:, 2])
+
+
+def test_conditional_effort_does_not_change_call_score():
+    model = DecisionLinearRouter(2)
+    with torch.no_grad():
+        data = torch.tensor([[1.0, 2.0]])
+        initial = model(data)
+        model.effort_head.bias.add_(10)
+        final = model(data)
+        torch.testing.assert_close(initial[:, 0], final[:, 0])
+        assert final[0, 1] > initial[0, 1]
+
+
+def test_decision_signals_distinguish_topic_mentions_from_action():
+    discussion = _decision_signals("Hồi nãy test chức năng deadline và upload tài liệu.")
+    request = _decision_signals("Các em gửi báo cáo trước thứ Sáu.")
+    grounded = _decision_signals("Trợ lý ơi, hãy đọc tài liệu và phân tích giúp tôi.")
+    assert discussion[:10] == [0.0] * 10
+    assert discussion[10] == 1.0
+    assert request[1] == request[5] == 1.0
+    assert grounded[0] == grounded[1] == grounded[6] == 1.0
+
+
+def test_call_evidence_recognizes_split_obligations_and_agreed_changes():
+    assert _call_evidence("Đầu tiên cả nhóm sẽ phải\nviết một bản kế hoạch.") == [1., 0., 0.]
+    assert _call_evidence("Có thể rút ngắn khoảng cách. Để họp sau bàn tiếp.") == [0., 0., 0.]
+    assert _call_evidence("Rút ngắn khoảng cách lại. Ừ, vậy cũng được.") == [0., 1., 0.]
+    assert _call_evidence("Trợ lý\ncho tôi biết cuộc họp tới bàn gì.") == [0., 0., 1.]
 
 
 def test_router_abstains_when_intercepts_are_the_only_signal():

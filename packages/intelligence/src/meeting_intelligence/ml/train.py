@@ -19,8 +19,8 @@ from meeting_intelligence.ml.source_policy import approved_training_sources
 
 
 def preflight(config: TrainConfig, *, development: bool = False) -> tuple[dict, dict]:
-    if config.architecture == "window-linear" and not development:
-        raise ValueError("Train window-linear with --development, then evaluate the frozen bundle")
+    if config.architecture != "mlp" and not development:
+        raise ValueError(f"Train {config.architecture} with --development, then evaluate the frozen bundle")
     registry_path = ROOT / "configs/datasets.toml"
     registry = tomllib.loads(registry_path.read_text(encoding="utf-8"))["datasets"]
     directory = ROOT / config.data_dir
@@ -78,7 +78,11 @@ def execute_training(config: TrainConfig, splits: dict, config_path: Path) -> di
 
     from meeting_intelligence.ml.features import RouterFeatures
     from meeting_intelligence.ml.model import make_router, masked_router_loss
-    from meeting_intelligence.ml.window_features import WindowFeatures
+    from meeting_intelligence.ml.window_features import (
+        CallEvidenceWindowFeatures,
+        DecisionWindowFeatures,
+        WindowFeatures,
+    )
 
     random.seed(config.seed)
     np.random.seed(config.seed)
@@ -91,7 +95,11 @@ def execute_training(config: TrainConfig, splits: dict, config_path: Path) -> di
     if device_name == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA requested but unavailable; explicitly choose CPU or fix the ML environment")
     device = torch.device(device_name)
-    encoder_class = WindowFeatures if config.architecture == "window-linear" else RouterFeatures
+    encoder_class = {
+        "window-linear": WindowFeatures,
+        "decision-linear": DecisionWindowFeatures,
+        "decision-linear-evidence": CallEvidenceWindowFeatures,
+    }.get(config.architecture, RouterFeatures)
     encoder = encoder_class(config).fit(splits["train"])
 
     class EncodedDataset(Dataset):
