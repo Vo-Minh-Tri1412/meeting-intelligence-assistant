@@ -20,7 +20,7 @@ import {spawn} from 'node:child_process';
 import {rtcConfig} from './rtcConfig.js';
 import {displayGroups} from './displayGroups.js';
 import {createMeetingInsights} from '../live/insights.js';
-import {readInsightsTranscript} from './insightsTranscript.js';
+import {projectFinalInsightsTranscript,readInsightsTranscript} from './insightsTranscript.js';
 import {dailyUserId} from './dailyMedia.js';
 const TRANSCRIPT_ROUTES=/^\/(?:streaming|transcripts|export\.zip|audio\/[^/]+|clock-audio\/[^/]+|s02-shadow(?:\/snapshot)?|demo\/.+)$/;
 const LIVE_S02_MAX_SECONDS = 10;
@@ -51,10 +51,14 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     const state=store.load(id);
     return state?.phase==='OPEN'&&!state.deleted;
   };
+  const finalTranscriptAvailable = (state) => ['COMPLETE','ASR_BATCH_BLOCKED'].includes(state.job?.status);
   const insights=meetingInsights&&createMeetingInsights({
     ...meetingInsights,
     isOpen,
-    canPersist:async(id)=>(await getMeeting(id).catch(()=>null))?.captureMode==='MULTITRACK',
+    canPersist:async(id)=>{
+      const record=await getMeeting(id).catch(()=>null);
+      return record?.captureMode==='MULTITRACK'&&!record.deletedAt;
+    },
     isActive:id=>Boolean(io.sockets.adapter.rooms.get(`pilot:${id}`)?.size)&&isOpen(id),
     readTranscript:id=>{
       const state=store.required(id);
@@ -62,6 +66,14 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         ...readInsightsTranscript(state,state.tracks.length?analysisWorker(id).journal(id):null),
         agenda: state.agenda || [],
       };
+    },
+    readFinalTranscript:async(id,jobId)=>{
+      const state=store.required(id);
+      if(state.job?.id!==jobId||!finalTranscriptAvailable(state))return null;
+      try{
+        const raw=await fs.promises.readFile(path.join(store.dir(id),'merged_transcript.json'),'utf8');
+        return projectFinalInsightsTranscript(state,JSON.parse(raw));
+      }catch(error){if(error.code==='ENOENT')return null;throw error;}
     },
     emit:async(id,event,payload,projectId,audience)=>{
       const sockets=io.sockets.adapter.rooms.get(`pilot:${id}`);
@@ -81,6 +93,18 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       }
     },
   });
+  function finalRecapStatus(id) {
+    if (!insights) return null;
+    let state;
+    try { state = store.load(id); } catch { return null; }
+    if (!state?.final_recap_requested || state.deleted) return null;
+    const jobId = state.job?.id ?? null;
+    const available = finalTranscriptAvailable(state);
+    if (available && jobId) void insights.finalizeRecap(id, jobId);
+    const pending = (available && jobId) || (!state.finalization_error
+      && (state.phase === 'FINALIZING' || ['QUEUED','RUNNING'].includes(state.job?.status)));
+    return { jobId, status: pending ? 'pending' : 'unavailable' };
+  }
   function addHighlight(state, { id, segmentId = null, author, timeMs }) {
     const highlights = state.highlights ??= [];
     const existing = highlights.find((row) => row.id === id);
@@ -196,8 +220,11 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       reportedJob.set(id,status);onJobStatus(id,status,state);
     }catch{/* notification is best effort */}
   };
-  const onJobChange=id=>{publish(id);reportJob(id);};
+  const onJobChange=id=>{publish(id);reportJob(id);finalRecapStatus(id);};
   const jobs=givenJobs||new BatchJobs(store,{root,onChange:onJobChange});const timers=new Map(),syncBusy=new Set();
+  if (insights) for (const state of store.cache.values()) {
+    if (state.final_recap_requested && finalTranscriptAvailable(state)) finalRecapStatus(state.meeting_id);
+  }
   const sealing=new Set();
   const finish=async id=>{const s=store.required(id);if(s.phase==='FINALIZED')return;if(s.phase!=='FINALIZING')return;
     if(Date.now()<s.flush_deadline&&s.tracks.some(t=>!t.closed&&!t.failure))return;
@@ -207,9 +234,11 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     clearTimeout(timers.get(id));timers.delete(id);for(const turn of s.turns||[])if(!turn.endedAt)endTurn(s,turn.turn_id,s.owner,null,'MEETING_ENDED');for(const t of s.tracks)if(!t.closed&&!t.failure)t.failure='MISSING_FINAL_FLUSH';const segmented=s.tracks.filter(t=>t.storage);
     await Promise.all(segmented.map(t=>store.releaseWriter(t.track_id)));
     const verified=segmented.length?await sealInWorker(store.dir(id),segmented):null;
+    delete s.finalization_error;
     store.finalize(id,verified);wake();publish(id);
     // Downloads can build a capture-only ZIP while the worker is running.
     jobs.enqueue(id);
+    }catch(error){s.finalization_error=error.message;store.save(s);publish(id);throw error;
     }finally{sealing.delete(id);}
   };
   const maintenance=setInterval(()=>{store.expire();},60000);maintenance.unref();
@@ -529,13 +558,15 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     });
     handle('pilot:anchor',r=>{member(r.meeting_id);store.anchor(r.meeting_id,r.track_id,account(),socket.id,r.anchor);return {};});
     handle('pilot:flush',async r=>{const state=member(r.meeting_id);store.bind(r.meeting_id,r.track_id,account(),socket.id);await store.drain(r.meeting_id,r.track_id);await store.releaseWriter(r.track_id);const track=store.close(r.meeting_id,r.track_id,account(),socket.id,r);if(track.turn_id){endTurn(state,track.turn_id,account(),socket.id,'FLUSHED');promote(state);store.save(state);}wake();publish(r.meeting_id);await finish(r.meeting_id);return {};});
-    handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());const wasOpen=state.phase==='OPEN';state.end_requested_by??=account();const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);
+    handle('pilot:end',async r=>{member(r.meeting_id);const state=operator(r.meeting_id,account());const wasOpen=state.phase==='OPEN';state.end_requested_by??=account();
+      if(wasOpen&&insights)state.final_recap_requested=true;
+      const s=store.end(r.meeting_id,state.owner);publish(r.meeting_id);
       if(wasOpen&&s.mediaTransport==='daily')void dailyMedia?.close(r.meeting_id).catch(()=>console.warn('[daily] Media room cleanup failed'));
       if(s.phase==='FINALIZING'){io.to(`pilot:${r.meeting_id}`).emit('pilot:flush-request',{});if(!timers.has(r.meeting_id)){const timer=setTimeout(()=>{void finish(r.meeting_id).catch(e=>{s.finalization_error=e.message;store.save(s);publish(r.meeting_id);});},Math.max(0,s.flush_deadline-Date.now()));timer.unref();timers.set(r.meeting_id,timer);}await finish(r.meeting_id);}return {phase:s.phase};});
     socket.on('disconnect',()=>{const id=socket.data.pilotMeeting;const state=id?store.required(id):null;if(state){for(const t of state.turns||[]) if(t.socketId===socket.id&&!t.endedAt) endTurn(state,t.turn_id,t.participant_id,socket.id,'DISCONNECTED');promote(state);store.save(state);}store.disconnect(socket.id);for(const t of state?.tracks.filter(t=>t.socket_id===socket.id)||[])void store.drain(id,t.track_id).then(()=>store.releaseWriter(t.track_id)).catch(()=>{});wake();if(id){socket.to(`pilot:${id}`).emit('pilot:peer-left',{id:socket.id});publish(id);void finish(id).catch(e=>{const s=store.required(id);s.finalization_error=e.message;store.save(s);});}});
   }
   let closePromise;
-  return {enabled:true,store,jobs,liveDemo,mlConsumer,insights,register,close(){
+  return {enabled:true,store,jobs,liveDemo,mlConsumer,insights,finalRecapStatus,register,close(){
     if(closePromise)return closePromise;
     insights?.close();
     clearInterval(maintenance);for(const t of timers.values())clearTimeout(t);

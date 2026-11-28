@@ -488,8 +488,10 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -
 
 def analyze_insights_payload(payload: dict, *, agent_factory=proposal_agent) -> dict:
     mode = payload["analysisMode"]
-    if mode == "live_recap":
+    if mode in {"live_recap", "final_recap"}:
         fields = ("previousRecap", "segments", "partial", "outputLanguage", "agenda")
+        if mode == "final_recap":
+            fields += ("liveRecap",)
     elif mode == "project_advice":
         fields = (
             "question", "recap", "segments", "meeting", "project", "workspace",
@@ -520,7 +522,7 @@ def main() -> None:
         # Express writes UTF-8 JSON even when the Windows pipe uses another encoding.
         raw = sys.stdin.buffer.read().decode("utf-8")
     payload = json.loads(raw)
-    if payload.get("analysisMode") in {"live_recap", "project_advice"}:
+    if payload.get("analysisMode") in {"live_recap", "final_recap", "project_advice"}:
         result = analyze_insights_payload(payload)
     else:
         result = analyze_transcript_payload(payload).model_dump(mode="json")

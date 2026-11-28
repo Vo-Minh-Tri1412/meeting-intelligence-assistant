@@ -34,3 +34,27 @@ export function readInsightsTranscript(state, journal) {
     coveredThroughMs: segments.reduce((last, segment) => Math.max(last, segment.end_ms), 0),
   };
 }
+
+export function projectFinalInsightsTranscript(state, transcript) {
+  if (transcript.meeting_id !== state.meeting_id || !Array.isArray(transcript.segments)
+      || !Array.isArray(transcript.unsynchronized_segments)) {
+    throw new Error("Invalid final transcript");
+  }
+  const segments = [...transcript.segments, ...transcript.unsynchronized_segments]
+    .filter((row) => typeof row.text === "string" && row.text.trim())
+    .map((row) => ({
+      id: `final:${row.segment_id ?? `${row.track_id}:${row.source_segment_id}`}`,
+      text: row.text.trim(),
+      track_id: row.track_id,
+      start_ms: row.start_ms ?? null,
+      end_ms: row.end_ms ?? null,
+      clock_status: row.clock_status,
+    }));
+  return {
+    segments,
+    partial: state.job.status === "ASR_BATCH_BLOCKED" || Boolean(transcript.individual_processing_issues?.length)
+      || Boolean(state.turns?.some((turn) => turn.capture_start_failed)),
+    agenda: state.agenda || [],
+    outputLanguage: state.outputLanguage ?? "vi",
+  };
+}

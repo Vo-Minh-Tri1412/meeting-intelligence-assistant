@@ -175,18 +175,25 @@ def test_profile_token_overrides_take_precedence_over_shared_limit(
 
 @pytest.mark.parametrize("mode,schema,answer", [
     ("live_recap", "LiveRecap", {"topics": [], "current_topic": None}),
+    ("final_recap", "LiveRecap", {"topics": [], "current_topic": None}),
     ("project_advice", "ProjectAdvice", {"kind": "answer", "answer": "Review the report."}),
 ])
 def test_live_insights_use_the_deepseek_model_with_their_own_schemas(deepseek_api, mode, schema, answer):
     requests, fixture = deepseek_api
     fixture["answer"] = answer
-    result = transcript_job.analyze_insights_payload({"analysisMode": mode})
+    live_recap = [{"title": "Timeline", "summary": "The team discussed the deadline."}]
+    result = transcript_job.analyze_insights_payload({"analysisMode": mode, "liveRecap": live_recap})
     assert result["status"] == "completed"
     request, = requests
     assert request["model"] == "deepseek-flash"
     assert request["reasoning"] == {"effort": "none"}
     assert request["max_output_tokens"] == 4096
     assert request["text"]["format"]["name"] == schema
+    if mode == "final_recap":
+        assert json.loads(request["input"])["liveRecap"] == live_recap
+        assert "only as a checklist" in request["instructions"]
+    else:
+        assert "liveRecap" not in json.loads(request["input"])
 
 
 def test_deepseek_auth_error_preserves_transcript_and_hides_upstream_body(deepseek_api):
