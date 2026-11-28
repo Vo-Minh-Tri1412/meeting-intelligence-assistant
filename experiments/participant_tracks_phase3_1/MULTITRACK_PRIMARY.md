@@ -46,6 +46,8 @@ On Socket.IO the sequence is `pilot:join → request-turn → approve-turn → s
 
 Each original float32 chunk has a sequence, first sample, frame count, size and SHA-256. ACK follows fsync of PCM and ledger. Identical retries are idempotent. AudioWorklet credits, a bounded local backlog and per-track write queues limit outstanding work. S01 reads committed files in a separate process. At most twice the configured server mic capacity can be decoding or draining previous turns. Excess ASR work reports BLOCKED_OVERLOAD while PCM capture continues. Failure is surfaced when the bounds are exhausted.
 
+In the standard call UI, a PCM chunk whose ACK times out on all three sends can trigger `pilot:recover-capture` while the same socket is still in the open meeting. The server retires that socket's old open-mic grant and recording epoch and grants a replacement turn. Committed PCM remains in the old track for Batch S02. The old track is incomplete because the final sample is unknown. The new track starts at sample zero with its own epoch and clock. Retrying the recovery request returns the same replacement grant. The browser attempts one rotation until the new track receives a valid PCM ACK. Mic off and meeting End take precedence over recovery.
+
 ## Clock and streaming contract
 
 Meeting time zero is the creation of the server capture registry. A worklet supplies its first graph frame. Periodic round trips associate source sample positions with the server clock. The model stores offset, drift, observed interval and uncertainty. Browser graph time advances in render quanta. Device input delay and acoustic propagation require an independent reference. [W3C Web Audio clock definition](https://www.w3.org/TR/webaudio-1.0/#dom-baseaudiocontext-currenttime)

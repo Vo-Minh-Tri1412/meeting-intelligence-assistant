@@ -490,6 +490,31 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       store.save(state);publish(r.meeting_id);
       return {turn_id:turn.turn_id,approved:Boolean(turn.approvedAt)};
     });
+    handle('pilot:recover-capture', r => {
+      const state = member(r.meeting_id), who = account();
+      const [, track] = store.bind(r.meeting_id, r.track_id, who, socket.id);
+      if (state.phase !== 'OPEN') throw Error('Meeting is closed');
+      if (!track.turn_id) throw Error('Capture cannot be recovered');
+      const existing = state.turns?.find(turn => turn.recovered_from_turn_id === track.turn_id);
+      if (existing) {
+        if (existing.endedAt) throw Error('Capture recovery is no longer active');
+        return { turn_id: existing.turn_id, approved: Boolean(existing.approvedAt) };
+      }
+      const oldTurn = requireGrant(state, who, socket.id, track.turn_id);
+      if (!oldTurn.auto || track.closed || track.failure) throw Error('Capture cannot be recovered');
+
+      // Retire the old epoch without claiming an EOF. In-flight commits already admitted can finish.
+      track.capture_error = track.failure = 'pilot:chunk: acknowledgement timeout';
+      endTurn(state, oldTurn.turn_id, who, socket.id, 'CAPTURE_ACK_TIMEOUT');
+      const replacement = openMic(state, who, socket.id, meetingCapacity(state), serverUsed() < serverMicCapacity);
+      replacement.recovered_from_turn_id = oldTurn.turn_id;
+      store.save(state);
+      void store.drain(r.meeting_id, track.track_id)
+        .then(() => store.releaseWriter(track.track_id)).catch(() => {});
+      wake();
+      publish(r.meeting_id);
+      return { turn_id: replacement.turn_id, approved: Boolean(replacement.approvedAt) };
+    });
     handle('pilot:approve-turn',r=>changeTurn(r,(state,who)=>{
       const used=[...store.cache.values()].reduce((sum,s)=>sum+(s.phase==='OPEN'||s.phase==='FINALIZING'?(s.turns||[]).filter(t=>t.approvedAt&&!t.endedAt).length:0),0);
       if(used>=serverMicCapacity&&!state.turns?.find(t=>t.turn_id===r.turn_id)?.approvedAt)throw Error('Server microphone capacity reached');
@@ -499,7 +524,10 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       const request=state.turns?.find(t=>t.turn_id===r.turn_id);
       const reason=request?.participant_id===who?'FINISHED':request?.approvedAt?'REVOKED':'DECLINED';
       const turn=endTurn(state,r.turn_id,who,socket.id,reason);
-      for(const t of state.tracks) if(t.turn_id===turn.turn_id&&!t.closed) t.failure='GRANT_ENDED_BEFORE_FLUSH';
+      // An off/revoke can arrive while the replacement grant is still waiting for its first track.
+      const replacement=state.turns.find(t=>t.recovered_from_turn_id===turn.turn_id&&!t.endedAt&&!t.track_id);
+      if(replacement)endTurn(state,replacement.turn_id,who,socket.id,reason);
+      for(const t of state.tracks) if(t.turn_id===turn.turn_id&&!t.closed)t.failure||='GRANT_ENDED_BEFORE_FLUSH';
       wake();io.sockets.sockets.get(turn.socketId)?.emit('pilot:turn-ended',{turn_id:turn.turn_id});
       return turn;
     }));
