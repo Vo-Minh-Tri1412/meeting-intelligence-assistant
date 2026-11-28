@@ -1,7 +1,7 @@
 import { ActionError } from "../actions/routes.js";
 
 /** Share the Python worker budget across HTTP transcript runs and in-room AI. */
-export function createInferenceQueue(run, { concurrency = 2, capacity = 12, waitMs = 10_000 } = {}) {
+export function createInferenceQueue(run, { concurrency = 3, capacity = 12, waitMs = 10_000 } = {}) {
   const waiting = [];
   let running = 0;
 

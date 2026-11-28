@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as settled } from "node:timers/promises";
+import { createLiveAnalyzer } from "../live/analyzer.js";
+import { createInferenceQueue } from "../live/inferenceQueue.js";
 import { createMeetingInsights } from "../live/insights.js";
 import { registerLiveHandlers } from "../live/socketHandlers.js";
 import { collectVoiceRequests } from "../live/voiceRequest.js";
@@ -112,6 +114,52 @@ function fixture(t, options = {}) {
     tick: async (at) => { time = at; insight.tick(); await settled(); },
   };
 }
+
+test("project advice returns while recap and proposal analysis are still running", async (t) => {
+  const recap = Promise.withResolvers();
+  const proposals = Promise.withResolvers();
+  const started = [];
+  const background = segment("background", "Lan sẽ gửi báo cáo thứ Sáu.");
+  const runJob = createInferenceQueue(({ analysisMode }) => {
+    started.push(analysisMode);
+    if (analysisMode === "live_recap") return recap.promise;
+    if (analysisMode === "live") return proposals.promise;
+    return { status: "completed", output: { kind: "answer", answer: "Nên rà soát báo cáo trước.", directions: [] } };
+  });
+  const f = fixture(t, { runJob });
+  const analyzer = createLiveAnalyzer({
+    io: { to: () => ({ emit() {} }) },
+    store: { loadCards: async () => [], saveRun: async () => {} },
+    runJob,
+    loadMeeting: async () => null,
+    loadContext: async () => ({}),
+    autoByDefault: false,
+  });
+  t.after(() => analyzer.dispose("m1"));
+  f.setSegments([background]);
+  analyzer.ingestMultiTrackSnapshot("m1", {
+    segments: [{ ...background, segment_id: background.id, status: "FINAL", clock_status: "VALIDATED_RELATIVE" }],
+    pendingSegmentIds: [background.id],
+  });
+  const proposalRun = analyzer.analyzeNow("m1", "host@example.test");
+  try {
+    await settled();
+    await f.tick(0);
+    f.insight.onCommitted("m1", commit([final("advice", "Trợ lý ơi, bước tiếp theo nên làm gì?", 1000, 1800)], 4000));
+    await settled();
+
+    assert.deepEqual(started, ["live", "live_recap", "project_advice"]);
+    const snapshot = await f.insight.snapshot("m1", "host@example.test");
+    assert.equal(snapshot.advice.status, "answer");
+    assert.equal(snapshot.recap, null);
+  } finally {
+    recap.resolve({ status: "completed", output: { topics: [], current_topic: null } });
+    proposals.resolve({ proposal_batch: { result: "no_change", proposals: [] } });
+    await proposalRun;
+    await settled();
+  }
+  assert.equal((await proposalRun).ok, true);
+});
 
 test("a late join gets the last saved recap immediately, with groundwork from all discussion segments", async (t) => {
   const f = fixture(t);

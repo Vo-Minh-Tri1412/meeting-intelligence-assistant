@@ -92,6 +92,13 @@ The call toolbar opens the meeting summary. To request advice, turn on the mic, 
 “Trợ lý ơi” followed by the full project question, then pause briefly. The AI panel shows
 the recognized request and the answer to the admitted participants.
 
+With meeting insights enabled, the shared AI queue runs up to three jobs at once,
+so a recap, a proposal analysis, and a project advice request can run in parallel.
+To use the same model for all three, configure both profiles for `deepseek-flash`
+with the shared `DEEPSEEK_API_KEY` as shown in [.env.example](../../.env.example).
+Recap and advice use `fast`. Proposals can use `fast` or `deep` based on the live
+analysis settings and the router, so both profiles need the same model ID.
+
 Live Analyze submits pending final transcript revisions in bounded batches.
 At most four preceding excerpts, up to 2,000 serialized characters in total,
 can accompany a batch as background. The worker caps selected workspace
