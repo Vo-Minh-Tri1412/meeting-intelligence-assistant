@@ -32,7 +32,6 @@ A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC me
    - Streams authenticated video/audio files (`mp4`, `webm`, `mov`, `mp3`, `wav`, `m4a`, `ogg`, `flac` up to 2 GiB) through FFmpeg 16 kHz normalization, VAD/S01/S02 ASR, and Gemini structured synthesis.
    - **ASR-owned speaker attribution:** Speaker differentiation belongs strictly to Module 1 (ASR) before passing canonical `TranscriptSegment[]` to Module 2 (LLM). Single-file uploads support an optional `expectedSpeakers` hint with baseline acoustic voice clustering (`cluster_speakers_from_wav`); full neural speaker diarization remains post-MVP ASR work.
 
-*(An auxiliary **Transcript lab** at `/workspace?view=lab` is also included to test Gemini reasoning and workspace mutations directly on text transcripts).*
 
 ## What works today
 
@@ -43,7 +42,7 @@ A Vietnamese-first **Meeting Intelligence Assistant MVP**: host online WebRTC me
 | Structured Gemini plan & 6 workspace actions | Implemented; `ProposalBatch` v0.1 JSON Schema, thought summary, `503`/`504` fallback, and human-approved MongoDB `tasks`/`events` | `/workspace?view=tasks`, `/workspace?view=schedule`, `/actions/*` |
 | Self-hosted HTTPS deployment | Implemented; single-port Express (`:8000`) + 1-command Cloudflare HTTPS tunnel | `scripts/start_public_host.ps1` |
 | Full WAV processing | Implemented; bounded blocks, one timeline, configurable upload budget | [Audio runbook](packages/audio/docs/RUNBOOK.md) |
-| Gemini CLI chat & transcript lab | Implemented; manually selected `fast`/`deep` profiles | `meeting-agent`, `/workspace?view=lab` |
+| Gemini CLI chat | Implemented; manually selected `fast`/`deep` profiles | `meeting-agent` |
 | Human/AI conversation annotation | Implemented; `non / fast / deep`, provenance and immutable exports | [Annotation Studio](apps/labeler/README.md) |
 | ML router baseline | Local CPU model trained and integrated with the live backend in observe mode. Active routing requires a qualified live-window bundle. | [ML workflow](packages/intelligence/docs/ml/README.md) |
 | Live AI and project history | Optional live proposals, recap and project advice. Shared context includes earlier meeting summaries when every participant can read them. | [Backend setup](apps/backend/README.md) |
@@ -83,7 +82,7 @@ TypeScript is generated for transcript boundary contracts; the React app is not 
 **5 invocation workflows · 2 reasoning profiles (`fast` / `deep`) · 6 human-approved workspace operations.**
 
 1. **Structured meeting & media synthesis (`GeminiProposalAnalyzer`):** Consumes canonical `TranscriptSegment[]` + `meeting_started_at` + `workspace_context`, returning thought summaries and validated `ProposalBatch` v0.1 drafts (`503`/`504` capacity fallback from `deep` to `fast` HIGH thinking).
-2. **Clean-transcript lab (`transcript_job`):** Runs `GeminiProposalAnalyzer` directly on timestamped speaker text without ASR wait.
+2. **Transcript worker (`transcript_job`):** Runs `GeminiProposalAnalyzer` directly on timestamped speaker text without ASR wait.
 3. **Chat / text transcript (`meeting-agent`):** Interactive CLI or single UTF-8 transcript request.
 4. **Annotation suggestions (`apps/labeler`):** Structured `non / fast / deep` plus reason, dual confidence scores, evidence and Human provenance takeover.
 5. **Source curation judge:** Optional isolated full-conversation evaluation after local PII checks and deterministic gates.

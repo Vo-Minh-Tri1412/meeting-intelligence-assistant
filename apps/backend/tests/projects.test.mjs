@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { once } from "node:events";
 import express from "express";
 import { projectsRouter } from "../projects/routes.js";
-import { actionsRouter } from "../actions/routes.js";
+import { actionsRouter, buildWorkspaceContext } from "../actions/routes.js";
 
 function smartMemoryCollection(seed = []) {
   const rows = new Map();
@@ -56,9 +56,6 @@ test("projects router manages team roster + aliases and shares project state & L
   const projectsCollection = smartMemoryCollection();
   const tasksCollection = smartMemoryCollection();
   const eventsCollection = smartMemoryCollection();
-  const runsCollection = smartMemoryCollection();
-  const seenPayloads = [];
-
   const app = express();
   app.use(express.json());
   app.use((req, _, next) => {
@@ -78,28 +75,8 @@ test("projects router manages team roster + aliases and shares project state & L
     actionsRouter({
       tasksCollection,
       eventsCollection,
-      runsCollection,
       projectsCollection,
       usersCollection,
-      projectRoot: process.cwd(),
-      runTranscriptJob: async (payload) => {
-        seenPayloads.push(payload);
-        return {
-          assistant_status: "completed",
-          assistant_response: "OK",
-          thought_summary: "Mapped Cơm Rang and Ông Long via project roster.",
-          transcripts: [{ segment_id: "segment-000000", start_ms: 0, end_ms: 3000, speaker_id: "Minh Trí <vmtriz234@gmail.com>", text: "Video demo Cơm Rang làm đi ha." }],
-          proposal_batch: {
-            schema_version: "0.1.0",
-            meeting_id: payload.meetingId,
-            request_id: "req-proj",
-            result: "proposals",
-            summary: "Assigned demo video to Hải Hiên.",
-            proposals: [],
-            questions: [],
-          },
-        };
-      },
     }),
   );
 
@@ -180,27 +157,18 @@ test("projects router manages team roster + aliases and shares project state & L
     });
     assert.equal(pendingOwner.status, 400);
 
-    // Analyze transcript with projectId -> passes project context (accepted members only), aliases, and tasks
-    const runRes = await fetch(`http://127.0.0.1:${port}/actions/analyze-transcript`, {
-      method: "POST",
-      headers: tri,
-      body: JSON.stringify({
-        title: "Project Standup",
-        projectId: project.id,
-        rawText: "[00:10] Minh Trí: Video demo Cơm Rang làm đi ha.",
-      }),
+    const workspaceContext = await buildWorkspaceContext(tri["x-user"], tasksCollection, eventsCollection, {
+      projectId: project.id, projectsCollection, usersCollection,
     });
-    assert.equal(runRes.status, 201);
-    assert.equal(seenPayloads[0].profile, "deep");
-    assert.equal(seenPayloads[0].workspaceContext.project.name, "Meeting Intelligence Assistant");
-    assert.equal(seenPayloads[0].workspaceContext.project.member_count, 3, "pending Long is not shown to the AI");
-    assert.ok(!seenPayloads[0].workspaceContext.project.members.some((m) => m.email === "long@gmail.com"));
-    assert.equal(seenPayloads[0].workspaceContext.project.members.find((m) => m.email === "cmm@gmail.com").role, "Demo Video");
+    assert.equal(workspaceContext.project.name, "Meeting Intelligence Assistant");
+    assert.equal(workspaceContext.project.member_count, 3, "pending Long is not shown to the AI");
+    assert.ok(!workspaceContext.project.members.some((m) => m.email === "long@gmail.com"));
+    assert.equal(workspaceContext.project.members.find((m) => m.email === "cmm@gmail.com").role, "Demo Video");
     assert.equal(
-      seenPayloads[0].workspaceContext.project.members.find((m) => m.email === "cmm@gmail.com").aliases,
+      workspaceContext.project.members.find((m) => m.email === "cmm@gmail.com").aliases,
       "Cơm Rang",
     );
-    assert.equal(seenPayloads[0].workspaceContext.tasks.length, 1);
+    assert.equal(workspaceContext.tasks.length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

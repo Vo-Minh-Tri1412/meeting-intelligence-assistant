@@ -1,12 +1,19 @@
 """Deterministic post-generation normalization and validation for canonical v0.1 proposals."""
 
 import re
+import unicodedata
 import uuid
 from datetime import datetime
 
 from meeting_contracts.models.proposals import ProposalBatch, ProposalDraft, SourceRef
 from meeting_contracts.models.transcript import TranscriptSegment
 from meeting_intelligence.tools.definitions.proposals import LlmProposalEnvelope
+
+_SELF_ASSIGNMENT_RE = re.compile(
+    r"\bgiao cho (?:toi|tao)\b|"
+    r"\b(?:toi|tao) (?:se (?:phai )?|phai |tu |nhan )(?:tu )?"
+    r"(?:hoan thanh|nop|quay|viet|lam|sua|ra soat|kiem tra|gui|phu trach|xu ly|chuan bi|cap nhat|review|test)\b"
+)
 
 _GENERIC_SPEAKER_RE = re.compile(r"^speaker\s*\d+(?:\s*\(est\.\))?$", re.IGNORECASE)
 
@@ -42,6 +49,7 @@ def normalize_proposal_batch(
     transcripts: list[TranscriptSegment] | None = None,
     workspace_context: dict | None = None,
     meeting_started_at: datetime | None = None,
+    live_dialogue: list[dict] | None = None,
 ) -> ProposalBatch:
     segment_revisions = {
         seg.segment_id: seg.revision for seg in (transcripts or [])
@@ -55,6 +63,12 @@ def normalize_proposal_batch(
         if isinstance(workspace_context, dict)
         else None
     )
+    new_dialogue = live_dialogue or []
+    mic_owners = {
+        row["segment_id"]: row.get("track_owner_participant_id")
+        for row in new_dialogue
+        if row.get("segment_id") and row.get("track_id") and row.get("is_final", True)
+    }
     unmapped_revisions = {}
     if isinstance(transcript_coverage, dict):
         for item in transcript_coverage.get("unmapped_segments") or []:
@@ -66,6 +80,9 @@ def normalize_proposal_batch(
                 segment_texts.setdefault(segment_id, str(item.get("text") or ""))
                 if item.get("status") == "PARTIAL" or item.get("is_final") is False:
                     provisional_segment_ids.add(segment_id)
+                elif live_dialogue is not None and item.get("status") == "FINAL":
+                    mic_owners[segment_id] = item.get("track_owner_participant_id")
+    directory = (workspace_context or {}).get("participant_directory") or {}
     known_task_ids = {
         str(item.get("id"))
         for item in (workspace_context or {}).get("tasks", [])
@@ -175,6 +192,21 @@ def normalize_proposal_batch(
             owner = None
             missing.append("owner")
             status = "needs_clarification"
+
+        if not owner and raw.operation == "create_task":
+            candidates = set()
+            for ref in refs:
+                email = str(mic_owners.get(ref.segment_id) or "").lower()
+                member = directory.get(email) if email else None
+                if not isinstance(member, dict) or ref.segment_id in provisional_segment_ids:
+                    continue
+                folded = unicodedata.normalize("NFD", segment_texts[ref.segment_id].lower())
+                words = " ".join(re.findall(r"[a-z]+", "".join(c for c in folded if not unicodedata.combining(c))))
+                if _SELF_ASSIGNMENT_RE.search(words):
+                    candidates.add(f"{member['name']} <{email}>" if member.get("name") else email)
+            if len(candidates) == 1:
+                owner = candidates.pop()
+                missing.append("owner")
 
         missing = _dedupe(missing)
         if missing:

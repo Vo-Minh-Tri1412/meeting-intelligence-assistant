@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import gsap from "gsap";
+import { useEffect, useMemo, useState } from "react";
+import { formatClock } from "../../../lib/format";
 import {
   AlertCircle, Bell, BellOff, Loader2, Pause, Play, Sparkles, Zap,
 } from "lucide-react";
@@ -24,6 +23,7 @@ const ROUTER_FALLBACK_LABEL = {
   timeout: "Router timed out",
   invalid_decision: "Invalid router decision",
   unqualified: "Router still in evaluation",
+  unverified_clock: "Audio clocks are not verified",
 };
 
 function clock(iso) {
@@ -46,14 +46,14 @@ function StatusBar({ status, isHost, actions, asrRunning, microphoneStartsAsr })
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const now = useNow(Boolean(status?.nextRunAt));
-  if (!status) return <div className="live-status">{t("Connecting to the LLM assistant…")}</div>;
+  if (!status) return <div className="live-status">{t("Getting the assistant ready…")}</div>;
 
   const wait = secondsUntil(status.nextRunAt, now);
   const stateText = {
-    analyzing: <><Loader2 size={13} className="live-spin" /> {t("Analyzing…")}</>,
-    idle: <><Sparkles size={13} /> {t("Watching")}</>,
+    analyzing: <><Loader2 size={13} className="live-spin" /> {t("Looking for next steps…")}</>,
+    idle: <><Sparkles size={13} /> {t("Ready to suggest next steps")}</>,
     paused: <><Pause size={13} /> {t("Paused")}</>,
-    error: <><AlertCircle size={13} /> {t("Last run failed")}</>,
+    error: <><AlertCircle size={13} /> {t("Couldn’t check for new tasks")}</>,
   }[status.state];
 
   const act = async (fn) => {
@@ -70,11 +70,12 @@ function StatusBar({ status, isHost, actions, asrRunning, microphoneStartsAsr })
         <div className={`live-state live-state--${status.state}`} role="status">{stateText}</div>
         {asrRunning && (
           <span className="live-asr-indicator">
-            <i aria-hidden="true" /> {t("ASR live")}
+            <i aria-hidden="true" /> {t("Listening")}
           </span>
         )}
       </div>
-      <div className="live-status-meta">
+      <details className="live-options"><summary>{t("Analysis settings")}</summary><div className="live-status-meta">
+        {status.routerMode === "off" && <span>{t("ML Router is off")}</span>}
         <span>{t("Last run:")} {clock(status.lastRunAt)}</span>
         {wait !== null && status.state !== "analyzing" && <span>{t("Next run: ~")}{wait}s</span>}
         {status.pendingSegments > 0 && <span>{status.pendingSegments} {t("new lines waiting for analysis")}</span>}
@@ -82,7 +83,7 @@ function StatusBar({ status, isHost, actions, asrRunning, microphoneStartsAsr })
       {status.state === "error" && status.lastError && <p className="live-error" role="alert">{t(status.lastError)}</p>}
       {!asrRunning && status.segmentCount === 0 && (
         <p className="live-note">{microphoneStartsAsr
-          ? t("Turn on your microphone to start the transcript.")
+          ? t("Turn on your microphone so I can hear you.")
           : t("Turn on “Start ASR” to give the LLM a transcript to analyze.")}</p>
       )}
       {isHost && (
@@ -102,21 +103,39 @@ function StatusBar({ status, isHost, actions, asrRunning, microphoneStartsAsr })
           </button>
         </div>
       )}
+      </details>
       {message && <p className="live-error" role="alert">{message}</p>}
     </div>
   );
 }
 
+function turnLabel(run, fallback, t) {
+  const span = run?.spokenWindow;
+  if (span) return t(span.approximate ? "Speech ≈ {range}" : "Speech {range}", {
+    range: formatClock(span.startMs / 1000) + " – " + formatClock(span.endMs / 1000),
+  });
+  return t("Processed at {time}", { time: clock(run?.startedAt || fallback) });
+}
+
 function RunTimeline({ runs }) {
   const t = useT();
+  const reasons = {
+    action_cue: t("Heard a possible task or scheduling request"),
+    backlog: t("Catching up on the discussion"),
+    interval: t("Scheduled check for new proposals"),
+  };
   if (!runs.length) return <p className="live-empty">{t("No analysis runs yet.")}</p>;
   return (
     <ol className="live-timeline">
       {runs.map((run) => (
         <li key={run.id} className={`live-run live-run--${run.status}`}>
+          <details><summary><strong>{turnLabel(run, run.startedAt, t)}</strong>
+            <span>{run.status === "failed" ? t("Last run failed") : run.newIds?.length || run.updatedIds?.length
+              ? t("{count} proposals", { count: (run.newIds?.length || 0) + (run.updatedIds?.length || 0) })
+              : t("No new proposals")}</span></summary>
           <div className="live-run-head">
             <strong>{clock(run.startedAt)}</strong>
-            <span>{i18nT(TRIGGER_LABEL[run.trigger] || run.trigger)}</span>
+            <span>{reasons[run.schedulingReason] || i18nT(TRIGGER_LABEL[run.trigger] || run.trigger)}</span>
             <span>{run.segmentCount} {t("lines")}</span>
             {run.profile && <span>{run.profile}</span>}
           </div>
@@ -133,33 +152,7 @@ function RunTimeline({ runs }) {
             </p>
           )}
           {run.status === "skipped" && <p className="live-note">{t("Router skipped this analysis.")}</p>}
-          {run.status === "failed" ? (
-            <p className="live-error">{t(run.error)}</p>
-          ) : run.status === "ok" && (
-            <>
-              <p className="live-run-counts">
-                {run.newIds?.length || 0} {t("new proposals ·")} {run.updatedIds?.length || 0} {t("updated")}
-              </p>
-              {run.summary && <p className="live-run-summary">{run.summary}</p>}
-              {run.questions?.length > 0 && (
-                <ul className="live-run-questions">{run.questions.map((q) => <li key={q}>{q}</li>)}</ul>
-              )}
-              {run.technicalSuggestions?.length > 0 && (
-                <section className="live-technical-suggestions" aria-label={t("Technical suggestions")}>
-                  <strong>{t("Technical suggestions")}</strong>
-                  <ul>
-                    {run.technicalSuggestions.map((suggestion) => (
-                      <li key={`${suggestion.runbook_id}-${suggestion.segment_id}`}>
-                        <p>{suggestion.observation}</p>
-                        <p>{suggestion.next_step}</p>
-                        <small>{suggestion.runbook_title}</small>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </>
-          )}
+          </details>
         </li>
       ))}
     </ol>
@@ -177,32 +170,25 @@ export function SoundToggle({ soundOn, onToggle }) {
 }
 
 /** LLM panel content (status, host controls, proposals, run timeline). Framed by MeetingLayout. */
-export default function LivePanel({ live, meetingId, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice, coaching }) {
+export default function LivePanel({ live, meetingId, focusCardId, asrRunning, microphoneStartsAsr, insightsEnabled = false, advice, onOpenResource, onOpenSaved }) {
   const t = useT();
   const { state } = live;
   const [tab, setTab] = useState(advice ? "advice" : "proposals");
-  const cardsRef = useRef(null);
-  const animatedCards = useRef(new Set());
   const cards = useMemo(() => sortedCards(state), [state]);
+  const turns = useMemo(() => {
+    const groups = new Map();
+    for (const card of cards) {
+      const key = card.lastRunId || card.firstRunId || card.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(card);
+    }
+    return [...groups];
+  }, [cards]);
   const pendingCount = cards.filter((c) => c.status === "pending").length;
 
   useEffect(() => {
     if (insightsEnabled && advice?.id) setTab("advice");
   }, [insightsEnabled, advice?.id]);
-
-  useLayoutEffect(() => {
-    if (tab !== "proposals" || !cardsRef.current) return;
-    const newCards = cards
-      .filter((card) => !animatedCards.current.has(card.id))
-      .map((card) => cardsRef.current.querySelector(`[data-card-id="${CSS.escape(card.id)}"]`))
-      .filter(Boolean);
-    if (!newCards.length) return;
-    newCards.forEach((card) => animatedCards.current.add(card.dataset.cardId));
-    gsap.fromTo(newCards, { opacity: 0, y: -12, scale: 0.96 }, {
-      opacity: 1, y: 0, scale: 1, duration: 0.42, stagger: 0.06,
-      ease: "power2.out", clearProps: "transform",
-    });
-  }, [cards, tab]);
 
   useEffect(() => {
     if (!focusCardId) return undefined;
@@ -216,55 +202,41 @@ export default function LivePanel({ live, meetingId, focusCardId, asrRunning, mi
 
   return (
     <div className="live-panel">
-      <StatusBar status={state.status} isHost={state.isHost} actions={live} asrRunning={asrRunning} microphoneStartsAsr={microphoneStartsAsr} />
-      {coaching && (
-        <aside className="meeting-insight">
-          <h3>{t("Suggested follow-up")}</h3>
-          <p>{coaching.text}</p>
-        </aside>
-      )}
+      {tab !== "advice" && <StatusBar status={state.status} isHost={state.isHost} actions={live}
+        asrRunning={asrRunning} microphoneStartsAsr={microphoneStartsAsr} />}
       <div className="live-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "proposals"} onClick={() => setTab("proposals")}>
           {t("Proposals")} {pendingCount > 0 && <span className="live-count">{pendingCount}</span>}
         </button>
         <button type="button" role="tab" aria-selected={tab === "timeline"} onClick={() => setTab("timeline")}>
-          {t("History")}
+          {t("Analysis runs")}
         </button>
         {microphoneStartsAsr && (
           <button type="button" role="tab" aria-selected={tab === "advice"} onClick={() => setTab("advice")}>
-            {t("Project advice")}
+            {t("Assistant replies")}
           </button>
         )}
       </div>
-      <div ref={cardsRef} className="live-panel-body">
-        {tab === "proposals" && (
-          <AnimatePresence initial={false} mode="popLayout">
-            {cards.map((card) => (
-              <motion.div
-                key={card.id}
-                layout
-                initial={{ opacity: 0, y: -10, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96 }}
-                transition={{ type: "spring", stiffness: 420, damping: 32 }}
-              >
+      <div className="live-panel-body">
+        {tab === "proposals" && turns.map(([id, items]) => <section key={id} className="live-turn">
+              <h3>{turnLabel(state.runs.find(run => run.id === id), items[0].updatedAt || items[0].createdAt, t)}</h3>
+              {items.map((card) => (
                 <LiveProposalCard
+                  key={card.id}
                   card={card}
                   meetingId={meetingId}
                   isHost={state.isHost}
                   isNew={Date.now() - Date.parse(card.createdAt || 0) < NEW_WINDOW_MS}
                   focused={focusCardId === card.id}
                   actions={live}
+                  onOpenSaved={onOpenSaved}
                 />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        )}
+            ))}</section>)}
         {tab === "proposals" && !cards.length && (
           <p className="live-empty">{t("The LLM hasn't proposed anything yet. Results will appear here.")}</p>
         )}
         {tab === "timeline" && <RunTimeline runs={state.runs} />}
-        {tab === "advice" && <ProjectAdvice advice={advice} enabled={insightsEnabled} />}
+        {tab === "advice" && <ProjectAdvice advice={advice} enabled={insightsEnabled} onOpenResource={onOpenResource} />}
       </div>
     </div>
   );

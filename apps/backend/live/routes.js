@@ -64,7 +64,7 @@ export function liveRouter({ analyzer, loadMeeting, verifyApplied, listCalendarD
       if (status === "applied") {
         const applied = await verifyApplied(req.params.id);
         if (!applied) return res.status(409).json({ msg: "No task or event has been created from this proposal yet." });
-        extra = { appliedKind: applied.kind, appliedItemId: applied.id };
+        extra = { appliedKind: applied.kind, appliedItemId: applied.id, ...(applied.start && { appliedStart: applied.start }) };
       }
       const result = await analyzer.decide(req.params.meetingId, req.params.id, status, ctx.email, extra);
       if (!result.ok) return res.status(409).json({ msg: result.message });

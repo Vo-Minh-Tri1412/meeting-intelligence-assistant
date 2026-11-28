@@ -38,7 +38,7 @@ preceding excerpt as separate context and uses only the current window as propos
 evidence. The worker checks the full serialized prompt against the shared character
 limit before provider inference. Only a rejection before inference permits the caller
 to split the window. Successful revision acknowledgements persist independently of
-an already confirmed snapshot exchange. Transcript Lab and post-meeting analysis
+an already confirmed snapshot exchange. Post-meeting analysis
 use their own input paths.
 
 ## Function calling

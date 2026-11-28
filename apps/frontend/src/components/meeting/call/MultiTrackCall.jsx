@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
-  Bookmark, BookOpen, Captions, Check, ClipboardList, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelRight,
+  Calendar, FileText, Bookmark, BookOpen, Captions, Check, ClipboardList, Copy, Hourglass, Loader2, Maximize2, MessageSquare, Mic, MicOff, PanelRight,
   PhoneOff, Settings, Sparkles, Stethoscope, Users, Video, VideoOff, X,
 } from "lucide-react";
 import { useAuth } from "../../conextAPI/authContext";
@@ -18,7 +18,7 @@ import MeetingLayout from "../layout/MeetingLayout.jsx";
 import { callLayout, isPanelVisible, revealPanel, togglePanel } from "../layout/layoutActions.js";
 import LivePanel, { SoundToggle } from "../live/LivePanel.jsx";
 import MeetingRecap from "../live/MeetingRecap.jsx";
-import LiveToasts from "../live/LiveToasts.jsx";
+import RoomPresentation, { ReactionPicker, useRoomReactions } from "./RoomPresentation.jsx";
 import { playChime } from "../live/liveSound.js";
 import SettingsDialog from "../../settings/SettingsDialog.jsx";
 import { CommsProvider } from "../../comms/CommsProvider";
@@ -26,6 +26,7 @@ import ChatThread from "../../comms/ChatThread";
 import ProfileTilePlaceholder from "../ProfileTilePlaceholder";
 import { useMultiTrackCall } from "./useMultiTrackCall.js";
 import { activeSpeakersSummary, micPhase, nameFor, participantsView, sharedElapsedSec } from "./callModel.mjs";
+import { RoomCalendar, RoomDocuments } from "./RoomResources.jsx";
 import CallParticipants from "./CallParticipants.jsx";
 import CallDiagnostics from "./CallDiagnostics.jsx";
 import CallResults from "./CallResults.jsx";
@@ -98,7 +99,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
   const navigate = useNavigate();
   const { loggedIn } = useAuth();
   const { t } = useI18n();
-  const { prefs, update: updatePrefs, meetingMode } = usePreferences();
+  const { prefs, update: updatePrefs, meetingMode, reducedMotion } = usePreferences();
   const call = useMultiTrackCall(meetingId, mediaTransport);
 
   const [me, setMe] = useState(() => localStorage.getItem("username") || "");
@@ -111,7 +112,11 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
   const [needsPassword, setNeedsPassword] = useState(false);
   const [joining, setJoining] = useState(false);
   const [sheet, setSheet] = useState(openDiagnostics ? "diag" : "");
-  const [showS02, setShowS02] = useState(true);
+  const [showS02, setShowS02] = useState(false);
+  const [documentSelection, setDocumentSelection] = useState(null);
+  const [calendarFocus, setCalendarFocus] = useState(null);
+  const assistantAnchor = useRef(null);
+  const reaction = useRoomReactions(call.socketRef, meetingId, call.joinVersion, prefs.notifications.assistantReactions);
   const [drawer, setDrawer] = useState(null);
   const [focusCardId, setFocusCardId] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -127,9 +132,9 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
     const controller = new AbortController();
     fetch(`${call.origin}/meeting/${meetingId}/brief`, { credentials: "include", signal: controller.signal })
       .then((res) => res.ok ? res.json() : null)
-      .then(setBrief).catch(() => {});
+      .then((data) => { if (!controller.signal.aborted) setBrief(data); }).catch(() => {});
     return () => controller.abort();
-  }, [call.origin, call.joined, loggedIn, meetingId]);
+  }, [call.origin, call.joined, loggedIn, meetingId, sheet === "documents"]);
 
   const handleSpeakingChange = useCallback((key, isSpeaking) => {
     setSpeakingKeys((prev) => {
@@ -178,7 +183,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
   }, [insights.autoOpenRecap, meetingId, me]);
   const { notifications, unseen } = live.state;
   const chimed = useRef(new Set());
-  useEffect(() => { if (call.joined) live.sync(); }, [call.joined]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (call.joined) live.sync(); }, [call.joined, call.joinVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const fresh = notifications.filter((n) => !chimed.current.has(n.key));
     fresh.forEach((n) => chimed.current.add(n.key));
@@ -210,21 +215,34 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
     if (next.patch) updateLayout(next.patch);
     if (next.drawer !== drawer) setDrawer(next.drawer);
   };
+  const openResource = (name, doc = null) => {
+    if (name === "documents") setDocumentSelection(doc);
+    if (name === "calendar") setCalendarFocus(doc);
+    setSheet(name);
+  };
+  const openSaved = (card) => {
+    if (card.appliedKind === "event") {
+      openResource("calendar", { id: card.appliedItemId, date: card.appliedStart || card.proposal.start });
+    } else if (onBrowseWorkspace) {
+      onBrowseWorkspace(meetingId, card.appliedItemId);
+    } else {
+      navigate("/workspace?" + new URLSearchParams({ view: "tasks", task: card.appliedItemId }));
+    }
+  };
   const viewCard = (cardId) => {
+    setSheet("");
     showPanel("llm");
     setFocusCardId(cardId);
     window.setTimeout(() => setFocusCardId((c) => (c === cardId ? null : c)), 2500);
   };
 
 
-  // Meeting ended (host pressed End): release camera, microphone and the room, then everyone goes
-  // back to the workspace. The results stay available from the meeting list ("View results").
+  // Keep the results open while the meeting's media and connection are released.
   useEffect(() => {
     if (!call.ended || !call.joined) return;
     void call.leave();
     onCallExit?.();
-    navigate("/workspace?view=meetings", { replace: true });
-  }, [call.ended, call.joined, navigate, onCallExit]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [call.ended, call.joined, onCallExit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const status = call.status;
   const phase = micPhase({ wanted: call.micWanted, turn: call.turn, capture: call.capturePhase });
@@ -303,10 +321,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
 
   // ---- Results / not available ----------------------------------------------------------------
   if (pre.loading) return <div className="meeting-room meeting-lobby-screen" {...roomProps}><Loader2 className="call-spin" /></div>;
-  // Ended (before joining, or the host just pressed End): show what the meeting produced.
-  if (call.ended && call.joined) return <div className="meeting-room meeting-lobby-screen" {...roomProps}><Loader2 className="call-spin" /></div>;
-  // Opened from the meeting list after it ended: show what the meeting produced.
-  if (!call.joined && pre.status && pre.status.phase !== "OPEN") {
+  if (call.ended || (!call.joined && pre.status && pre.status.phase !== "OPEN")) {
     return (
       <div className="meeting-room meeting-lobby-screen" {...roomProps}>
         <CallResults meetingId={meetingId} title={title} />
@@ -327,9 +342,12 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
       <div className="meeting-room meeting-lobby-screen multitrack-lobby" {...roomProps}>
         <form className="meeting-lobby-card" onSubmit={doJoin}>
           <h2>{title}</h2>
-          {brief && (brief.purpose || brief.tasks.length > 0 || brief.events?.length > 0 || brief.history.length > 0 || agendaItems.length > 0) && (
+          {brief && (brief.projectId || brief.purpose || brief.tasks.length > 0 || brief.events?.length > 0 || brief.history.length > 0 || agendaItems.length > 0) && (
             <details>
               <summary>{t("Before you join")}</summary>
+              {brief.projectId && <p className="lobby-context-note" role="status">
+                {t("Project context loaded · {count} documents", { count: brief.documents?.length || 0 })}
+              </p>}
               {brief.purpose && <p>{brief.purpose}</p>}
               {agendaItems.length > 0 && <><strong>{t("Agenda")}</strong>
                 <ol>{agendaItems.map(({ id, title }) => <li key={id}>{title}</li>)}</ol></>}
@@ -419,7 +437,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
       actions: <SoundToggle soundOn={prefs.notifications.sound} onToggle={() => updatePrefs({ notifications: { sound: !prefs.notifications.sound } })} />,
       content: <LivePanel live={live} meetingId={meetingId} focusCardId={focusCardId} microphoneStartsAsr
         asrRunning={(status?.mic_on || []).length > 0} insightsEnabled={insights.enabled} advice={insights.advice}
-        coaching={insights.recap?.coaching} />,
+        onOpenResource={openResource} onOpenSaved={openSaved} />,
     },
   };
 
@@ -432,6 +450,11 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
   }[phase];
 
   const sheets = {
+    calendar: { title: t("Project calendar"), body:
+      <RoomCalendar origin={call.origin} meetingId={meetingId} cards={live.state.cards} focus={calendarFocus} onReview={viewCard}/> },
+    documents: { title: t("Project documents"), body: brief?.projectId
+      ? <RoomDocuments projectId={brief.projectId} documents={brief.documents || []} selected={documentSelection} onSelect={setDocumentSelection}/>
+      : <p className="call-empty">{t("No shared project is available in this room.")}</p> },
     recap: { title: t("Meeting summary"), body: <MeetingRecap recap={insights.recap} /> },
     highlights: {
       title: t("Meeting highlights"),
@@ -519,6 +542,29 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
           </div>
         </header>
 
+        <div className="room-tools-band">
+        <nav className="room-tools" aria-label={t("Meeting tools")}>
+          <button ref={assistantAnchor} className="room-assistant-launch" aria-pressed={llmVisible} onClick={() => { setSheet(""); onPanelButton("llm"); }}>
+            <Sparkles size={15}/>{t("Assistant")}{aiUnread > 0 && <b>{aiUnread}</b>}</button>
+          {[
+            ["calendar", "Project calendar", Calendar], ["documents", "Project documents", FileText],
+            ...(insights.enabled ? [["recap", "Meeting summary", BookOpen]] : []),
+            ["highlights", "Meeting highlights", Bookmark],
+          ].map(([key, label, Icon]) => <button key={key} aria-pressed={sheet === key}
+            onClick={() => {
+              if (sheet === key) setSheet("");
+              else openResource(key);
+            }}>
+            <Icon size={15}/>{t(label)}</button>)}
+          {s02Primary && <button aria-pressed={showS02} onClick={() => { setSheet(""); onPanelButton("script"); }}>
+            <Captions size={15}/>{t("Transcript")}</button>}
+          {agendaItems.length > 0 && <button aria-pressed={sheet === "agenda"} onClick={() => setSheet(sheet === "agenda" ? "" : "agenda")}>
+            <ClipboardList size={15}/>{t("Agenda")}</button>}
+          {status?.operator && <button className="room-diagnostics" aria-label={t("Diagnostics")} title={t("Diagnostics")}
+            onClick={() => setSheet(sheet === "diag" ? "" : "diag")}><Stethoscope size={15}/></button>}
+        </nav>
+        <ReactionPicker socketRef={call.socketRef} meetingId={meetingId} />
+        </div>
         {!call.connected && (
           <div className="meeting-room-error" role="status"><span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span></div>
         )}
@@ -564,7 +610,9 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
             </main>
           )}
         />
-        <LiveToasts live={live} onView={viewCard} hidden={llmVisible || !prefs.notifications.toasts} />
+        <RoomPresentation presentation={prefs.notifications.toasts ? live.state.presentation : null}
+          cards={live.state.cards} reaction={reaction} anchor={assistantAnchor} reducedMotion={reducedMotion}
+          onView={viewCard} onSaved={openSaved} nameFor={(email) => nameFor(email, directory)} />
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab="meeting" />
 
         {sheet && (sheet !== "diag" || status?.operator) && (
@@ -596,34 +644,6 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
             aria-label={t("Toggle camera")} title={call.camOn ? t("Turn off camera") : t("Turn on camera")}>
             {call.camOn ? <Video size={18} /> : <VideoOff size={18} />}
           </button>
-          <button type="button" className={`ctrl-circle ${llmVisible ? "is-active" : ""}`} onClick={() => onPanelButton("llm")}
-            aria-pressed={llmVisible} title={t("Show/hide LLM proposals")} aria-label={t("LLM assistant")}>
-            <Sparkles size={18} />
-            {aiUnread > 0 && <span className="live-badge">{aiUnread}</span>}
-          </button>
-          {s02Primary && <button type="button" className={`ctrl-circle ${showS02 ? "is-active" : ""}`}
-            onClick={() => onPanelButton("script")} aria-pressed={showS02} aria-label="Transcript S02" title="Transcript S02">
-            <Captions size={18} />
-          </button>}
-          {insights.enabled && (
-            <button type="button" className={`ctrl-circle ${sheet === "recap" ? "is-active" : ""}`}
-              onClick={() => setSheet(sheet === "recap" ? "" : "recap")}
-              aria-pressed={sheet === "recap"} title={t("Meeting summary")} aria-label={t("Meeting summary")}>
-              <BookOpen size={18} />
-            </button>
-          )}
-          <button type="button" className={`ctrl-circle ${sheet === "highlights" ? "is-active" : ""}`}
-            onClick={() => setSheet(sheet === "highlights" ? "" : "highlights")}
-            aria-pressed={sheet === "highlights"} title={t("Meeting highlights")} aria-label={t("Meeting highlights")}>
-            <Bookmark size={18} />
-          </button>
-          {agendaItems.length > 0 && (
-            <button type="button" className={`ctrl-circle ${sheet === "agenda" ? "is-active" : ""}`}
-              onClick={() => setSheet(sheet === "agenda" ? "" : "agenda")}
-              aria-pressed={sheet === "agenda"} title={t("Agenda")} aria-label={t("Agenda")}>
-              <ClipboardList size={18} />
-            </button>
-          )}
           <button type="button" className={`ctrl-circle ${sheet === "chat" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "chat" ? "" : "chat")}
             title={t("In-call chat")} aria-label={t("Toggle chat")}>
             <MessageSquare size={18} />
@@ -633,12 +653,6 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
             <Users size={18} />
             {(status?.waiting || []).length > 0 && status?.operator && <span className="live-badge">{status.waiting.length}</span>}
           </button>
-          {status?.operator && (
-            <button type="button" className={`ctrl-circle ${sheet === "diag" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "diag" ? "" : "diag")}
-              title={t("Diagnostics")} aria-label={t("Diagnostics")}>
-              <Stethoscope size={18} />
-            </button>
-          )}
           <button type="button" className="leave-pill" onClick={leave} title={t("Leave meeting")}>
             <PhoneOff size={16} /> {t("Leave call")}
           </button>

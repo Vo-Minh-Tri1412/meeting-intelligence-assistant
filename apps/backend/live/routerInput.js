@@ -14,7 +14,20 @@ export function recentTranscript(segments) {
   return sorted.slice(start);
 }
 
-export function buildRouterInput(segments, pendingSegments, cards) {
+export function buildRouterInput(segments, pendingSegments, cards, { unmapped = false } = {}) {
+  if (unmapped) {
+    // Keep each participant's fragments in sample order without implying a clock shared by tracks.
+    const tracks = new Map();
+    for (const segment of pendingSegments) {
+      const key = segment.track_id ?? "";
+      if (!tracks.has(key)) tracks.set(key, []);
+      tracks.get(key).push(segment);
+    }
+    const text = [...tracks.values()].map(rows => rows
+      .sort((a, b) => a.source_sample_start - b.source_sample_start)
+      .map(({ text }) => text).join("\n")).join("\n\n");
+    return { text: text.slice(-MAX_TRANSCRIPT_CHARS), context: "", draft_context: "" };
+  }
   const pending = [...pendingSegments].sort(byStart);
   const firstStart = pending[0]?.start_ms;
   return {

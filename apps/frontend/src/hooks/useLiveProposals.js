@@ -27,9 +27,9 @@ export function useLiveProposals(socketRef, meetingId, enabled = true) {
     activeSocket.current = socket;
     const mine = (payload) => payload?.meetingId === meetingId;
     const onStatus = (status) => mine(status) && dispatch({ type: "status", status });
-    const onProposals = (payload) => mine(payload) && dispatch({ type: "proposals", changes: payload.changes });
+    const onProposals = (payload) => mine(payload) && dispatch({ type: "proposals", changes: payload.changes, receivedAt: Date.now() });
     const onRun = (run) => mine(run) && dispatch({ type: "run", run });
-    const onCard = (payload) => mine(payload) && dispatch({ type: "card", card: payload.card });
+    const onCard = (payload) => mine(payload) && dispatch({ type: "card", card: payload.card, receivedAt: Date.now() });
 
     socket.on("meeting:joined", sync);
     socket.on("live:status", onStatus);

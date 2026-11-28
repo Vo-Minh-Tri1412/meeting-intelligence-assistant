@@ -1,6 +1,6 @@
 # Workspace and meeting backend
 
-Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `tasks`, `events`, `transcript_runs`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), Socket.IO mesh WebRTC signaling, transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`).
+Node/Express (`:8000`) serves the built React SPA (`apps/frontend/dist`), account sessions, MongoDB workspace records (`users`, `meetings`, `tasks`, `events`), up to 6-participant room authorization (`MAX_MEETING_PARTICIPANTS = 6`), Socket.IO mesh WebRTC signaling, transcript Python worker orchestration, and human-approved proposal mutations (`/actions/*`).
 
 The service reads repository-root `.env` regardless of the npm launch directory. Configure
 `MONGODB_URI`, `MONGODB_DATABASE`, `FRONTEND_ORIGIN` and a local `SESSION_SECRET`.

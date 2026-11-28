@@ -26,4 +26,4 @@ See [current tech stack](../../docs/architecture/TECH_STACK.md) and
 
 ## Proposal approval flow
 
-`/workspace` (`Tasks & deadlines`, `Schedule`, `Transcript lab`, `Meetings`) uses the authenticated Node backend and MongoDB persistence; approved tasks/events are persisted. `VITE_API_BASE_URL` can override the default backend origin for local split-port development.
+`/workspace` (`Tasks & deadlines`, `Schedule`, `Meetings`) uses the authenticated Node backend and MongoDB persistence; approved tasks/events are persisted. `VITE_API_BASE_URL` can override the default backend origin for local split-port development.

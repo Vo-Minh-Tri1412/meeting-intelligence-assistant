@@ -1,12 +1,16 @@
 import { collectVoiceRequests } from "./voiceRequest.js";
-import { mentionsProjectDocument } from "../projects/documentQuery.js";
+import { resolveVisual, workspaceVisuals } from "./visuals.js";
+import { foldDocumentText, mentionsProjectDocument } from "../projects/documentQuery.js";
 
+const REACTION_INTERVAL_MS = 45_000;
 const RECAP_INTERVAL_MS = 60_000;
 const LATE_JOIN_MS = 120_000;
 const RECAP_BATCH_CHARS = 12_000;
 const RECENT_TURN_LIMIT = 24;
+const FOLLOW_UP_MS = 2 * 60_000;
 const ADVICE_HISTORY_LIMIT = 256;
 const ADVICE_RESTART_ATTEMPTS = 2;
+export const FINAL_RECAP_POLICY_VERSION = 5;
 
 function* recapBatches(segments) {
   let batch = [];
@@ -114,6 +118,11 @@ export function createMeetingInsights({
     }
   }
 
+  async function recapWorkspace(meetingId) {
+    const context = await loadContext(meetingId).catch(() => null);
+    return context?.workspace ? { ...context.workspace, project: context.project } : undefined;
+  }
+
   async function updateRecap(room) {
     const { meetingId } = room;
     room.recapRunning = true;
@@ -137,10 +146,12 @@ export function createMeetingInsights({
       if (!changes.length && !needsRebuild && !coverageChanged) return;
 
       let recap = needsRebuild ? null : room.recap;
+      let reaction;
+      const workspace_context = changes.length ? await recapWorkspace(meetingId) : undefined;
       for (const batch of recapBatches(changes)) {
         if (closed || !isOpen(meetingId)) return;
         const output = await infer("live_recap", {
-          previousRecap: modelRecap(recap), segments: batch, partial, outputLanguage: source.outputLanguage, agenda,
+          previousRecap: modelRecap(recap), segments: batch, partial, outputLanguage: source.outputLanguage, agenda, workspace_context,
         });
         const knownSources = new Map(batch.map((segment) => [segment.id, segment]));
         for (const { sources } of recap?.topics || []) {
@@ -150,6 +161,11 @@ export function createMeetingInsights({
           for (const id of sourceIds) if (byId.has(id)) knownSources.set(id, byId.get(id));
         }
         recap = resolveRecap(output, knownSources, agenda, batch);
+        const cue = output.reaction;
+        const cueSegment = batch.find(({ id }) => id === cue?.source_id);
+        if (!needsRebuild && cueSegment && ["idea", "applause", "celebrate"].includes(cue.icon)) {
+          reaction = { cue, source: cueSegment };
+        }
         if (output.topics.length && !recap.topics.length) throw Error("Recap evidence unavailable");
       }
 
@@ -168,6 +184,18 @@ export function createMeetingInsights({
       if (!await canPersist(meetingId) || closed || !isOpen(meetingId)) return;
       await store.save(meetingId, "recap", saved);
       room.recap = saved;
+      if (reaction) {
+        const { cue, source } = reaction;
+        const time = now();
+        const spoken = Date.parse(source.utterance_at);
+        const end = spoken + Math.max(0, source.end_ms - source.start_ms);
+        if (time >= (room.nextReactionAt ?? 0) && time - end >= 0 && time - end <= REACTION_INTERVAL_MS
+          && room.lastReactionSource !== source.id && isActive(meetingId)) {
+          room.nextReactionAt = time + REACTION_INTERVAL_MS;
+          room.lastReactionSource = source.id;
+          void emit(meetingId, "live:reaction", { reaction: { id: source.id, icon: cue.icon, at: time } }).catch(() => {});
+        }
+      }
       await emit(meetingId, "live:recap", { recap: publicRecap(saved) }).catch(() => {});
     } catch {
       // Retain the checkpoint and try again at the next interval.
@@ -176,18 +204,18 @@ export function createMeetingInsights({
     }
   }
 
-  async function reviewFinalTranscript(meetingId, jobId, previousLiveRecap) {
+  async function reviewFinalTranscript(meetingId, jobId) {
     const source = await readFinalTranscript(meetingId, jobId);
     if (!source?.segments.length) return { status: "unavailable" };
 
     const { segments, partial, outputLanguage, agenda = [] } = source;
-    const liveRecap = (previousLiveRecap?.topics || []).map(({ title, summary }) => ({ title, summary }));
     const evidence = new Map();
     let recap = null;
+    const workspace_context = await recapWorkspace(meetingId);
     for (const batch of recapBatches(segments)) {
       if (closed) return null;
       const output = await infer("final_recap", {
-        previousRecap: modelRecap(recap), liveRecap, segments: batch, partial, outputLanguage, agenda,
+        previousRecap: modelRecap(recap), segments: batch, partial, outputLanguage, agenda, workspace_context,
       });
       for (const segment of batch) evidence.set(segment.id, segment);
       const reviewed = resolveRecap(output, evidence, agenda, batch);
@@ -205,11 +233,11 @@ export function createMeetingInsights({
     try {
       if (!await canPersist(meetingId) || closed) return;
       const saved = await store.load(meetingId);
-      if (saved?.finalRecap?.jobId === jobId) return;
-      const review = await reviewFinalTranscript(meetingId, jobId, saved?.recap)
+      if (saved?.finalRecap?.jobId === jobId && saved.finalRecap.policyVersion === FINAL_RECAP_POLICY_VERSION) return;
+      const review = await reviewFinalTranscript(meetingId, jobId)
         .catch(() => ({ status: "failed" }));
       if (review && !closed && await canPersist(meetingId) && !closed) {
-        await store.save(meetingId, "finalRecap", { jobId, ...review });
+        await store.save(meetingId, "finalRecap", { jobId, policyVersion: FINAL_RECAP_POLICY_VERSION, ...review });
       }
     } catch { /* A later request can recover when storage is available. */ }
     finally {
@@ -231,8 +259,17 @@ export function createMeetingInsights({
     let record;
     try {
       const frozen = request.question ? readTranscript(room.meetingId) : null;
-      const recap = modelRecap(room.recap);
+      const previous = room.advice;
+      const requestIds = new Set(request.segmentIds);
+      const turn = frozen?.segments.filter(({ id }) => requestIds.has(id)) ?? [];
+      const utterance = turn[0];
+      const turnEndMs = turn.at(-1)?.end_ms;
+      const recap = Number.isFinite(turnEndMs) && room.recap?.coveredThroughMs > turnEndMs
+        ? null : modelRecap(room.recap);
       record = {
+        receivedAt: new Date(now()).toISOString(),
+        ...(Number.isFinite(utterance?.start_ms) ? { spokenMs: utterance.start_ms,
+          approximate: frozen.approximateTime } : {}),
         id: request.id, version: (room.advice?.version ?? 0) + 1,
         question: request.question, status: request.question ? "processing" : "needs_request",
       };
@@ -248,17 +285,31 @@ export function createMeetingInsights({
       const insufficient = () => publishAdvice(room, {
         ...record, ...audience, version: record.version + 1, status: "clarification",
         answer: frozen.outputLanguage === "en"
-          ? "I couldn't verify an answer from the project documents available to this room. Can you name the file or section?"
-          : "Mình chưa tìm được căn cứ trong tài liệu dự án mà phòng này có thể xem. Bạn có thể nêu tên tệp hoặc mục cần xem không?",
+          ? "Which file or section should I look at?"
+          : "Bạn muốn mình xem tệp hay mục nào?",
         directions: [],
       });
       if (wantsDocuments && !evidence.length) return await insufficient();
 
-      const excluded = new Set(request.segmentIds);
+      const age = now() - Date.parse(previous?.receivedAt);
+      const previousExchange = previous?.answer && previous.projectId === context.projectId
+        && !previous.citations?.length && previous.id?.split(":")[0] === request.id.split(":")[0]
+        && (!previous.audience || audience.audience?.every((member) => previous.audience.includes(member)))
+        && age >= 0 && age <= FOLLOW_UP_MS
+        ? { question: previous.question, answer: previous.answer } : undefined;
+      const segments = frozen.segments.filter(({ id, start_ms }) =>
+        !requestIds.has(id) && (!Number.isFinite(turnEndMs) || start_ms < turnEndMs)
+      ).slice(-RECENT_TURN_LIMIT);
+      const wantsVisual = /\b(?:bieu do|do thi|so do|dong thoi gian|tien do|timeline|chart|diagram|plot)\b/u
+        .test(foldDocumentText(request.question));
+      const datasets = wantsVisual ? workspaceVisuals(context.workspace, now()) : {};
       const output = await infer("project_advice", {
+        ...(wantsVisual && { chartOptions: datasets }),
         question: request.question,
+        requestTime: utterance?.utterance_at || record.receivedAt,
+        previousExchange,
         recap,
-        segments: frozen.segments.filter(({ id }) => !excluded.has(id)).slice(-RECENT_TURN_LIMIT),
+        segments,
         meeting: context.meeting,
         project: context.project,
         workspace: context.workspace,
@@ -280,10 +331,19 @@ export function createMeetingInsights({
           return { id, documentId, name, kind, start, end, projectId: context.projectId };
         });
       }
+      const visual = output.kind === "answer" ? resolveVisual(output, datasets, evidence, request.question) : null;
+      const supportedVisual = visual?.source === "Document sources"
+        && !visual.points.every(({ sourceId }) => citations?.some(({ id }) => id === sourceId)) ? null : visual;
+      const invalidChart = output.chart && !supportedVisual;
       await publishAdvice(room, {
-        ...record, ...audience, version: record.version + 1, status: output.kind,
-        answer: output.answer,
-        directions: wantsDocuments && output.kind === "clarification" ? [] : output.directions,
+        ...record, ...audience, version: record.version + 1, status: invalidChart ? "clarification" : output.kind,
+        answer: invalidChart ? (frozen.outputLanguage === "en"
+          ? "Which figures should I plot? You can point me to a table in the project documents."
+          : "Bạn muốn mình vẽ số liệu nào? Bạn có thể chỉ cho mình bảng số liệu trong tài liệu dự án.") : output.answer,
+        ...(output.view === "calendar" || (output.view === "documents" && context.projectId)
+          ? { view: output.view } : {}),
+        ...(supportedVisual && { visual: supportedVisual }),
+        directions: invalidChart || (wantsDocuments && output.kind === "clarification") ? [] : output.directions,
         ...(citations ? { citations } : {}),
       });
     } catch (error) {

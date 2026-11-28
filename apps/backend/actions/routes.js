@@ -268,6 +268,7 @@ export async function buildWorkspaceContext(
     projectsCollection = null,
     usersCollection = null,
     meeting = null,
+    sharedMeeting = false,
   } = {},
 ) {
   const accessibleProjects = projectsCollection
@@ -288,8 +289,20 @@ export async function buildWorkspaceContext(
     : queryScopedRows(db, ownerEmail, { accessibleProjectIds, enableSharedLookup }, sort, 100);
   const [rawTaskRows, rawEventRows] = await Promise.all([
     loadRows(tasksDb, { updatedAt: -1 }),
-    loadRows(eventsDb, { start: 1 }),
+    sharedMeeting && activeProject
+      ? eventsDb.find({ projectId: activeProject.id, deletedAt: null, status: { $ne: "cancelled" } })
+        .sort({ start: -1 }).toArray()
+      : loadRows(eventsDb, { start: 1 }),
   ]);
+  if (sharedMeeting) {
+    // Stored ISO strings may carry different offsets. Order by the actual instant.
+    const now = Date.now();
+    rawEventRows.sort((a, b) => {
+      const start = Date.parse(a.start), otherStart = Date.parse(b.start);
+      const upcoming = Date.parse(a.end) >= now, otherUpcoming = Date.parse(b.end) >= now;
+      return Number(otherUpcoming) - Number(upcoming) || (upcoming ? start - otherStart : otherStart - start);
+    });
+  }
 
   const taskRows = activeProject
     ? rawTaskRows.filter((t) => t.projectId === activeProject.id)
@@ -309,7 +322,7 @@ export async function buildWorkspaceContext(
 
   const context = {
     tasks: taskRows
-      .filter((t) => t.status !== "cancelled")
+      .filter((t) => t.status !== "cancelled" && (!sharedMeeting || participants.every((member) => taskVisibleTo(t, member))))
       .slice(0, 50)
       .map((t) => ({
         id: t.id,
@@ -365,13 +378,10 @@ export async function buildWorkspaceContext(
 export function actionsRouter({
   tasksCollection,
   eventsCollection,
-  runsCollection,
   projectsCollection = null,
   usersCollection = null,
-  projectRoot,
   loadMeeting = null,
   approveLiveCard = null,
-  runTranscriptJob = defaultPythonRunner({ projectRoot }),
   taskTrash = createSoftDelete({ collection: tasksCollection, idField: "id" }),
   notifier = null,
 }) {
@@ -480,26 +490,17 @@ export function actionsRouter({
   router.get("/state", route(async (req, res) => {
     const ownerEmail = req.session.user.emailId;
     const scope = await getUserAccessScope(ownerEmail);
-    const [tasksDb, eventsDb, runsDb] = await Promise.all([
+    const [tasksDb, eventsDb] = await Promise.all([
       tasksCollection(),
       eventsCollection(),
-      runsCollection(),
     ]);
-    const [taskRows, eventRows, runRows] = await Promise.all([
+    const [taskRows, eventRows] = await Promise.all([
       queryScopedRows(tasksDb, ownerEmail, scope, { updatedAt: -1 }, 150),
       queryScopedRows(eventsDb, ownerEmail, scope, { start: 1 }, 150),
-      queryScopedRows(
-        runsDb,
-        ownerEmail,
-        { accessibleProjectIds: scope.accessibleProjectIds, enableSharedLookup: Boolean(projectsCollection) },
-        { createdAt: -1 },
-        30,
-      ),
     ]);
     res.set("Cache-Control", "no-store").json({
       tasks: taskRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
       events: eventRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
-      transcriptRuns: runRows.map((r) => cleanPublicRecord(r, ownerEmail, scope.ownedProjectIds)),
       projects: scope.projects,
     });
   }));
@@ -513,7 +514,7 @@ export function actionsRouter({
     if (!OPERATIONS.has(operation)) throw new ActionError(400, `Unsupported operation: ${operation}`);
 
     const scope = await getUserAccessScope(ownerEmail);
-    const sourceRunId = body.sourceRunId ? String(body.sourceRunId).trim() : null;
+    if (body.sourceRunId) throw new ActionError(410, "This transcript analysis feature has been retired.");
 
     // Live meeting proposals: only the meeting host may apply them. A live proposal id must name
     // its meeting, so the host check below cannot be skipped by leaving the meeting out.
@@ -533,7 +534,7 @@ export function actionsRouter({
     }
 
     const apply = (assertCurrent, previous, card) => applyWorkspaceProposal({
-      req, scope, srcMeetingDoc, sourceMeetingId, sourceRunId, proposalId, operation, assertCurrent, previous, card,
+      req, scope, srcMeetingDoc, sourceMeetingId, proposalId, operation, assertCurrent, previous, card,
     });
     let result;
     try {
@@ -551,7 +552,7 @@ export function actionsRouter({
   }));
 
   async function applyWorkspaceProposal({
-    req, scope, srcMeetingDoc, sourceMeetingId, sourceRunId, proposalId, operation,
+    req, scope, srcMeetingDoc, sourceMeetingId, proposalId, operation,
     assertCurrent = () => {}, previous, card,
   }) {
     const ownerEmail = req.session.user.emailId;
@@ -603,16 +604,6 @@ export function actionsRouter({
       resolvedProjectId = requestedProjectId;
     } else if (!requestedProjectId && srcMeetingDoc?.projectId && accessibleProjectIds.has(srcMeetingDoc.projectId)) {
       resolvedProjectId = srcMeetingDoc.projectId;
-    } else if (!requestedProjectId && sourceRunId) {
-      try {
-        const runsDb = await runsCollection();
-        const srcRun = await runsDb.findOne({ id: sourceRunId });
-        if (srcRun?.projectId && accessibleProjectIds.has(srcRun.projectId)) {
-          resolvedProjectId = srcRun.projectId;
-        }
-      } catch {
-        /* ignore optional project inheritance */
-      }
     }
 
     const projectMemberEmails = resolvedProjectId
@@ -650,7 +641,6 @@ export function actionsRouter({
         deadline,
         status: "open",
         version: 1,
-        sourceRunId,
         sourceMeetingId: srcMeetingDoc ? sourceMeetingId : null,
         sourceRefs,
         appliedProposalIds: [proposalId],
@@ -766,7 +756,6 @@ export function actionsRouter({
         location: body.location ? String(body.location).trim().slice(0, 240) : null,
         status: "scheduled",
         version: 1,
-        sourceRunId,
         sourceMeetingId: srcMeetingDoc ? sourceMeetingId : null,
         sourceRefs,
         appliedProposalIds: [proposalId],
@@ -982,66 +971,6 @@ export function actionsRouter({
     notifyEventChange(req, current, { ...current, ...updates },
       peopleFor(scope, updates.projectId !== undefined ? updates.projectId : current.projectId, ownerEmail));
     res.json(cleanPublicRecord({ ...current, ...updates }, ownerEmail, ownedProjectIds));
-  }));
-
-  router.post("/analyze-transcript", route(async (req, res) => {
-    const ownerEmail = req.session.user.emailId;
-    const profile = req.body?.profile || "deep";
-    if (!["fast", "deep"].includes(profile)) throw new ActionError(400, "Invalid LLM profile.");
-    const rawText = String(req.body?.rawText || "").trim();
-    if (!rawText) throw new ActionError(400, "Please provide a meeting transcript to analyze.");
-    if (rawText.length > 55000) {
-      throw new ActionError(413, "Transcript exceeds the 55,000-character budget. Please analyze a shorter excerpt.");
-    }
-    const meetingStartedAt = parseOptionalIso(req.body?.meetingStartedAt, "Meeting start time");
-    const title = String(req.body?.title || "Independent transcript run").trim().slice(0, 200);
-    const scope = await getUserAccessScope(ownerEmail);
-    const requestedProjectId = req.body?.projectId ? String(req.body.projectId).trim() : "";
-    const resolvedProjectId = requestedProjectId && scope.accessibleProjectIds.has(requestedProjectId)
-      ? requestedProjectId
-      : null;
-
-    const runId = randomUUID();
-    const workspaceContext = await buildWorkspaceContext(ownerEmail, tasksCollection, eventsCollection, {
-      projectId: resolvedProjectId,
-      projectsCollection,
-      usersCollection,
-    });
-
-    const pyResult = await runTranscriptJob({
-      meetingId: runId,
-      profile,
-      meetingStartedAt,
-      rawText,
-      workspaceContext,
-    });
-
-    const record = {
-      id: runId,
-      ownerEmail,
-      projectId: resolvedProjectId,
-      title,
-      profile,
-      meetingStartedAt,
-      createdAt: new Date().toISOString(),
-      segmentCount: pyResult.transcripts?.length || 0,
-      assistantStatus: pyResult.assistant_status || "failed",
-      assistantResponse: pyResult.assistant_response || null,
-      assistantError: pyResult.assistant_error || null,
-      thoughtSummary: pyResult.thought_summary || null,
-      proposalBatch: pyResult.proposal_batch || null,
-      proposals: pyResult.proposal_batch?.proposals || [],
-      questions: pyResult.proposal_batch?.questions || [],
-      transcript: (pyResult.transcripts || []).map((seg) => ({
-        ...seg,
-        id: seg.segment_id,
-        speaker: seg.speaker_id || "Unknown speaker",
-      })),
-    };
-
-    const runsDb = await runsCollection();
-    await runsDb.insertOne(record);
-    res.status(201).json(cleanPublicRecord(record, ownerEmail, scope.ownedProjectIds));
   }));
 
   return router;

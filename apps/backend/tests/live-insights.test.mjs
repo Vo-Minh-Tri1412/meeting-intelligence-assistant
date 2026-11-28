@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { setImmediate as settled } from "node:timers/promises";
 import { createLiveAnalyzer } from "../live/analyzer.js";
 import { createInferenceQueue } from "../live/inferenceQueue.js";
-import { createMeetingInsights } from "../live/insights.js";
+import { workspaceVisuals, resolveVisual } from "../live/visuals.js";
+import { createMeetingInsights, FINAL_RECAP_POLICY_VERSION } from "../live/insights.js";
 import { registerLiveHandlers } from "../live/socketHandlers.js";
 import { collectVoiceRequests } from "../live/voiceRequest.js";
 
@@ -198,7 +199,7 @@ test("a recap failure retains the checkpoint and a source correction rebuilds fr
   assert.equal(f.calls[2].previousRecap, null);
 });
 
-test("the final review scans every batch and carries the interim result alongside the original checklist", async (t) => {
+test("the final review scans every batch without using the in-meeting summary", async (t) => {
   const first = segment("final:early", "Nội dung đầu cuộc họp. ".repeat(300));
   const last = segment("final:late", "Quyết định ở cuối cuộc họp. ".repeat(250), 60_000);
   const f = fixture(t, {
@@ -217,21 +218,21 @@ test("the final review scans every batch and carries the interim result alongsid
   await f.insight.finalizeRecap("m1", "job1");
   const calls = f.calls.filter(({ analysisMode }) => analysisMode === "final_recap");
   assert.deepEqual(calls.map(({ segments }) => segments), [[first], [last]]);
-  assert.deepEqual(calls[0].liveRecap, [{ title: live.text, summary: live.text }]);
+  assert.equal(calls[0].liveRecap, undefined);
   assert.equal(calls[0].previousRecap, null);
   assert.deepEqual(calls[1].previousRecap.topics[0].source_ids, [first.id]);
   assert.deepEqual(f.saved.finalRecap.recap.topics.map(({ title }) => title), [first.id, last.id]);
   assert.equal(f.saved.recap.topics[0].title, live.text);
 });
 
-test("a failed final review keeps the live recap and records the outcome for the ASR job", async (t) => {
+test("a failed final review preserves the separate live recap and records the outcome for the ASR job", async (t) => {
   const source = segment("final:one", "Disputed deadline");
   const f = fixture(t, { readFinalTranscript: async () => ({ segments: [source], partial: true }) });
   f.setSegments([segment("live:one", "Live recap")]);
   await f.tick(0);
   f.setRun(() => ({ status: "failed" }));
   await f.insight.finalizeRecap("m1", "job1");
-  assert.deepEqual(f.saved.finalRecap, { jobId: "job1", status: "failed" });
+  assert.deepEqual(f.saved.finalRecap, { jobId: "job1", policyVersion: FINAL_RECAP_POLICY_VERSION, status: "failed" });
   assert.equal(f.saved.recap.topics[0].summary, "Live recap");
 });
 
@@ -276,6 +277,27 @@ test("two microphones stay separate and the complete advice prompt is submitted 
   await settled();
   assert.equal(f.calls.length, 1);
   assert.equal(f.events.at(-1).payload.advice.status, "needs_request");
+});
+
+test("a spoken reply uses context from before the question and a recent exchange on the same mic", async (t) => {
+  const f = fixture(t);
+  f.setSegments([
+    segment("earlier", "Tóm tắt hay phân tích lại để tìm việc bị bỏ sót?", 0),
+    segment("mic-a:ask", "AI ơi nãy giờ mọi người đang bàn gì?", 1200),
+    segment("later", "Đã chuyển sang chuyện khác.", 3000),
+  ]);
+  f.insight.onCommitted("m1", commit([final("ask", "AI ơi nãy giờ mọi người đang bàn gì?", 1200, 2100)], 4100));
+  await settled();
+  assert.deepEqual(f.calls[0].segments.map(({ id }) => id), ["earlier"]);
+  assert.equal(f.calls[0].previousExchange, undefined);
+
+  f.insight.onCommitted("m1", commit([final("follow", "AI ơi, ý đó có nghĩa gì?", 5000, 6000)], 8000));
+  await settled();
+  assert.equal(f.calls[1].previousExchange?.question, "nãy giờ mọi người đang bàn gì?");
+
+  f.insight.onCommitted("m1", commit([final("other", "AI ơi, bạn thấy sao?", 100, 1000)], 3000, otherSpeaker));
+  await settled();
+  assert.equal(f.calls[2].previousExchange, undefined);
 });
 
 test("a second finalized voice request is saved while inference is busy and answered once", async (t) => {
@@ -373,4 +395,44 @@ test("insight sync requires an admitted MultiTrack participant and leaves legacy
   assert.equal((await attach("pilot:m1", "outsider@example.test", "m1")).ok, false);
   assert.equal((await attach("pilot:other", member, "other")).ok, false);
   assert.deepEqual(await attach("meeting:m1", member, null, "LEGACY"), { ok: true, enabled: false });
+});
+
+test("visuals use server totals, reject unsupported document numbers, and label examples", () => {
+  const datasets = workspaceVisuals({
+    tasks: [{ status: "open" }, { status: "completed" }, { status: "cancelled" }],
+  }, 0);
+  assert.deepEqual(resolveVisual({ chart: {
+    kind: "bar", dataset: "task_status", title: "Task progress", points: [{ label: "Fake", value: 99 }],
+  } }, datasets, [], "").points.map(({ value }) => value), [1, 1]);
+  const evidence = [{ chunkId: "d1", text: "Thiết kế dùng 12 giờ; Kiểm thử dùng 8 giờ." }];
+  const chart = { kind: "bar", dataset: "document", title: "Thời gian", unit: "giờ",
+    points: [{ label: "Kiểm thử", value: 12, source_id: "d1" }] };
+  assert.equal(resolveVisual({ chart }, {}, evidence, ""), null);
+  chart.points[0].value = 8;
+  assert.equal(resolveVisual({ chart }, {}, evidence, "").points[0].value, 8);
+  assert.equal(resolveVisual({ chart: { ...chart, dataset: "example" } }, {}, [], ""), null);
+  assert.equal(resolveVisual({ chart: { ...chart, dataset: "example" } }, {}, [], "Vẽ dữ liệu mẫu").source, "Illustrative data");
+});
+
+test("assistant reactions require fresh cited speech and respect the cooldown", async (t) => {
+  const f = fixture(t, { recapIntervalMs: 1 });
+  const spoken = (id, at) => ({ ...segment(id, "Chốt xong rồi", at), utterance_at: new Date(at).toISOString() });
+  const first = spoken("first", 1000);
+  const second = spoken("second", 8000);
+  const stale = spoken("stale", 15_000);
+  const last = spoken("last", 75_000);
+  f.setRun(({ segments }) => ({ status: "completed", output: {
+    topics: [], reaction: { icon: "celebrate", source_id: segments.at(-1).id },
+  } }));
+  f.setSegments([first]);
+  await f.tick(3000);
+  f.setSegments([first, second]);
+  await f.tick(10_000);
+  f.setSegments([first, second, stale]);
+  await f.tick(70_000);
+  f.setSegments([first, second, stale, last]);
+  await f.tick(77_000);
+  assert.deepEqual(f.events.filter(({ event }) => event === "live:reaction").map(({ payload }) => payload.reaction.id),
+    ["first", "last"]);
+  assert.equal(f.saved.recap.reaction, undefined);
 });

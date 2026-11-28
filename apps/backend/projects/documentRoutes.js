@@ -70,6 +70,11 @@ export function projectDocumentsRouter({ loadProject, store, extractDocument }) 
     res.status(result.created ? 201 : 200).json({ document: toPublic(project, email, result.document) });
   }));
 
+  router.get(item + "/text", authorize, route((req, res, project) => {
+    if (!store.get(project.id, req.params.documentId)) return res.sendStatus(404);
+    return res.json({ passages: store.passages(project.id, req.params.documentId) });
+  }));
+
   router.get(item, authorize, route((req, res, project) => {
     const file = store.file(project.id, req.params.documentId);
     if (!file) return res.sendStatus(404);

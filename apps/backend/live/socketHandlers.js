@@ -79,7 +79,7 @@ export function registerLiveHandlers(socket, analyzer, { loadMeeting, verifyAppl
     const applied = await verifyApplied(id);
     if (!applied) return { ok: false, message: "No task or event has been created from this proposal yet." };
     return analyzer.decide(meetingId, id, "applied", email, {
-      appliedKind: applied.kind, appliedItemId: applied.id,
+      appliedKind: applied.kind, appliedItemId: applied.id, ...(applied.start && { appliedStart: applied.start }),
     });
   });
 }

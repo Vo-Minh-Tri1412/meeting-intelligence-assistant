@@ -23,11 +23,9 @@ function memoryCollection() {
   });
 }
 
-function createFixture(mockPythonResult) {
+function createFixture() {
   const tasksCollection = memoryCollection();
   const eventsCollection = memoryCollection();
-  const runsCollection = memoryCollection();
-  const seenPayloads = [];
   const app = express();
   app.use(express.json());
   app.use((req, _, next) => {
@@ -39,44 +37,13 @@ function createFixture(mockPythonResult) {
     actionsRouter({
       tasksCollection,
       eventsCollection,
-      runsCollection,
-      projectRoot: process.cwd(),
-      runTranscriptJob: async (payload) => {
-        seenPayloads.push(payload);
-        return mockPythonResult || {
-          assistant_status: "completed",
-          assistant_response: "Summary ok",
-          thought_summary: "Step 1: parse utterances.",
-          transcripts: [{ segment_id: "segment-000000", start_ms: 0, end_ms: 4000, speaker_id: "Tri", text: "Deploy Azure." }],
-          proposal_batch: {
-            schema_version: "0.1.0",
-            meeting_id: payload.meetingId,
-            request_id: "req-1",
-            result: "proposals",
-            summary: "Summary ok",
-            proposals: [
-              {
-                proposal_id: "lab-prop-1",
-                operation: "create_task",
-                title: "Deploy Azure VM",
-                owner: "Tri",
-                deadline: "2026-11-10T23:59:00+07:00",
-                source_refs: [{ segment_id: "segment-000000", revision: 1 }],
-                missing_fields: [],
-                status: "ready",
-              },
-            ],
-            questions: [],
-          },
-        };
-      },
     }),
   );
-  return { app, seenPayloads };
+  return { app };
 }
 
 test("actions router enforces auth, owner isolation, idempotency, overlap warnings, and all 6 canonical operations", async () => {
-  const { app, seenPayloads } = createFixture();
+  const { app } = createFixture();
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const base = `http://127.0.0.1:${server.address().port}/actions`;
@@ -212,24 +179,6 @@ test("actions router enforces auth, owner isolation, idempotency, overlap warnin
     });
     assert.equal(updatedEvRes.status, 200);
 
-    // 5. Analyze transcript injects active workspaceContext
-    const labRes = await fetch(`${base}/analyze-transcript`, {
-      method: "POST",
-      headers: owner,
-      body: JSON.stringify({
-        title: "Clean Benchmark Test",
-        profile: "deep",
-        meetingStartedAt: "2026-11-07T09:00:00+07:00",
-        rawText: "[00:05] Tri: Deploy Azure VM.",
-      }),
-    });
-    assert.equal(labRes.status, 201);
-    const labRun = await labRes.json();
-    assert.equal(labRun.thoughtSummary, "Step 1: parse utterances.");
-    assert.equal(labRun.proposals.length, 1);
-    assert.equal(seenPayloads[0].workspaceContext.tasks.length, 1);
-    assert.equal(seenPayloads[0].workspaceContext.events.length, 2);
-
     // 6. cancel_task & cancel_event preserve history instead of deleting records
     const cancelTaskRes = await fetch(`${base}/proposals/apply`, {
       method: "POST",
@@ -259,7 +208,9 @@ test("actions router enforces auth, owner isolation, idempotency, overlap warnin
     assert.equal(state.tasks.length, 1);
     assert.equal(state.tasks[0].history.length, 3);
     assert.equal(state.events.length, 2);
-    assert.equal(state.transcriptRuns.length, 1);
+    assert.equal(Object.hasOwn(state, "transcriptRuns"), false);
+    const retired = await fetch(base + "/analyze-transcript", { method: "POST", headers: owner });
+    assert.equal(retired.status, 404);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

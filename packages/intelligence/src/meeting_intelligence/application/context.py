@@ -58,4 +58,14 @@ def select_workspace_context(context: dict, query: str, *, budget: int) -> dict:
             if cost <= remaining:
                 destinations[key].append(row)
                 remaining -= cost
+    if "context_manifest" in selected:
+        project = selected.get("project") or {}
+        selected["context_manifest"] = {
+            **selected["context_manifest"],
+            "included": {
+                "tasks": len(selected["tasks"]), "events": len(selected["events"]),
+                "documents": len(project.get("documents") or []),
+                "prior_recaps": len(project.get("recent_meeting_summaries") or []),
+            },
+        }
     return selected

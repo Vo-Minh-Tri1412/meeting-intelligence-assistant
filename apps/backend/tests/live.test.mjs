@@ -265,6 +265,26 @@ test("phrases arriving during a run are coalesced into one subsequent run", asyn
   f.analyzer.dispose("m1");
 });
 
+test("a finalized assignment advances live Analyze before the normal interval", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const f = fixture([[draft({ operation: "create_task", title: "Nộp bài cho thầy", owner: "Quân" })]], { tickMs: 1000 });
+  t.after(() => f.analyzer.dispose("m1"));
+  f.say("hello", "Rồi mọi người thấy giao diện chưa?");
+  f.say("assignment", "Quân ngày mai sẽ nộp bài cho thầy.");
+  f.say("demo", "Thành ngày mai sẽ phải quay xong video demo.");
+  f.tick(3000);
+  t.mock.timers.tick(1000);
+  assert.equal(f.jobs.length, 0);
+  const finished = f.nextRun();
+  f.tick(1000);
+  t.mock.timers.tick(1000);
+  const run = await finished;
+  assert.equal(run.trigger, "auto");
+  assert.equal(run.latency.pendingAtStart, 3);
+  assert.equal(f.jobs[0].segments.length, 3);
+  assert.equal(run.newIds.length, 1);
+});
+
 test("automatic router selects non, fast and deep and sees only captured context", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const inputs = [];

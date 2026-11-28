@@ -247,6 +247,8 @@ def extract_transcript_coverage(
                 "clock_status": item.get("clock_status") or "UNSYNCHRONIZED",
                 "status": item.get("status") or ("FINAL" if item.get("is_final", True) else "PARTIAL"),
                 "source_sample_start": item.get("source_sample_start"),
+                **({"estimated_utterance_at": item["estimated_utterance_at"]}
+                   if isinstance(item.get("estimated_utterance_at"), str) else {}),
                 "source_sample_end": item.get("source_sample_end"),
                 "start_ms": None,
                 "end_ms": None,
@@ -348,8 +350,8 @@ def extract_transcript_coverage(
 def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -> AudioAnalysisResult:
     source = _resolve_snapshot_source(payload)
     meeting_id = (
-        str(source.get("meetingId") or source.get("meeting_id") or "transcript-lab").strip()
-        or "transcript-lab"
+        str(source.get("meetingId") or source.get("meeting_id") or "transcript-analysis").strip()
+        or "transcript-analysis"
     )
     profile = source.get("profile") if source.get("profile") in {"fast", "deep"} else "deep"
     meeting_started_at = parse_started_at(source.get("meetingStartedAt"))
@@ -489,22 +491,22 @@ def analyze_transcript_payload(payload: dict, *, agent_factory=proposal_agent) -
 def analyze_insights_payload(payload: dict, *, agent_factory=proposal_agent) -> dict:
     mode = payload["analysisMode"]
     if mode in {"live_recap", "final_recap"}:
-        fields = ("previousRecap", "segments", "partial", "outputLanguage", "agenda")
-        if mode == "final_recap":
-            fields += ("liveRecap",)
+        fields = ("previousRecap", "segments", "partial", "outputLanguage", "agenda", "workspace_context")
     elif mode == "project_advice":
         fields = (
             "question", "recap", "segments", "meeting", "project", "workspace",
-            "partial", "outputLanguage", "documentEvidence",
+            "partial", "outputLanguage", "documentEvidence", "previousExchange", "requestTime", "chartOptions",
         )
     else:
         raise ValueError(f"Unsupported live insight mode: {mode}")
     context = {key: payload[key] for key in fields if key in payload}
     agent = None
     try:
-        agent = agent_factory("fast")
+        agent = agent_factory("deep" if mode == "final_recap" else "fast")
         output = agent.analyze_live_insight(mode, context)
-        return {"status": "completed", "output": output.model_dump(mode="json")}
+        optional_fields = ("diagram", "view", "chart") if mode == "project_advice" else ("reaction",)
+        omit = {key for key in optional_fields if getattr(output, key, None) is None}
+        return {"status": "completed", "output": output.model_dump(mode="json", by_alias=True, exclude=omit)}
     except AgentError:
         return {"status": "failed"}
     finally:

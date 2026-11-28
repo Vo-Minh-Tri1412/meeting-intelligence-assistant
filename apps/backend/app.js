@@ -20,13 +20,13 @@ import { createSoftDelete } from "./data/softDelete.js";
 import { savedAccountsRouter } from "./accounts/savedAccounts.js";
 import { accountTokens } from "./accounts/defaultTokens.js";
 import { getUser } from "./data/users.js";
-import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps, meetingContextFor } from "./actions/routes.js";
+import { actionsRouter, buildWorkspaceContext, defaultPythonRunner, findOverlaps, meetingContextFor, taskVisibleTo } from "./actions/routes.js";
 import { createProjectTrash, projectsRouter } from "./projects/routes.js";
 import { createProjectDocumentStore } from "./projects/documentStore.js";
 import { projectDocumentsRouter } from "./projects/documentRoutes.js";
 import { buildMemberDirectory, canAccessProject, listAccessibleProjects } from "./data/projects.js";
 import {
-  users, meets, tasks, events, transcriptRuns, projects, liveProposals, liveRuns, liveInsights,
+  users, meets, tasks, events, projects, liveProposals, liveRuns, liveInsights,
   notifications, chatMessages, chatReads,
 } from "./config/mongoCollections.js";
 import { createNotifier, notificationsRouter, safeNotify, userRoom } from "./notifications/service.js";
@@ -77,23 +77,50 @@ const extractProjectDocument = createInferenceQueue(defaultPythonRunner({
   projectRoot, module: "meeting_api.document_extract", timeoutMs: 20_000, jobName: "Document extraction",
 }), { concurrency: 1, capacity: 3 });
 const loadProject = async (id) => (await projects()).findOne({ id, deletedAt: null });
-async function loadSharedMeetingContext(record, { history: includeHistory = true } = {}) {
+const roomContexts = new Map();
+const ROOM_CONTEXT_TTL = 15_000;
+
+async function loadSharedMeetingContext(record) {
   const participants = record?.participants || [];
   const meeting = meetingContextFor(record) || { title: record?.name || null };
-  const base = { meeting, tasks: [], events: [] };
-  if (participants.length) base.participant_directory = await buildMemberDirectory(participants, [], users);
-  if (!record?.projectId || !participants.length) return base;
-  const project = await (await projects()).findOne({ id: record.projectId, deletedAt: null });
-  if (!project || !participants.every((email) => canAccessProject(project, email))) return base;
+  const project = record?.projectId && !record.deletedAt ? await loadProject(record.projectId) : null;
+  if (!project || !participants.length || !participants.every((email) => canAccessProject(project, email))) {
+    if (record?.meetId) roomContexts.delete(record.meetId);
+    return {
+      meeting, tasks: [], events: [],
+      participant_directory: participants.length ? await buildMemberDirectory(participants, [], users) : {},
+      context_manifest: { source: "meeting_workspace", status: record?.projectId ? "restricted" : "no_project" },
+    };
+  }
+  const documents = projectDocuments.catalog(project.id)
+    .map(({ id, name, indexedChunks }) => ({ id, name, status: indexedChunks ? "indexed" : "unavailable" }));
+  const key = JSON.stringify([project.id, project.updatedAt, participants, meeting, documents]);
+  const cached = roomContexts.get(record.meetId);
+  if (cached?.key === key && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = buildSharedMeetingContext(record, project, documents);
+  const entry = { key, expiresAt: Date.now() + ROOM_CONTEXT_TTL, promise };
+  roomContexts.delete(record.meetId);
+  roomContexts.set(record.meetId, entry);
+  if (roomContexts.size > 128) roomContexts.delete(roomContexts.keys().next().value);
+  try {
+    return await promise;
+  } catch (error) {
+    if (roomContexts.get(record.meetId) === entry) roomContexts.delete(record.meetId);
+    throw error;
+  }
+}
+
+async function buildSharedMeetingContext(record, project, documents) {
+  const { participants } = record;
   const context = await buildWorkspaceContext(record.owner.emailId, tasks, events, {
-    projectId: project.id, meeting: record, participants,
+    projectId: project.id, meeting: record, participants, sharedMeeting: true,
     projectsCollection: projects, usersCollection: users,
   });
-  if (!context.project) return base;
-  if (!includeHistory) {
-    context.project.recent_meeting_summaries = [];
-    return context;
+  if (!context.project || context.project.id !== project.id) {
+    return { meeting: context.meeting, tasks: [], events: [],
+      context_manifest: { source: "meeting_workspace", status: "restricted" } };
   }
+  context.project.documents = documents;
   const earlier = await (await meets()).find({ projectId: project.id, deletedAt: null })
     .sort({ createdAt: -1 }).limit(12).toArray();
   const eligible = earlier.filter((row) => row.meetId !== record.meetId
@@ -112,6 +139,10 @@ async function loadSharedMeetingContext(record, { history: includeHistory = true
     });
     context.project.recent_meeting_summaries.push(...history);
   }
+  context.context_manifest = {
+    source: "meeting_workspace", status: "available", loaded_at: new Date().toISOString(),
+    documents: "catalog_only", calendar: "project_events_only",
+  };
   return context;
 }
 const meetingTrash = createMeetingTrash({ collection: meets, liveProposals, liveRuns, liveInsights });
@@ -136,9 +167,10 @@ const sharedKey = liveProvider === "deepseek" ? "DEEPSEEK_API_KEY" : "GEMINI_API
 const liveAnalyzer = createLiveAnalyzer({
   io,
   store: createLiveStore({ proposalsCollection: liveProposals, runsCollection: liveRuns }),
+  tickMs: 1000,
   runJob: runInference,
   loadMeeting: getStoredMeetId,
-  loadContext: (_hostEmail, meeting) => loadSharedMeetingContext(meeting, { history: false }),
+  loadContext: (_hostEmail, meeting) => loadSharedMeetingContext(meeting),
   findOverlaps,
   profile: liveAnalysisConfig.profile,
   pendingContextEnabled: liveAnalysisConfig.pendingContextEnabled,
@@ -152,7 +184,7 @@ const liveAnalyzer = createLiveAnalyzer({
 async function verifyLiveApplied(proposalId) {
   for (const [kind, collection] of [["task", tasks], ["event", events]]) {
     const row = await (await collection()).findOne({ appliedProposalIds: { $in: [proposalId] } });
-    if (row) return { kind, id: row.id };
+    if (row) return { kind, id: row.id, start: row.start ?? null };
   }
   return null;
 }
@@ -199,14 +231,11 @@ app.use("/notifications", notificationsRouter({ notifier }));
 app.use("/chat", chatRouter({ chat }));
 
 app.use("/actions", actionsRouter({
-  runTranscriptJob: runInference,
   taskTrash,
   tasksCollection: tasks,
   eventsCollection: events,
-  runsCollection: transcriptRuns,
   projectsCollection: projects,
   usersCollection: users,
-  projectRoot,
   loadMeeting: getStoredMeetId,
   approveLiveCard: liveAnalyzer.approve,
   notifier,
@@ -256,6 +285,8 @@ app.get("/meeting/:id/brief", async (req, res) => {
       agenda: record.agenda || [],
       durationMinutes: record.durationMinutes || null,
       projectNotes: context.project?.description || "",
+      projectId: context.project?.id ?? null,
+      documents: context.project?.documents?.map(({ id, name }) => ({ id, name })) ?? [],
       participants: (record.participants || []).map((email) => {
         const member = context.project?.members?.find((item) => item.email === email);
         return { name: context.participant_directory?.[email]?.name || member?.name || email, role: member?.role || "" };
@@ -264,6 +295,37 @@ app.get("/meeting/:id/brief", async (req, res) => {
       events: context.events.filter(({ end }) => Date.parse(end) > Date.now()).slice(0, 5)
         .map(({ title, start }) => ({ title, start })),
       history: (context.project?.recent_meeting_summaries ?? []).slice(0, 3).map(({ title, summary, partial }) => ({ title, summary, partial })),
+    });
+  } catch {
+    return res.sendStatus(503);
+  }
+});
+app.get("/meeting/:id/calendar", async (req, res) => {
+  const email = req.session?.user?.emailId;
+  if (!email) return res.sendStatus(401);
+  const start = Date.parse(req.query.start);
+  const end = Date.parse(req.query.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end - start > 32 * 86400000) {
+    return res.sendStatus(400);
+  }
+  try {
+    const record = await getStoredMeetId(req.params.id);
+    if (!record || record.deletedAt || !record.participants?.includes(email)) return res.sendStatus(404);
+    if (record.projectId && !canAccessProject(await loadProject(record.projectId), email)) return res.sendStatus(404);
+    const scope = {
+      ...(record.projectId ? { projectId: record.projectId } : { sourceMeetingId: record.meetId }),
+      deletedAt: null, status: { $ne: "cancelled" },
+    };
+    const [appointments, deadlines] = await Promise.all([
+      (await events()).find(scope, { projection: { _id: 0, id: 1, title: 1, start: 1, end: 1 } }).toArray(),
+      (await tasks()).find(scope, { projection: { _id: 0, id: 1, title: 1, deadline: 1,
+        owner: 1, ownerEmail: 1, assigneeEmails: 1 } }).toArray(),
+    ]);
+    return res.set("Cache-Control", "no-store").json({
+      events: appointments.filter((row) => Date.parse(row.start) < end && Date.parse(row.end) > start),
+      tasks: deadlines.filter((row) => Date.parse(row.deadline) >= start && Date.parse(row.deadline) < end
+        && taskVisibleTo(row, email))
+        .map(({ id, title, deadline }) => ({ id, title, deadline })),
     });
   } catch {
     return res.sendStatus(503);
@@ -295,7 +357,8 @@ const meetingInsights = meetingInsightsEnabled ? {
       meeting: context.meeting,
       projectId: context.project?.id,
       project: context.project,
-      workspace: { tasks: context.tasks, events: context.events },
+      workspace: { tasks: context.tasks, events: context.events, context_manifest: context.context_manifest,
+        participant_directory: context.participant_directory },
       audience: context.project ? record.participants : undefined,
     };
   },
@@ -311,6 +374,7 @@ const multiTrack = installMultiTrack(app, io, {
   claimProjectParticipant,
   liveAnalyzer,
   meetingInsights,
+  warmMeetingContext: async (meetingId) => loadSharedMeetingContext(await getStoredMeetId(meetingId)),
   // Post-meeting batch finished: tell the host where to see the results.
   onJobStatus: (meetId, status, state) => {
     getStoredMeetId(meetId).catch(() => null).then((meeting) => safeNotify(notifier, [state.owner], {

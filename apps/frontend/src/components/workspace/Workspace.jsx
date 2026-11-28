@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { gsap } from "gsap";
 import {
-  FiCalendar, FiCheckCircle, FiChevronRight, FiCpu,
+  FiCalendar, FiCheckCircle, FiChevronRight,
   FiFileText, FiFolder, FiList, FiPlus,
   FiRefreshCw, FiSearch, FiTrash2, FiUser, FiUsers, FiX,
 } from "react-icons/fi";
@@ -27,7 +27,6 @@ import { useAuth } from "../conextAPI/authContext";
 import "./Workspace.css";
 import AccountMenu from "../shell/AccountMenu";
 import { useI18n } from "../../i18n/I18nProvider";
-import TranscriptLabPanel from "./TranscriptLabPanel";
 import ProjectsPanel from "./ProjectsPanel";
 import ScheduleCalendar from "./ScheduleCalendar";
 import ProjectScopeDropdown from "./ProjectScopeDropdown";
@@ -58,7 +57,6 @@ const VIEW_MAP = {
   projects: "Projects",
   tasks: "Tasks",
   schedule: "Tasks", // old Schedule links open Tasks in calendar mode
-  lab: "Transcript lab",
   meetings: "Meetings",
   messages: "Messages",
   notifications: "Notifications",
@@ -69,7 +67,6 @@ const VIEW_TO_PARAM = {
   Notifications: "notifications",
   Projects: "projects",
   Tasks: "tasks",
-  "Transcript lab": "lab",
   Meetings: "meetings",
 };
 
@@ -101,7 +98,6 @@ function Workspace() {
   const [events, setEvents] = useState([]);
   const [calendarDrafts, setCalendarDrafts] = useState([]);
   const [savingDraft, setSavingDraft] = useState(null);
-  const [transcriptRuns, setTranscriptRuns] = useState([]);
   const [query, setQuery] = useState("");
 
   // Modals
@@ -306,12 +302,20 @@ function Workspace() {
 
   useEffect(() => {
     const param = searchParams.get("view");
+    if (param === "lab") {
+      const next = new URLSearchParams(searchParams);
+      next.set("view", "tasks");
+      setTaskMode("list");
+      setActiveView("Tasks");
+      setSearchParams(next, { replace: true });
+      return;
+    }
     const requested = VIEW_MAP[param];
     if (requested && requested !== activeView) {
       setActiveView(requested);
     }
     if (param === "schedule") setTaskMode("calendar");
-  }, [searchParams, activeView]);
+  }, [searchParams, activeView, setSearchParams]);
 
   const selectView = (label) => {
     setActiveView(label);
@@ -330,7 +334,6 @@ function Workspace() {
       const state = await getActionsState();
       setTasks(state.tasks || []);
       setEvents(state.events || []);
-      setTranscriptRuns(state.transcriptRuns || []);
       if (Array.isArray(state.projects)) {
         setProjects(state.projects);
       }
@@ -348,14 +351,13 @@ function Workspace() {
     try {
       const [response, actionState, projectItems] = await Promise.all([
         workspaceApiCall(),
-        getActionsState().catch(() => ({ tasks: [], events: [], transcriptRuns: [], projects: [] })),
+        getActionsState().catch(() => ({ tasks: [], events: [], projects: [] })),
         listProjects().catch(() => null),
       ]);
       const wsData = response.data;
       setWorkspace(wsData);
       setTasks(actionState.tasks || []);
       setEvents(actionState.events || []);
-      setTranscriptRuns(actionState.transcriptRuns || []);
       const mergedProjects = projectItems || actionState.projects || wsData?.projects || [];
       setProjects(mergedProjects);
     } catch (requestError) {
@@ -469,10 +471,6 @@ function Workspace() {
     () => (selectedProjectId ? meetings.filter((m) => m.projectId === selectedProjectId) : meetings),
     [meetings, selectedProjectId],
   );
-  const scopedRuns = useMemo(
-    () => (selectedProjectId ? transcriptRuns.filter((r) => r.projectId === selectedProjectId) : transcriptRuns),
-    [transcriptRuns, selectedProjectId],
-  );
 
   const openTasksCount = scopedTasks.filter((t) => t.status === "open").length;
 
@@ -540,7 +538,10 @@ function Workspace() {
     .filter((task) => task.status === "completed")
     .sort((a, b) => String(b.completedAt || b.updatedAt || "").localeCompare(String(a.completedAt || a.updatedAt || ""))),
   [filteredTasks]);
-  const visibleTasks = taskTab === "done" ? doneTasks : taskTab === "assigned" ? assignedTasks : todoTasks;
+  const focusedTask = searchParams.get("task");
+  const focusedTasks = useMemo(() => tasks.filter(({ id }) => id === focusedTask), [tasks, focusedTask]);
+  const visibleTasks = focusedTask ? focusedTasks
+    : taskTab === "done" ? doneTasks : taskTab === "assigned" ? assignedTasks : todoTasks;
 
   // Tasks: delete is allowed for the task owner or the project owner (server flag canManage).
   const taskRows = useMemo(() => visibleTasks.map((task) => ({ id: task.id, isHost: task.canManage !== false })),
@@ -849,7 +850,6 @@ function Workspace() {
           {[
             ["Projects", FiFolder, projects.length],
             ["Tasks", FiCheckCircle, openTasksCount],
-            ["Transcript lab", FiCpu, scopedRuns.length],
             ["Meetings", FiFileText, scopedMeetings.length],
           ].map(([label, Icon, count]) => (
             <button
@@ -947,15 +947,6 @@ function Workspace() {
             onStartProjectMeeting={(projId) => openNewMeetingModal(projId)}
             notify={notify}
           />
-        ) : activeView === "Transcript lab" ? (
-          <TranscriptLabPanel
-            tasks={scopedTasks}
-            events={scopedEvents}
-            runs={scopedRuns}
-            projects={projects}
-            selectedProjectId={selectedProjectId}
-            onStateChanged={loadActions}
-          />
         ) : activeView === "Tasks" && taskMode === "calendar" ? (
           <>
             {taskModeSwitch}
@@ -1010,6 +1001,11 @@ function Workspace() {
               </div>
             </div>
 
+            {focusedTask && <button type="button" className="live-btn" onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete("task");
+              setSearchParams(next, { replace: true });
+            }}>{t("Show all tasks")}</button>}
             <ul className="task-rows" key={taskTab}>
               {visibleTasks.map((task) => {
                 const canManageTask = task.canManage !== false;

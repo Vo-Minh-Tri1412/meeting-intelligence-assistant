@@ -75,3 +75,17 @@ test("apply payload uses card id, reviewed version and meeting id, event fields 
   assert.equal(secondsUntil("2026-11-11T08:00:10Z", Date.parse("2026-11-11T08:00:00Z")), 10);
   assert.equal(secondsUntil(null), null);
 });
+
+test("presentation groups new cards and ignores synchronization and duplicate events", () => {
+  const one = card(), two = card({ id: "live-2" });
+  let state = liveReducer(initialLiveState, { type: "sync", cards: [] });
+  const batch = { type: "proposals", receivedAt: 20, changes: [one, two].map((card) => ({ change: "new", card })) };
+  state = liveReducer(state, batch);
+  assert.deepEqual(state.presentation.cardIds, [one.id, two.id]);
+  assert.equal(liveReducer(state, batch), state);
+  const approved = liveReducer(state, { type: "card", receivedAt: 30, card: {
+    ...one, status: "applied", version: 2, appliedItemId: "task",
+  } });
+  assert.equal(approved.presentation.kind, "approved");
+  assert.equal(liveReducer(approved, { type: "sync", cards: [one, two] }).presentation, null);
+});

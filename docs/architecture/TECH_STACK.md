@@ -12,9 +12,9 @@ implementation inventory, not a list of every technology proposed in the report.
 | ML research (GPU) | PyTorch, scikit-learn, character TF-IDF and two-head MLP | Optional isolated `.venv-ml` / CUDA 12.8 environment (GPU support required for ML training/worker); untrained baseline in MVP |
 | Python service | FastAPI / Uvicorn / Pydantic (`media_job`, `transcript_job`) | Background media/transcript workers, WAV analysis API, transcript validation and local signaling endpoint |
 | Web client | React 18, **JavaScript/JSX**, Vite 5 | TypeScript is used for generated transcript boundary types; the UI is not a full TS migration |
-| UI styling | Tailwind CSS 3, DaisyUI 4, React Icons and Lucide | Unified 100% English Workspace, up to 6-party WebRTC Mesh `MeetingRoom`, `MediaPlayerPage`, and `TranscriptLabPanel` |
+| UI styling | Tailwind CSS 3, DaisyUI 4, React Icons and Lucide | Unified 100% English Workspace, up to 6-party WebRTC Mesh `MeetingRoom`, `MediaPlayerPage` |
 | Web service | Node.js 22.19+ (CI: 24), Express 4, Socket.IO 4, express-session | Single-port SPA + API hosting (`:8000`), auth, 6-peer signaling, media worker queue and workspace action execution |
-| Web persistence | MongoDB 5.x driver | Implemented `users`, `meetings`, `media`, `tasks`, `events`, and `transcript_runs` collections |
+| Web persistence | MongoDB 5.x driver | Implemented `users`, `meetings`, `media`, `tasks`, `events` collections |
 | Session/cache | Redis 4.x client, optional | In-memory sessions are the local development fallback; restart requires login again |
 | Annotation persistence | SQLite with WAL | Label/index/history store in the local annotation app |
 | Shared schema | Pydantic → JSON Schema → generated TypeScript | Transcript v0.1 and Proposal v0.1 are executable and checked in CI |
@@ -37,7 +37,7 @@ During online meetings (`/meet/:id`), `useMeetingCapture` records isolated per-p
 ## Architecture decisions versus implementation
 
 The October decision pass proposed SQLite for a future single-backend task/calendar workspace.
-The integrated web MVP uses MongoDB (`users`, `meetings`, `media`, `tasks`, `events`, `transcript_runs`) for owner-isolated workspace persistence and human-approved proposal application, while Annotation Studio uses SQLite WAL. Live streaming ML routing (with isolated GPU worker execution) and neural single-track diarization remain post-MVP milestones.
+The integrated web MVP uses MongoDB (`users`, `meetings`, `media`, `tasks`, `events`) for owner-isolated workspace persistence and human-approved proposal application, while Annotation Studio uses SQLite WAL. Live streaming ML routing (with isolated GPU worker execution) and neural single-track diarization remain post-MVP milestones.
 
 Redis is not a second durable source of truth. The Python and Node services have distinct
 responsibilities and ports; neither is a drop-in substitute for the other.

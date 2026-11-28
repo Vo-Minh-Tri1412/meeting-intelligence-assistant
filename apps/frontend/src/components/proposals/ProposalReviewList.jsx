@@ -28,7 +28,6 @@ export function ProposalCard({
   defaultProjectId = "",
   canApprove = true,
   appliedIds,
-  sourceRunId,
   sourceMeetingId = null,
   expectedCardVersion,
   onReviewConflict,
@@ -126,7 +125,6 @@ export function ProposalCard({
           : undefined,
         location: isEvent ? (location.trim() || null) : undefined,
         projectId: projectId || undefined,
-        sourceRunId: sourceRunId || null,
         sourceMeetingId: sourceMeetingId || undefined,
         expectedCardVersion,
         sourceRefs: proposal.source_refs || [],
@@ -431,7 +429,6 @@ export default function ProposalReviewList({
   defaultProjectId = "",
   canApprove = true,
   hostLabel = "Meeting Host",
-  sourceRunId = null,
   onSeekSegment,
   onStateChanged,
 }) {
@@ -541,7 +538,6 @@ export default function ProposalReviewList({
               defaultProjectId={defaultProjectId}
               canApprove={canApprove}
               appliedIds={appliedIds}
-              sourceRunId={sourceRunId}
               onSeekSegment={onSeekSegment}
               onApplied={handleApplied}
             />
