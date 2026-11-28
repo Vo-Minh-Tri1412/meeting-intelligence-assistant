@@ -48,6 +48,7 @@ test("meeting outcome: summary, approved items of this meeting only, proposals s
     liveRuns: collection([
       { meetingId, status: "ok", summary: "Older summary", startedAt: "2026-11-25T10:00:00Z" },
       { meetingId, status: "ok", summary: "Team agreed on the launch.", startedAt: "2026-11-25T10:05:00Z" },
+      { meetingId, status: "ok", result: "no_change", summary: "Internal transcript diagnostic.", startedAt: "2026-11-25T10:06:00Z" },
     ]),
     liveInsights: collection(),
     tasks: collection([
@@ -85,6 +86,10 @@ test("meeting outcome prefers the live recap topics and lists the agenda items c
   const result = await outcome({ meetId: meetingId, name: "Sync", agenda: [{ id: "agenda-1", title: "Dates" }, { id: "agenda-2", title: "Budget" }] });
   assert.deepEqual(result.summary, {
     topics: [{ title: "Launch", summary: "Moved to Friday." }], agendaDone: ["Dates"], text: null, partial: true,
+  });
+  const pending = await outcome({ meetId: meetingId }, { jobId: "job", status: "pending", stage: "preparing" });
+  assert.deepEqual(pending.summary, {
+    topics: [], agendaDone: [], text: null, partial: false, reviewStatus: "pending", reviewStage: "preparing",
   });
 });
 

@@ -186,14 +186,10 @@ def test_live_insights_use_the_deepseek_model_with_their_own_schemas(deepseek_ap
     assert result["status"] == "completed"
     request, = requests
     assert request["model"] == "deepseek-flash"
-    assert request["reasoning"] == {"effort": "none"}
-    assert request["max_output_tokens"] == 4096
+    assert request["reasoning"] == {"effort": "high" if mode == "final_recap" else "none"}
+    assert request["max_output_tokens"] == (8192 if mode == "final_recap" else 4096)
     assert request["text"]["format"]["name"] == schema
-    if mode == "final_recap":
-        assert json.loads(request["input"])["liveRecap"] == live_recap
-        assert "only as a checklist" in request["instructions"]
-    else:
-        assert "liveRecap" not in json.loads(request["input"])
+    assert "liveRecap" not in json.loads(request["input"])
 
 
 def test_deepseek_auth_error_preserves_transcript_and_hides_upstream_body(deepseek_api):

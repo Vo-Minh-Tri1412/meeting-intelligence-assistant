@@ -50,7 +50,7 @@ Team 2 returns proposals with source references. Team 3 resolves and checks IDs,
 
 ## Web organization
 
-`apps/frontend` contains the unified 100% English React/JSX workspace, up to 6-participant WebRTC Mesh `MeetingRoom` (`/meet/:id`), synced `MediaPlayerPage` (`/media/:id`), and `TranscriptLabPanel`.
+`apps/frontend` contains the unified 100% English React/JSX workspace, up to 6-participant WebRTC Mesh `MeetingRoom` (`/meet/:id`), synced `MediaPlayerPage` (`/media/:id`).
 `apps/backend` runs single-port Express (`:8000`) serving the built SPA, authentication, MongoDB workspace/meeting/media/task/event records, media/transcript worker queues, and Socket.IO 6-peer mesh signaling.
 During online meetings, `useMeetingCapture` records isolated per-participant audio tracks in the background and uploads them automatically when the call ends for post-meeting ASR + Gemini synthesis (`1000ms` audio-chunk hooks are reserved for future live mid-meeting ML routing). Legacy mock preview routes and 1-on-1 call screens have been removed.
 Generated contract types live under `apps/frontend/src/shared`; future feature-oriented reorganization should preserve those shared boundaries.

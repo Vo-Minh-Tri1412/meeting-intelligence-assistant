@@ -142,16 +142,43 @@ export function createLiveAnalyzer({
     }
   }
 
+  // Do not wait another full interval when speech is arriving faster than one prompt can drain.
+  // A short grace period collects the next fragment (often the owner or deadline).
+  function nextAnalysisAt(s) {
+    if (!s.auto || !s.pending.size) return null;
+    const regular = (s.lastRunAt ?? s.windowStart ?? now()) + s.intervalMs;
+    if (s.lastError) return regular;
+    const backlog = s.catchUp || s.pending.size >= 14;
+    const ready = backlog || s.actionDueAt != null;
+    return ready ? Math.min(regular, Math.max((s.lastRunAt ?? 0) + 5000, backlog ? now() : s.actionDueAt)) : regular;
+  }
+
+  function noteAction(s, text) {
+    if (s.actionDueAt != null) return;
+    const words = normalizeTitle(text);
+    if (/\b(?:ngay mai|truoc thu|han chot|deadline|se phai|giao cho|len lich|doi lich|nop bai|quay xong)\b/.test(words)) {
+      s.actionDueAt = now() + 3500;
+    }
+  }
+
+  function automaticReason(s, at) {
+    const regular = (s.lastRunAt ?? s.windowStart ?? at) + s.intervalMs;
+    if (at >= regular || s.lastError) return "interval";
+    if (s.actionDueAt != null && at >= s.actionDueAt) return "action_cue";
+    return "backlog";
+  }
+
   function status(s) {
-    const base = s.lastRunAt ?? s.windowStart;
+    const due = nextAnalysisAt(s);
     const mt = s.multiTrackSnapshot;
     return {
       meetingId: s.meetingId,
       state: s.running ? "analyzing" : s.lastError ? "error" : s.auto ? "idle" : "paused",
       auto: s.auto,
       intervalMs: s.intervalMs,
+      routerMode,
       lastRunAt: iso(s.lastRunAt),
-      nextRunAt: s.auto && s.pending.size && base != null ? iso(base + s.intervalMs) : null,
+      nextRunAt: iso(due),
       lastError: s.lastError,
       pendingSegments: s.pending.size,
       segmentCount: s.segments.size,
@@ -174,7 +201,7 @@ export function createLiveAnalyzer({
     if (!s.running && !s.writing && roomSize(s.meetingId) === 0) return dispose(s.meetingId);
     if (!s.auto || s.running || !s.pending.size) return;
     if (s.pendingPhrase) return run(s, "phrase", null);
-    if (now() - (s.lastRunAt ?? s.windowStart) >= s.intervalMs) return run(s, "auto", null);
+    if (now() >= nextAnalysisAt(s)) return run(s, "auto", null);
   }
 
   function runQueuedPhrase(s) {
@@ -199,6 +226,7 @@ export function createLiveAnalyzer({
     if (s.windowStart == null) s.windowStart = now();
     const wasEmpty = !s.pending.size;
     s.pending.set(seg.segment_id, final);
+    noteAction(s, final.text);
     if (s.auto && !s.phraseSegments.has(seg.segment_id) && isTriggerPhrase(seg.text)) {
       s.phraseSegments.add(seg.segment_id);
       s.pendingPhrase = true;
@@ -249,6 +277,7 @@ export function createLiveAnalyzer({
     for (const segId of snap.pendingSegmentIds || []) {
       const item = s.segments.get(segId);
       if (!item) continue;
+      if (!s.pending.has(segId) && s.inFlight?.get(segId)?.revision !== item.revision) noteAction(s, item.text);
       s.pending.set(segId, item);
       if (s.auto && !s.phraseSegments.has(segId) && isTriggerPhrase(item.text)) {
         s.phraseSegments.add(segId);
@@ -268,7 +297,7 @@ export function createLiveAnalyzer({
     return {
       ...card, proposal: { ...proposal, proposal_id: card.id }, conflicts,
       version: card.version + 1, updatedAt: t, lastRunId: run.id, needsRecheck: null,
-      history: [...card.history, { version: card.version, proposal: card.proposal, replacedAt: t, runId: run.id }]
+      history: [...(card.history || []), { version: card.version, proposal: card.proposal, replacedAt: t, runId: run.id }]
         .slice(-HISTORY_LIMIT),
     };
   }
@@ -297,8 +326,8 @@ export function createLiveAnalyzer({
     if (guardedApproval && draft.source_refs?.length && !hasCurrentEvidence(draft.source_refs, s.segments)) return null;
     const updated = existing.status === "pending" && draftChanged(existing.proposal, draft);
     const card = {
-      ...(updated ? reviseCard(existing, draft, run, context) : existing), lastRunId: run.id,
-      llmIds: [...new Set([...existing.llmIds, draft.proposal_id])].slice(-20),
+      ...(updated ? reviseCard(existing, draft, run, context) : existing),
+      llmIds: [...new Set([...(existing.llmIds || []), draft.proposal_id])].slice(-20),
     };
     if (!await persistCard(s, card, existing)) return null;
     if (!updated) return null;
@@ -348,6 +377,8 @@ export function createLiveAnalyzer({
 
   async function run(s, trigger, requestedBy) {
     if (s.running || s.pollingForAnalysis) return { ok: false, message: "Analysis in progress, please wait." };
+    const requestedAt = now();
+    const schedulingReason = trigger === "auto" ? automaticReason(s, requestedAt) : trigger;
     s.pollingForAnalysis = true;
     try {
       if (mlConsumer?.isMultiTrack(s.meetingId)) {
@@ -385,6 +416,27 @@ export function createLiveAnalyzer({
     let background = precedingContext(s.segments.values(), consumed, pendingIds);
     const evidenceFor = (batch) => mt ? multitrackEvidence(mt, batch) : { segments: [...batch.values()] };
     let evidence = evidenceFor(consumed);
+    const annotateWindow = (run, batch) => {
+      const times = [];
+      let approximate = false;
+      for (const seg of batch.values()) {
+        if (hasMeetingTimestamps(seg)) times.push([seg.start_ms, seg.end_ms]);
+        else {
+          const clock = mt?.trackClocks?.[seg.track_id];
+          const offset = Date.parse(clock?.openedAt) - s.originMs;
+          if (!Number.isFinite(offset) || !(clock.rate > 0) || !Number.isFinite(seg.source_sample_start)
+            || !Number.isFinite(seg.source_sample_end)) continue;
+          times.push([offset + seg.source_sample_start * 1000 / clock.rate, offset + seg.source_sample_end * 1000 / clock.rate]);
+          approximate = true;
+        }
+      }
+      if (!times.length) { delete run.spokenWindow; return; }
+      run.spokenWindow = {
+        startMs: Math.max(0, Math.round(Math.min(...times.map(([a]) => a)))),
+        endMs: Math.max(0, Math.round(Math.max(...times.map(([,b]) => b)))),
+        approximate: approximate || times.length !== batch.size,
+      };
+    };
     const restore = (entries) => {
       const retained = [];
       for (const [id, segment] of entries) {
@@ -394,13 +446,17 @@ export function createLiveAnalyzer({
       s.pending = new Map([...retained, ...s.pending]);
     };
     s.running = true;
+    s.inFlight = consumed;
+    s.catchUp = false;
+    s.actionDueAt = null;
     for (const id of consumed.keys()) s.pending.delete(id);
     s.pendingPhrase = false;
     s.lastRunAt = now();
     emitStatus(s);
     const run = {
       id: randomUUID(), meetingId: s.meetingId, trigger, requestedBy, startedAt: iso(s.lastRunAt),
-      finishedAt: null, status: "ok", error: null, segmentCount: consumed.size,
+      finishedAt: null, status: "ok", error: null, segmentCount: consumed.size, schedulingReason,
+      latency: { snapshotMs: s.lastRunAt - requestedAt, queueMs: 0, workerMs: 0, pendingAtStart: pendingIds.size },
       summary: null, questions: [], result: null, newIds: [], updatedIds: [],
       technicalSuggestions: [], profile, routerDecision: null, routerFallback: null,
       routerMode: trigger === "auto" ? routerMode : null, routerVersion: null, routerLatencyMs: null,
@@ -414,9 +470,12 @@ export function createLiveAnalyzer({
     };
     try {
       await s.ready;
-      if (trigger === "auto" && routerMode !== "off" && (!mt || [...consumed.values()].every(hasMeetingTimestamps))) {
+      const unmapped = Boolean(mt && ![...consumed.values()].every(hasMeetingTimestamps));
+      if (trigger === "auto" && routerMode === "active" && unmapped) {
+        run.routerFallback = "unverified_clock";
+      } else if (trigger === "auto" && routerMode !== "off") {
         const started = performance.now();
-        const input = buildRouterInput(segments, consumed.values(), s.cards.values());
+        const input = buildRouterInput(segments, consumed.values(), s.cards.values(), { unmapped });
         const route = await routeAutomatic(router, input, routerTimeoutMs);
         run.routerLatencyMs = Math.round(performance.now() - started);
         run.routerDecision = route.decision ?? null;
@@ -445,8 +504,10 @@ export function createLiveAnalyzer({
         }
         if (useDecision) run.profile = route.decision;
       }
+      const contextStarted = now();
       const meeting = await loadMeeting(s.meetingId);
       const context = await loadContext(meeting?.owner?.emailId || "", meeting);
+      run.latency.contextMs = now() - contextStarted;
       let result;
       let candidates = [];
       for (;;) {
@@ -457,17 +518,24 @@ export function createLiveAnalyzer({
             restrictedProject: Boolean(meeting?.projectId && !context?.project),
           }).cards;
         }
-        result = await runJob({
-          meetingId: s.meetingId,
-          profile: run.profile,
-          meetingStartedAt: mt?.meetingStartedAt || iso(s.originMs),
-          ...(mt ? { status: mt.status, policy: mt.policy, window: mt.window, has_more: mt.has_more } : {}),
-          ...evidence,
-          contextSegments: background,
-          workspaceContext: context,
-          ...(draftMode ? { pendingCards: candidates } : {}),
-          analysisMode: "live",
-        });
+        const submittedAt = now();
+        let queueMs = 0;
+        try {
+          result = await runJob({
+            meetingId: s.meetingId,
+            profile: run.profile,
+            meetingStartedAt: mt?.meetingStartedAt || iso(s.originMs),
+            ...(mt ? { status: mt.status, policy: mt.policy, window: mt.window, has_more: mt.has_more } : {}),
+            ...evidence,
+            contextSegments: background,
+            workspaceContext: context,
+            ...(draftMode ? { pendingCards: candidates } : {}),
+            analysisMode: "live",
+          }, (durationMs) => { queueMs = durationMs; });
+        } finally {
+          run.latency.queueMs += queueMs;
+          run.latency.workerMs += Math.max(0, now() - submittedAt - queueMs);
+        }
         // This code means the worker rejected the local prompt before sending an inference request.
         if (result?.assistant_error_code !== "input_budget_exceeded") break;
         if (draftMode) run.draftContext.contextCuts += 1;
@@ -548,7 +616,10 @@ export function createLiveAnalyzer({
           if(s.pending.get(id)?.revision===seg.revision && mt.clockRevisionResets===latestState?.clockRevisionResets)s.pending.delete(id);
         }
       }
-      if (changes.length) emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes });
+      if (changes.length) {
+        run.proposalsSentAt = iso(now());
+        emit(s.meetingId, "live:proposals", { meetingId: s.meetingId, runId: run.id, changes });
+      }
       s.lastError = null;
     } catch (error) {
       run.status = "failed";
@@ -556,8 +627,19 @@ export function createLiveAnalyzer({
       s.lastError = run.error;
       restore(consumed);
     } finally {
+      annotateWindow(run, consumed);
+      const finalized = [...consumed.values()].map(seg => seg.timings?.journal_write_at_ms).filter(Number.isFinite);
+      if (finalized.length) {
+        run.latency.lastAsrFinalAt = iso(Math.max(...finalized));
+        if (run.spokenWindow && Number.isFinite(s.originMs)) {
+          run.latency.lastSpeechEndAt = iso(s.originMs + run.spokenWindow.endMs);
+          run.latency.approximateSpeechEnd = run.spokenWindow.approximate;
+        }
+      }
       run.finishedAt = iso(now());
       await store.saveRun(run).catch(() => {});
+      s.inFlight = null;
+      s.catchUp = run.status !== "failed" && consumed.size < pendingIds.size && s.pending.size > 0;
       s.running = false;
       emit(s.meetingId, "live:run", run);
       emitStatus(s);
@@ -641,11 +723,11 @@ export function createLiveAnalyzer({
       const card = s.cards.get(cardId);
       if (!card) throw approvalConflict("LIVE_CARD_CHANGED", "This proposal is no longer available. Refresh the meeting.");
       if (!(pendingContextEnabled && (s.isMultiTrack || recordedMultiTrack || canPoll)) && !card.guardedApproval) return apply();
-      const finish = async ({ kind, id }) => {
+      const finish = async ({ kind, id, start }) => {
         if (card.status === "applied") return;
         const next = {
           ...card, status: "applied", version: card.version + 1, guardedApproval: true,
-          appliedKind: kind, appliedItemId: id, decidedBy: email, decidedAt: iso(now()),
+          appliedKind: kind, appliedItemId: id, ...(start && { appliedStart: start }), decidedBy: email, decidedAt: iso(now()),
         };
         if (!await persistCard(s, next, card)) throw new Error("Unable to record the approval.");
         emit(meetingId, "live:proposal-status", { meetingId, card: next });
@@ -666,7 +748,7 @@ export function createLiveAnalyzer({
       };
       assertCurrent();
       const result = await apply(assertCurrent, undefined, card);
-      await finish({ kind: result.body.kind, id: result.body.item.id });
+      await finish({ kind: result.body.kind, id: result.body.item.id, start: result.body.item.start });
       return result;
     });
   }

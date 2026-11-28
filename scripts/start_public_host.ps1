@@ -1,5 +1,6 @@
 param(
     [int]$Port = 8000,
+    [string]$MongoDataDirectory,
     [switch]$SkipBuild,
     [switch]$LanOnly,
     [switch]$Detach,
@@ -10,7 +11,11 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $hostRuntime = Join-Path $projectRoot 'runtime\host'
 $mongoRuntime = Join-Path $projectRoot 'runtime\mongodb'
-$mongoData = Join-Path $mongoRuntime 'data'
+$mongoData = if ($MongoDataDirectory) {
+    [System.IO.Path]::GetFullPath($MongoDataDirectory)
+} else {
+    Join-Path $mongoRuntime 'data'
+}
 $cloudflaredDir = Join-Path $projectRoot 'runtime\tools\cloudflared'
 $cloudflaredExe = Join-Path $cloudflaredDir 'cloudflared.exe'
 
@@ -86,18 +91,22 @@ if (-not (Test-TcpPort '127.0.0.1' 27017)) {
         throw "MongoDB is not listening on 127.0.0.1:27017 and mongod.exe was not found. Start MongoDB or set MONGO_URI in .env."
     }
     New-Item -ItemType Directory -Path $mongoData -Force | Out-Null
+    $mongoLog = Join-Path $mongoRuntime 'mongod.log'
+    # Start-Process joins ArgumentList into one command line on Windows.
     $mongoProc = Start-Process -FilePath $mongodExe -ArgumentList @(
         '--bind_ip', '127.0.0.1',
         '--port', '27017',
-        '--dbpath', $mongoData,
-        '--logpath', (Join-Path $mongoRuntime 'mongod.log'),
+        '--dbpath', ('"' + $mongoData + '"'),
+        '--logpath', ('"' + $mongoLog + '"'),
         '--logappend'
     ) -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru
-    [System.IO.File]::WriteAllText((Join-Path $hostRuntime 'mongod.pid'), "$($mongoProc.Id)")
     for ($i = 0; $i -lt 25; $i++) {
+        if ($mongoProc.HasExited) { throw "MongoDB exited with code $($mongoProc.ExitCode). Check $mongoLog." }
         if (Test-TcpPort '127.0.0.1' 27017) { break }
         Start-Sleep -Milliseconds 300
     }
+    if (-not (Test-TcpPort '127.0.0.1' 27017)) { throw "MongoDB did not start on port 27017. Check $mongoLog." }
+    [System.IO.File]::WriteAllText((Join-Path $hostRuntime 'mongod.pid'), "$($mongoProc.Id)")
 } else {
     Write-Host "[2/4] MongoDB is online at 127.0.0.1:27017."
 }

@@ -164,6 +164,10 @@ export default function SettingsDialog({ open, onClose, initialTab = "web" }) {
                         <input type="checkbox" className="toggle toggle-primary" checked={prefs.notifications.sound}
                           onChange={(e) => update({ notifications: { sound: e.target.checked } })} />
                       </Row>
+                      <Row title={t("Show assistant reactions")}>
+                        <input type="checkbox" className="toggle toggle-primary" checked={prefs.notifications.assistantReactions}
+                          onChange={(e) => update({ notifications: { assistantReactions: e.target.checked } })} />
+                      </Row>
                       <Row title={t("Show pop-up notifications")} hint={i18nT("When off, only the counter badge on ✨ remains.")}>
                         <input type="checkbox" className="toggle toggle-primary" checked={prefs.notifications.toasts}
                           onChange={(e) => update({ notifications: { toasts: e.target.checked } })} />

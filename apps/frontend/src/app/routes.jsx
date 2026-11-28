@@ -30,9 +30,10 @@ export default function AppRoutes() {
     if (location.pathname === "/login" || location.pathname === "/signup") setDockedCallId(null);
   }, [routeMeetingId, location.pathname]);
 
-  const browseWorkspace = useCallback((meetingId) => {
+  const browseWorkspace = useCallback((meetingId, taskId) => {
     setDockedCallId(meetingId);
-    navigate("/workspace?view=meetings");
+    if (taskId) navigate("/workspace?" + new URLSearchParams({ view: "tasks", task: taskId }));
+    else navigate("/workspace?view=meetings");
   }, [navigate]);
   const restoreCall = useCallback(() => {
     if (!dockedCallId) return;
@@ -58,7 +59,7 @@ export default function AppRoutes() {
       <Route path="/projects" element={<Navigate to="/workspace?view=projects" replace />} />
       <Route path="/calendar" element={<Navigate to="/workspace?view=schedule" replace />} />
       <Route path="/tasks" element={<Navigate to="/workspace?view=tasks" replace />} />
-      <Route path="/lab" element={<Navigate to="/workspace?view=lab" replace />} />
+      <Route path="/lab" element={<Navigate to="/workspace?view=tasks" replace />} />
 
       <Route path="/meet/:meetingId" element={null} />
 

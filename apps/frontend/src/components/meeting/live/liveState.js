@@ -9,6 +9,7 @@ export const initialLiveState = {
   runs: [],
   unseen: [],
   notifications: [],
+  presentation: null,
 };
 
 const MAX_RUNS = 30;
@@ -46,6 +47,7 @@ export function liveReducer(state, action) {
         isHost: Boolean(action.isHost),
         status: action.status || null,
         cards,
+        presentation: null,
         runs: recentRuns([...(action.runs || [])]),
         unseen: state.unseen.filter((id) => cards[id]?.status === "pending"),
       };
@@ -54,12 +56,14 @@ export function liveReducer(state, action) {
       return { ...state, status: action.status };
     case "proposals": {
       let { cards, unseen, notifications } = state;
+      const arrivals = [];
       for (const { change, card } of action.changes || []) {
         if (!card?.id || (change !== "new" && change !== "updated")) continue;
         const next = upsertCard(cards, card);
         if (next === cards) continue;
         cards = next;
         if (card.status !== "pending") continue;
+        if (change === "new" && !state.cards[card.id]) arrivals.push(card.id);
         if (!unseen.includes(card.id)) unseen = [...unseen, card.id];
         const key = `${card.id}:${card.version}`;
         notifications = [
@@ -68,16 +72,26 @@ export function liveReducer(state, action) {
         ].slice(-MAX_NOTIFICATIONS);
       }
       if (cards === state.cards) return state;
-      return { ...state, cards, unseen, notifications };
+      return {
+        ...state, cards, unseen, notifications,
+        ...(arrivals.length && { presentation: {
+          id: arrivals.join(":"), kind: "proposals", cardIds: arrivals, at: action.receivedAt,
+        } }),
+      };
     }
     case "card": {
       const card = action.card;
       if (!card?.id) return state;
       const cards = upsertCard(state.cards, card);
-      const pending = cards[card.id].status === "pending";
+      const saved = cards[card.id];
+      const pending = saved.status === "pending";
+      const approved = saved.status === "applied" && state.cards[card.id]?.status === "pending";
       return {
         ...state,
         cards,
+        ...(approved && { presentation: {
+          id: card.id + ":applied", kind: "approved", cardIds: [card.id], at: action.receivedAt,
+        } }),
         unseen: pending ? state.unseen : state.unseen.filter((id) => id !== card.id),
         notifications: pending ? state.notifications : state.notifications.filter((n) => n.cardId !== card.id),
       };

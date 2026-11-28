@@ -32,10 +32,13 @@ from meeting_intelligence.tools.definitions.live_advice import (
     TechnicalSuggestion,
 )
 from meeting_intelligence.tools.definitions.live_insights import (
+    ASR_REVIEW,
     DOCUMENT_ADVICE_INSTRUCTION,
     FINAL_RECAP_INSTRUCTION,
+    MEETING_PARTICIPANT_LANGUAGE,
     PROJECT_ADVICE_INSTRUCTION,
     RECAP_INSTRUCTION,
+    WORKSPACE_CONTEXT_INSTRUCTION,
     DocumentAdvice,
     LiveRecap,
     ProjectAdvice,
@@ -161,11 +164,23 @@ class StructuredProposalAnalyzer(ABC):
             if context.get("project"):
                 workspace["project"] = context["project"]
             selected = select_workspace_context(workspace, context.get("question") or "", budget=12_000)
-            context = {**context, "workspace": {key: selected[key] for key in ("tasks", "events")}}
-            if "project" in selected:
-                context["project"] = selected["project"]
+            context = {key: value for key, value in context.items() if key not in {"workspace", "project"}}
+            context["workspace_context"] = selected
         else:
             raise ValueError(f"Unsupported live insight mode: {mode}")
+        if mode == "project_advice" and isinstance(context.get("requestTime"), str):
+            try:
+                request_time = datetime.fromisoformat(context["requestTime"].replace("Z", "+00:00"))
+            except ValueError:
+                request_time = None
+            if request_time is not None and request_time.tzinfo is not None:
+                context = {**context, "requestTime": request_time.astimezone(self._meeting_timezone).isoformat()}
+        if mode != "project_advice" and context.get("workspace_context"):
+            segments = " ".join(row["text"] for row in context.get("segments", []) if isinstance(row.get("text"), str))
+            context = {**context, "workspace_context": select_workspace_context(
+                context["workspace_context"], segments, budget=6000
+            )}
+        instruction = "\n\n".join((instruction, WORKSPACE_CONTEXT_INSTRUCTION, ASR_REVIEW, MEETING_PARTICIPANT_LANGUAGE))
         language = "English" if context.get("outputLanguage") == "en" else "Vietnamese"
         config = AnalysisConfig(
             f"{instruction}\nWrite the user-facing answer in {language}.",
@@ -212,6 +227,18 @@ class StructuredProposalAnalyzer(ABC):
             "transcripts": dialogue,
         }
         if isinstance(transcript_coverage, dict):
+            unmapped = []
+            for turn in transcript_coverage.get("unmapped_segments", []):
+                estimated = turn.get("estimated_utterance_at")
+                if estimated:
+                    try:
+                        parsed = datetime.fromisoformat(estimated.replace("Z", "+00:00"))
+                    except ValueError:
+                        parsed = None
+                    if parsed is not None and parsed.tzinfo is not None:
+                        turn = {**turn, "estimated_utterance_at": parsed.astimezone(self._meeting_timezone).isoformat()}
+                unmapped.append(turn)
+            transcript_coverage = {**transcript_coverage, "unmapped_segments": unmapped}
             payload["transcript_coverage"] = transcript_coverage
         if preceding is not None:
             payload["preceding_context"] = preceding
@@ -220,6 +247,9 @@ class StructuredProposalAnalyzer(ABC):
         instruction = proposal_system_instruction(
             str(self._meeting_timezone), language, live=include_technical_suggestions
         )
+        if "context_manifest" in clean_ctx:
+            instruction += "\n\n" + WORKSPACE_CONTEXT_INSTRUCTION
+        instruction += "\n\n" + MEETING_PARTICIPANT_LANGUAGE
         config = replace(self._config, system_instruction=instruction)
         if include_technical_suggestions:
             payload["deployment_runbook"] = RUNBOOK
@@ -305,6 +335,7 @@ class StructuredProposalAnalyzer(ABC):
             transcripts=transcripts,
             workspace_context={**selected, **({"transcript_coverage": transcript_coverage} if transcript_coverage is not None else {})},
             meeting_started_at=meeting_started_at,
+            live_dialogue=dialogue if include_technical_suggestions else None,
         )
         raw = json.loads(raw_json) if include_technical_suggestions else {}
         updates, rejected = validate_draft_updates(raw.get("draft_updates"), cards, transcripts) if draft_mode else ([], 0)

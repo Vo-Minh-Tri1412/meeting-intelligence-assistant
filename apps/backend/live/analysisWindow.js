@@ -40,7 +40,10 @@ export function precedingContext(history, batch, pendingIds) {
   for (const segment of [...history].reverse()) {
     if (!segment.is_final || pendingIds.has(segment.segment_id) ||
         !precedesBatch(segment, firstTime, firstSourceByTrack)) continue;
-    const excerpt = { text: segment.text, speaker_id: segment.speaker_id ?? null };
+    const excerpt = {
+      text: segment.text, speaker_id: segment.speaker_id ?? null,
+      ...(segment.track_id && { track_id: segment.track_id }),
+    };
     const size = JSON.stringify(excerpt).length;
     if (chars + size > MAX_CONTEXT_CHARS) continue;
     context.push(excerpt);
@@ -52,7 +55,15 @@ export function precedingContext(history, batch, pendingIds) {
 
 export function multitrackEvidence(snapshot, batch) {
   const segments = (snapshot.segments || []).filter(segment => batch.has(segment.segment_id));
-  const unmapped_segments = (snapshot.unmapped_segments || []).filter(segment => batch.has(segment.segment_id));
+  const unmapped_segments = (snapshot.unmapped_segments || [])
+    .filter(segment => batch.has(segment.segment_id))
+    .map((segment) => {
+      const clock = snapshot.trackClocks?.[segment.track_id];
+      const openedAt = Date.parse(clock?.openedAt);
+      if (!Number.isFinite(openedAt) || !(clock.rate > 0)
+        || !Number.isFinite(segment.source_sample_start)) return segment;
+      return { ...segment, estimated_utterance_at: new Date(openedAt + segment.source_sample_start * 1000 / clock.rate).toISOString() };
+    });
   const tracks = new Set();
   const turns = new Set();
   for (const segment of batch.values()) {

@@ -47,7 +47,10 @@ export function sanitizePreferences(raw) {
         splitPct: pct(layout.splitPct, 20, 80),
       },
     },
-    notifications: { sound: bool(notifications.sound), toasts: bool(notifications.toasts) },
+    notifications: {
+      sound: bool(notifications.sound), toasts: bool(notifications.toasts),
+      assistantReactions: bool(notifications.assistantReactions),
+    },
     motion: pick(p.motion, ["full"]),
     language: pick(p.language, ["en", "vi"]),
   });

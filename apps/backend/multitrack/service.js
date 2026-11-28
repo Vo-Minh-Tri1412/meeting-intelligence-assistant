@@ -19,14 +19,14 @@ import {ingestEvidence} from './synchronization.js';
 import {spawn} from 'node:child_process';
 import {rtcConfig} from './rtcConfig.js';
 import {displayGroups} from './displayGroups.js';
-import {createMeetingInsights} from '../live/insights.js';
+import {createMeetingInsights,FINAL_RECAP_POLICY_VERSION} from '../live/insights.js';
 import {projectFinalInsightsTranscript,readInsightsTranscript} from './insightsTranscript.js';
 import {dailyUserId} from './dailyMedia.js';
 const TRANSCRIPT_ROUTES=/^\/(?:streaming|transcripts|export\.zip|audio\/[^/]+|clock-audio\/[^/]+|s02-shadow(?:\/snapshot)?|demo\/.+)$/;
 const LIVE_S02_MAX_SECONDS = 10;
 const LIVE_S02_MERGE_GAP_MS = 300;
 
-export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,meetingInsights=null,mlConsumerOptions={},onJobStatus=null,dailyMedia=null,transcriptAccess=true}={}){
+export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,liveDemoEnabled=process.env.MULTITRACK_LIVE_DEMO_ENABLED==='true',serverMicCapacity=Number(process.env.MULTITRACK_MIC_CAPACITY||5),root,getMeeting,claimProjectParticipant,store:givenStore,jobs:givenJobs,liveAnalyzer=null,meetingInsights=null,warmMeetingContext,mlConsumerOptions={},onJobStatus=null,dailyMedia=null,transcriptAccess=true}={}){
   if(!enabled)return {enabled:false,register(socket){socket.emit('pilot:config',{enabled:false});}};
   if(!Number.isSafeInteger(serverMicCapacity)||serverMicCapacity<1)throw Error('Invalid server microphone capacity');
   const shadowEnabled=process.env.MULTITRACK_S02_SHADOW_ENABLED==='true';
@@ -87,7 +87,8 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         const allowed=(!audience||audience.includes(email))
           &&(!projectId||await meetingInsights.canReadProject(projectId,email).catch(()=>false));
         if(client?.connected&&client.data.pilotMeeting===id&&client.rooms.has(`pilot:${id}`)){
-          const visible=allowed?payload:{advice:null,adviceVersion:payload.advice.version};
+          if (!allowed && event !== "live:project-advice") continue;
+        const visible=allowed?payload:{advice:null,adviceVersion:payload.advice.version};
           client.emit(event,{meetingId:id,...visible});
         }
       }
@@ -103,7 +104,11 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
     if (available && jobId) void insights.finalizeRecap(id, jobId);
     const pending = (available && jobId) || (!state.finalization_error
       && (state.phase === 'FINALIZING' || ['QUEUED','RUNNING'].includes(state.job?.status)));
-    return { jobId, status: pending ? 'pending' : 'unavailable' };
+    return {
+      jobId, status: pending ? 'pending' : 'unavailable',
+      ...(pending && { stage: available ? 'reviewing' : 'preparing' }),
+      ...(available && { policyVersion: FINAL_RECAP_POLICY_VERSION }),
+    };
   }
   function addHighlight(state, { id, segmentId = null, author, timeMs }) {
     const highlights = state.highlights ??= [];
@@ -453,7 +458,10 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       await socket.join(room);await socket.join(`protected:meeting:${r.meeting_id}`);
       if(authedState.mediaTransport==='daily')publish(r.meeting_id);
       else if(!alreadyJoined)socket.to(room).emit('pilot:peer-joined',{id:socket.id,name:e});
-      if(authedState.phase==='OPEN')insights?.open(r.meeting_id);
+      if(authedState.phase==='OPEN'){
+        insights?.open(r.meeting_id);
+        void warmMeetingContext?.(r.meeting_id).catch(() => {});
+      }
       return {peers:peers.map(peer=>({id:peer.id,name:peer.request.session.user.emailId})),status:statusFor(r.meeting_id,e,socket.id),media_transport:authedState.mediaTransport};});
     handle('pilot:media-token',async r=>{
       const state=member(r.meeting_id);
@@ -464,6 +472,20 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
       member(r.meeting_id);
       if(state.phase!=='OPEN')throw Error('Meeting is closed');
       return {url,token};
+    });
+    let lastReactionAt = -Infinity;
+    handle('pilot:reaction', r => {
+      const state = member(r.meeting_id);
+      if (state.phase !== 'OPEN' || !['thumbs', 'idea', 'applause', 'celebrate', 'heart'].includes(r.icon)) {
+        throw new CaptureError('Invalid meeting reaction.', 400);
+      }
+      const at = Date.now();
+      if (at - lastReactionAt < 2500) throw new CaptureError('Give it a moment before reacting again.', 429);
+      lastReactionAt = at;
+      io.to(`pilot:${r.meeting_id}`).emit('pilot:reaction', {
+        meetingId: r.meeting_id, reaction: { id: randomUUID(), icon: r.icon, author: account(), at },
+      });
+      return {};
     });
     handle('pilot:highlight',r=>{
       const state=member(r.meeting_id);

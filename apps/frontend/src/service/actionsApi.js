@@ -59,7 +59,3 @@ export async function restoreTasks(ids) {
 export async function updateEventItem(id, patch) {
   return (await api.patch(`/actions/events/${encodeURIComponent(id)}`, patch)).data;
 }
-
-export async function analyzeTranscriptRun(payload) {
-  return (await api.post("/actions/analyze-transcript", payload, { timeout: 125000 })).data;
-}

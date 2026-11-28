@@ -99,8 +99,12 @@ export default function CallResults({ meetingId, title }) {
 
       <section className="call-results-section" aria-label={t("Meeting summary")}>
         <h3>{t("Meeting summary")}</h3>
-        {reviewPending && <p className="call-results-empty" role="status">{t("Final transcript review in progress…")}</p>}
-        {summary.reviewStatus === "completed" && <p className="call-results-state is-ready" role="status">{t("Final transcript reviewed.")}</p>}
+        {reviewPending && <p className="call-results-empty" role="status">
+          {summary.reviewStage === "preparing"
+            ? t("Preparing the full meeting summary…")
+            : t("Reviewing decisions and tasks from the whole meeting…")}
+        </p>}
+        {summary.reviewStatus === "completed" && <p className="call-results-state is-ready" role="status">{t("The full meeting summary is ready.")}</p>}
         {["failed", "unavailable"].includes(summary.reviewStatus) && (
           <p className="call-results-empty" role="status">{t("Final transcript review unavailable.")}</p>
         )}

@@ -164,6 +164,9 @@ export function createMlSnapshotConsumer({
     return {
       meetingId: c.meetingId,
       meetingStartedAt: state?.created_at || null,
+      trackClocks: Object.fromEntries((state?.tracks || []).map(t => [t.track_id, {
+        openedAt: t.created_at, rate: t.sample_rate,
+      }])),
       status: unmapped.length ? "PARTIAL" : meta.status,
       policy: meta.policy,
       window: meta.window,

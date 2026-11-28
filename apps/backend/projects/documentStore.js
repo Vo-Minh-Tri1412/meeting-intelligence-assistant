@@ -87,24 +87,38 @@ export function createProjectDocumentStore(filename) {
     const documents = list(projectId);
     const query = documentQuery(question, documents);
     if (!query || !documents.length) return [];
-    const { documentIds, match } = query;
+    const { documentIds, match, review } = query;
     const hasSelectedDocument = documentIds.length > 0;
     if (!match && !hasSelectedDocument && documents.length !== 1) return [];
     const scope = hasSelectedDocument ? `AND d.id IN (${documentIds.map(() => "?").join(", ")})` : "";
-    return db().prepare(`
+    const lookup = (terms, limit) => db().prepare(`
       SELECT c.id AS chunkId, d.id AS documentId, d.name, c.kind, c.start, c.end, c.text
       FROM chunks c
       JOIN documents d ON c.document_id = d.id
-      ${match ? "JOIN chunk_search ON chunk_search.rowid = c.id" : ""}
+      ${terms ? "JOIN chunk_search ON chunk_search.rowid = c.id" : ""}
       WHERE d.project_id = ? ${scope}
-      ${match ? "AND chunk_search MATCH ? ORDER BY chunk_search.rank, c.id" : "ORDER BY c.id"}
+      ${terms ? "AND chunk_search MATCH ? ORDER BY chunk_search.rank, c.id" : "ORDER BY c.id"}
       LIMIT ?
-    `).all(projectId, ...documentIds, ...(match ? [match] : []), EVIDENCE_LIMIT)
+    `).all(projectId, ...documentIds, ...(terms ? [terms] : []), limit);
+    const excerpts = review
+      ? [...lookup('"chat luong" OR "kiem thu" OR "ground truth" OR "dinh luong"', 3), ...lookup(match, EVIDENCE_LIMIT)]
+      : lookup(match, EVIDENCE_LIMIT);
+    return [...new Map(excerpts.map((item) => [item.chunkId, item])).values()].slice(0, EVIDENCE_LIMIT)
       .map((item) => ({ ...item, chunkId: `document-chunk-${item.chunkId}` }));
   }
 
   return {
     list, add, search,
+    catalog(projectId) {
+      return db().prepare(`SELECT d.id, d.name,
+        (SELECT COUNT(*) FROM chunks c WHERE c.document_id = d.id) AS indexedChunks
+        FROM documents d WHERE d.project_id = ? ORDER BY d.created_at DESC`).all(projectId);
+    },
+    passages(projectId, documentId) {
+      return db().prepare(`SELECT c.kind, c.start, c.end, c.text FROM chunks c
+        JOIN documents d ON d.id = c.document_id WHERE d.project_id = ? AND d.id = ? ORDER BY c.id`)
+        .all(projectId, documentId);
+    },
     get(projectId, id) {
       return db().prepare(`SELECT ${METADATA} FROM documents WHERE project_id = ? AND id = ?`).get(projectId, id);
     },

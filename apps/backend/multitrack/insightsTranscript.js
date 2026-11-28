@@ -20,6 +20,7 @@ export function readInsightsTranscript(state, journal) {
     segments.push({
       id: row.segment_id, revision: row.revision, text: row.text,
       start_ms: Math.max(0, Math.round(start)), end_ms: Math.max(0, Math.round(end)),
+      ...(Number.isFinite(origin + start) && { utterance_at: new Date(origin + start).toISOString() }),
       track_owner_participant_id: track.participant_id,
       speaker_attribution: "UNVERIFIED_TRACK_OWNER_ONLY",
       clock_status: clock.clock_status,

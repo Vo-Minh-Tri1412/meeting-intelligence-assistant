@@ -17,6 +17,17 @@ const OPERATION_LABEL = {
 };
 
 const EMPTY_SET = new Set();
+const FIELD_LABELS = {
+  owner: "Assignee",
+  deadline: "Due date",
+  start: "Start time",
+  end: "End time",
+  end_after_start: "End time",
+  participants: "Participants",
+  location: "Location",
+  target_id: "Item to change",
+  validated_clock: "Proposed time",
+};
 
 function formatWhen(iso) {
   const t = Date.parse(iso || "");
@@ -27,7 +38,7 @@ function formatWhen(iso) {
 }
 
 export default function LiveProposalCard({
-  card, meetingId, isHost, isNew, focused, actions,
+  card, meetingId, isHost, isNew, focused, actions, onOpenSaved,
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
@@ -36,6 +47,7 @@ export default function LiveProposalCard({
   const [editingVersion, setEditingVersion] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
   const p = card.proposal || {};
+  const detailsToConfirm = [...new Set((p.missing_fields || []).flatMap((field) => FIELD_LABELS[field] || []))];
   const editing = editingVersion === (card.version ?? 1) && !card.needsRecheck;
   const isEvent = String(p.operation || "").endsWith("_event");
   // What was said that led to this proposal (the transcript itself is never shown).
@@ -87,7 +99,9 @@ export default function LiveProposalCard({
       {p.description && <p className="live-card-desc">{p.description}</p>}
 
       {p.status === "needs_clarification" && (
-        <p className="live-warn"><AlertTriangle size={12} /> {t("Needs clarification:")} {(p.missing_fields || []).join(", ") || "missing information"}</p>
+        <p className="live-warn"><AlertTriangle size={12} /> {detailsToConfirm.length
+          ? t("Please confirm {details}.", { details: detailsToConfirm.map((label) => t(label)).join(", ") })
+          : t("Please check the details before saving.")}</p>
       )}
       {card.needsRecheck && (
         <p className="live-warn"><AlertTriangle size={12} /> {t("The transcript evidence needs to be checked again before approval.")}</p>
@@ -100,11 +114,12 @@ export default function LiveProposalCard({
       )}
 
       {quotes.length > 0 && (
-        <div className="live-refs" aria-label={t("What was said")}>
+        <details className="live-refs">
+          <summary>{t("What was said")}</summary>
           {quotes.slice(0, 2).map((quote) => (
             <q key={quote} title={quote}><Quote size={10} /> {quote}</q>
           ))}
-        </div>
+        </details>
       )}
 
       {showHistory && card.history?.length > 0 && (
@@ -134,6 +149,11 @@ export default function LiveProposalCard({
         </div>
       )}
       {card.status === "pending" && !isHost && <p className="live-note">{t("Waiting for host approval")}</p>}
+      {card.status === "applied" && card.appliedItemId && onOpenSaved && (
+        <button type="button" className="live-btn" onClick={() => onOpenSaved(card)}>
+          {t(card.appliedKind === "event" ? "Open calendar item" : "Open saved task")}
+        </button>
+      )}
       {card.status === "dismissed" && isHost && (
         <button type="button" className="live-btn live-btn--ghost" disabled={busy} onClick={() => run(() => actions.restore(card.id))}>
           <RotateCcw size={13} /> {t("Undo")}

@@ -11,7 +11,6 @@ There are **five invocation workflows**, **two reasoning profiles (`fast` / `dee
 | Workflow | Input → output | Actual integration |
 |---|---|---|
 | Structured meeting & media synthesis | `TranscriptSegment[]` + `meeting_started_at` + `workspace_context` → `thought_summary` + validated `ProposalBatch` v0.1 | `GeminiProposalAnalyzer` (`google-genai` JSON Schema + `include_thoughts=True` + `503`/`504` capacity fallback), wired to post-meeting auto-upload and `/media/:id` |
-| Clean-transcript lab | Timestamped speaker text / JSON segments → `thought_summary` + `ProposalBatch` v0.1 | `meeting_api.transcript_job` + `POST /actions/transcript-runs` + `/workspace?view=lab` |
 | Meeting agent | Interactive messages or a UTF-8 transcript → assistant text | `meeting-agent`; official `google-genai` SDK, multi-turn memory and explicit context guard |
 | Audio analysis (standalone) | WAV → VAD/S01/S02 → shared transcript → optional assistant text | `meeting-audio-demo` CLI and `POST /api/meetings/{id}/analyze-audio` share one use case |
 | Annotation & curation | Dialogue prefix (`apps/labeler`) or PII-scrubbed conversation (CLI) → routing label / relevance verdict | SQLite WAL Annotation Studio with dual confidence & Human takeover; opt-in curation judge with deterministic gates |

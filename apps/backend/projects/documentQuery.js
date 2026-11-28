@@ -25,7 +25,10 @@ const phrase = (text) => words(text).join(" ");
 const spokenExtension = (question) => foldDocumentText(question).replace(/\b(?:cham|dot) +(pdf|docx|txt)\b/gu, ".$1");
 
 export function mentionsProjectDocument(question) {
-  return EXTENSION.test(spokenExtension(question)) || REFERENCE.test(phrase(question));
+  const normalized = phrase(question);
+  return EXTENSION.test(spokenExtension(question)) || REFERENCE.test(normalized)
+    || /\b(?:trong|theo|doc|xem|tom tat|danh gia|nhan xet|phan tich) (?:duoc |ban )?bao cao\b/u.test(normalized)
+    || /\bbao cao (?:cua nhom|da (?:up|tai)|toi (?:de|tai|up))\b/u.test(normalized);
 }
 
 export function documentQuery(question, documents) {
@@ -46,5 +49,7 @@ export function documentQuery(question, documents) {
     return [full, stem].filter(Boolean).reduce((result, part) => result.replaceAll(` ${part} `, " "), text);
   }, normalized);
   const terms = [...new Set(words(query.replace(REFERENCE, " ")))].filter((word) => !STOP_WORDS.has(word)).slice(0, 20);
-  return { documentIds: named.map(({ id }) => id), match: terms.map((word) => `"${word}"`).join(" OR ") };
+  const review = /\b(?:van de nao|han che|diem yeu|danh gia|nhan xet)\b/u.test(normalized)
+    && /\bbao cao\b/u.test(normalized);
+  return { review, documentIds: named.map(({ id }) => id), match: terms.map((word) => `"${word}"`).join(" OR ") };
 }

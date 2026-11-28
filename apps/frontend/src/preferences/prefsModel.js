@@ -40,7 +40,7 @@ export const DEFAULT_PREFS = Object.freeze({
       splitPct: 55,
     },
   },
-  notifications: { sound: true, toasts: true },
+  notifications: { sound: true, toasts: true, assistantReactions: true },
   motion: "full",
   language: "en",
 });
@@ -81,6 +81,7 @@ export function normalizePrefs(raw) {
     notifications: {
       sound: flag(notifications.sound, d.notifications.sound),
       toasts: flag(notifications.toasts, d.notifications.toasts),
+      assistantReactions: flag(notifications.assistantReactions, d.notifications.assistantReactions),
     },
     motion: oneOf(p.motion, MOTION, d.motion),
     language: oneOf(p.language, LANGUAGES, d.language),
