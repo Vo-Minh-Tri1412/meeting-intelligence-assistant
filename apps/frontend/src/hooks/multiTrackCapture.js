@@ -1,5 +1,6 @@
 // No React dependency: tested with controlled transport/worklet fixtures.
 export function request(socket,event,payload,timeout=3000){return new Promise((resolve,reject)=>socket.timeout(timeout).emit(event,payload,(error,r)=>{if(error)reject(Error(`${event}: acknowledgement timeout`));else if(r?.type!=='OK')reject(Error(r?.message||'Invalid server acknowledgement'));else resolve(r);}));}
+export const PCM_ACK_TIMEOUT = 'pilot:chunk: acknowledgement timeout';
 export class MultiTrackCapture {
   constructor(socket,meetingId,onState,env=globalThis){Object.assign(this,{socket,meetingId,onState,env});this.phase='IDLE';this.pending=new Set();this.sequence=0;this.failure=null;}
   state(phase,error){this.phase=phase;this.onState({phase,error});}
@@ -17,6 +18,7 @@ export class MultiTrackCapture {
       this.trackId=response.track_id;this.source=this.context.createMediaStreamSource(new this.env.MediaStream([track]));
       this.node=new this.env.AudioWorkletNode(this.context,'multitrack-capture',{channelCount:channels,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{channels,backlogChunks:64}});
       this.node.port.onmessage=({data})=>{
+        if(this.disposed)return;
         if(data.type==='anchor'){this.originFrame=data.context_frame;void this.calibrate();this.clockTimer=setInterval(()=>void this.calibrate(),5000);}
         if(data.type==='anchor')void request(this.socket,'pilot:anchor',{meeting_id:this.meetingId,track_id:this.trackId,anchor:{source_sample:data.source_sample,context_frame:data.context_frame,client_performance_ms:this.env.performance.now(),context_time:data.context_time}}).catch(e=>this.fail(e.message));
         if(data.type==='pcm'){
@@ -24,7 +26,7 @@ export class MultiTrackCapture {
           const received=this.env.performance.now();
           const graphLag=this.originFrame==null?null:(this.context.currentTime-(data.graph_frame+data.pcm.length/channels)/this.context.sampleRate)*1000;
           const sequence=this.sequence++,payload={meeting_id:this.meetingId,track_id:this.trackId,sequence,first_sample:data.first_sample,graph_frame:data.graph_frame,...(this.lastAckRttMs!=null?{prev_ack_rtt_ms:this.lastAckRttMs}:{}),pcm:data.pcm.buffer};
-          const operation=(async()=>{let last;for(let retry=0;retry<3;retry++){try{const ack=await request(this.socket,'pilot:chunk',payload,2000);if(ack.sequence!==sequence||ack.first_sample!==data.first_sample||ack.sample_count!==data.pcm.length/channels)throw Error('Invalid chunk ACK');const rtt=this.env.performance.now()-received;this.lastAckRttMs=rtt;this.env.miaCaptureProfile?.({sequence,track:this.trackId,graph_to_main_ms:graphLag,ack_rtt_ms:rtt,retry});if(this.phase==='CAPTURING')this.state('PCM_SAVED');this.node?.port.postMessage({type:'credit'});return;}catch(e){last=e;if(!e.message.includes('acknowledgement timeout'))break;}}throw last;})();
+          const operation=(async()=>{let last;for(let retry=0;retry<3;retry++){try{const ack=await request(this.socket,'pilot:chunk',payload,2000);if(ack.sequence!==sequence||ack.first_sample!==data.first_sample||ack.sample_count!==data.pcm.length/channels)throw Error('Invalid chunk ACK');const rtt=this.env.performance.now()-received;this.lastAckRttMs=rtt;this.env.miaCaptureProfile?.({sequence,track:this.trackId,graph_to_main_ms:graphLag,ack_rtt_ms:rtt,retry});if(this.phase==='CAPTURING')this.state('PCM_SAVED');this.node?.port.postMessage({type:'credit'});return;}catch(e){last=e;if(this.disposed||e.message!==PCM_ACK_TIMEOUT)break;}}throw last;})();
           this.pending.add(operation);operation.catch(e=>this.fail(e.message)).finally(()=>this.pending.delete(operation));
         }
         if(data.type==='error')this.fail(data.message,data.graph_gap);
@@ -45,7 +47,19 @@ export class MultiTrackCapture {
     }catch{/* Capture continues with the last accepted clock interval. */}
     finally{this.probing=false;}
   }
-  fail(message,graph_gap){if(this.failure)return;this.failure=message;this.state('FAILED',this.failure);if(this.trackId&&this.socket.connected)void request(this.socket,'pilot:capture-failed',{meeting_id:this.meetingId,track_id:this.trackId,reason:this.failure,graph_gap}).catch(()=>{});this.node?.port.postMessage({type:'stop'});}
+  fail(message,graph_gap){if(this.disposed||this.failure)return;this.failure=message;this.state('FAILED',this.failure);if(this.trackId&&this.socket.connected)void request(this.socket,'pilot:capture-failed',{meeting_id:this.meetingId,track_id:this.trackId,reason:this.failure,graph_gap}).catch(()=>{});this.node?.port.postMessage({type:'stop'});}
+  async recoverAfterAckTimeout(isCurrent) {
+    if (this.failure !== PCM_ACK_TIMEOUT || !this.trackId) return null;
+    const payload = { meeting_id: this.meetingId, track_id: this.trackId };
+    for (let attempt = 0; attempt < 3 && isCurrent(); attempt++) {
+      try {
+        return await request(this.socket, 'pilot:recover-capture', payload);
+      } catch (error) {
+        if (attempt === 2 || error.message !== 'pilot:recover-capture: acknowledgement timeout') throw error;
+      }
+    }
+    return null;
+  }
   stop(){if(this.flushPromise)return this.flushPromise;this.flushPromise=this.flush();return this.flushPromise;}
   async flush(){
     clearInterval(this.clockTimer);if(!this.trackId)return;this.state('FLUSHING',this.failure);
@@ -54,5 +68,5 @@ export class MultiTrackCapture {
       await request(this.socket,'pilot:flush',{meeting_id:this.meetingId,track_id:this.trackId,final_sample:this.finalSample,final_sequence:this.sequence,failure:this.failure},4000);this.state(this.failure?'INCOMPLETE':'STOPPED',this.failure);
     }catch(e){this.state('INCOMPLETE',e.message);throw e;}finally{this.track?.removeEventListener('ended',this.ended);if(this.context?.state!=='closed')await this.context?.close();}
   }
-  dispose(){this.disposed=true;clearInterval(this.clockTimer);this.source?.disconnect();this.node?.port.postMessage({type:'stop'});this.node?.disconnect();this.track?.removeEventListener('ended',this.ended);if(this.context?.state!=='closed')void this.context?.close().catch(()=>{});}
+  dispose(){if(this.disposed)return;this.disposed=true;clearInterval(this.clockTimer);this.source?.disconnect();this.node?.port.postMessage({type:'stop'});this.node?.disconnect();this.track?.removeEventListener('ended',this.ended);if(this.context?.state!=='closed')void this.context?.close().catch(()=>{});}
 }

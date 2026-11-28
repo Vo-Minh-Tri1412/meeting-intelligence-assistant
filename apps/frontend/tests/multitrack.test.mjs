@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-import {MultiTrackCapture} from '../src/hooks/multiTrackCapture.js';
+import {MultiTrackCapture, PCM_ACK_TIMEOUT} from '../src/hooks/multiTrackCapture.js';
 test('multi-track room requests browser noise suppression and echo cancellation',()=>{
   const room=fs.readFileSync(new URL('../src/components/meeting/MultiTrackRoom.jsx',import.meta.url),'utf8');
   assert.match(room,/const AUDIO_CONSTRAINTS=\{echoCancellation:true,noiseSuppression:true/);
@@ -36,3 +36,28 @@ test('missing graph callback preserves buffered samples and reports unknown tail
 test('format change fails instead of silently mixing/downmixing',()=>{const {p,messages}=worklet(2);p.process([[new Float32Array(128)]]);assert.match(messages.at(-1).message,/format/);});
 test('controller retry reuses identical sequence/PCM; flush awaits acknowledgements',async()=>{let tries=0,flushed;const socket={timeout(){return this;},emit(event,p,cb){if(event==='pilot:chunk'){tries++;if(tries===1)cb(Error('timeout'));else cb(null,{type:'OK',sequence:p.sequence,first_sample:p.first_sample,sample_count:3});}if(event==='pilot:flush'){flushed=p;cb(null,{type:'OK'});}}};const capture=new MultiTrackCapture(socket,'m',()=>{});capture.trackId='t';capture.sequence=1;capture.finalSample=3;capture.node={port:{postMessage(){}},disconnect(){}};capture.context={state:'closed'};capture.phase='RECORDING';const payload={meeting_id:'m',track_id:'t',sequence:0,first_sample:0,pcm:new Float32Array(3).buffer};const {request}=await import('../src/hooks/multiTrackCapture.js');let failed=false;try{await request(socket,'pilot:chunk',payload);}catch{failed=true;}assert.equal(failed,true);await request(socket,'pilot:chunk',payload);await capture.stop();assert.equal(tries,2);assert.equal(flushed.final_sample,3);assert.equal(capture.phase,'STOPPED');});
 test('failure is latched, no repeated stop/error loop or automatic epoch replay',()=>{let stops=0;const c=new MultiTrackCapture({},'m',()=>{});c.node={port:{postMessage(){stops++;}}};c.fail('failure');c.fail('again');assert.equal(stops,1);assert.equal(c.failure,'failure');});
+
+test('only a PCM ACK timeout requests recovery and retries with the same track', async () => {
+  const requests = [];
+  const socket = {
+    timeout() { return this; },
+    emit(event, payload, reply) {
+      requests.push({ event, payload });
+      if (requests.length === 1) reply(Error('timeout'));
+      else reply(null, { type: 'OK', turn_id: 'replacement', approved: true });
+    },
+  };
+  const capture = new MultiTrackCapture(socket, 'meeting', () => {});
+  capture.trackId = 'failed-track';
+  capture.failure = 'Capture storage quota';
+  assert.equal(await capture.recoverAfterAckTimeout(() => true), null);
+  assert.equal(requests.length, 0);
+
+  capture.failure = PCM_ACK_TIMEOUT;
+  assert.equal((await capture.recoverAfterAckTimeout(() => true)).turn_id, 'replacement');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0], { event: 'pilot:recover-capture', payload: { meeting_id: 'meeting', track_id: 'failed-track' } });
+  assert.deepEqual(requests[0], requests[1]);
+  assert.equal(await capture.recoverAfterAckTimeout(() => false), null);
+  assert.equal(requests.length, 2);
+});

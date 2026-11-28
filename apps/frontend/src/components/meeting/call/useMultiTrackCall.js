@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import { MultiTrackCapture, request } from "../../../hooks/multiTrackCapture.js";
+import { MultiTrackCapture, PCM_ACK_TIMEOUT, request } from "../../../hooks/multiTrackCapture.js";
 import { resolveBackendOrigin } from "../../../service/backendOrigin";
 import { mediaErrorKey, myTurn } from "./callModel.mjs";
 import { createDailyTransport, DAILY_BILLING_REQUIRED } from "./dailyTransport.js";
@@ -32,6 +32,7 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
   const joinedRef = useRef(false);
   const closingMicRef = useRef(null);
   const micAttemptRef = useRef(0);
+  const ackRecoveryUsedRef = useRef(false);
 
   const [connected, setConnected] = useState(false);
   const [rtcEnabled, setRtcEnabled] = useState(true);
@@ -131,16 +132,47 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
   const dropAllPeers = () => { for (const id of [...peersRef.current.keys()]) dropPeer(id); };
 
   // ---- Microphone (speaking grant + recording) --------------------------------------------------
-  const startSpeaking = useCallback(async (turnId) => {
-    if (!wantMicRef.current || startedTurnRef.current === turnId || !micStreamRef.current) return;
-    startedTurnRef.current = turnId;
+  const startSpeaking = useCallback(async function startSpeaking(turnId) {
     const socket = socketRef.current;
+    if (!socket?.connected || !wantMicRef.current || startedTurnRef.current === turnId || !micStreamRef.current) return;
+    startedTurnRef.current = turnId;
+    const socketId = socket.id;
     const track = micStreamRef.current.getAudioTracks()[0];
     sendAudioRef.current = track;
     syncAll();
-    const capture = new MultiTrackCapture(socket, meetingId, (s) => {
+
+    const sameConnection = () => socketRef.current === socket && socket.connected && socket.id === socketId;
+    const isCurrent = () => sameConnection() && joinedRef.current && wantMicRef.current
+      && captureRef.current === capture && turnRef.current === turnId;
+    async function recoverCapture() {
+      try {
+        const replacement = await capture.recoverAfterAckTimeout(isCurrent);
+        if (!replacement) return;
+        if (!isCurrent()) {
+          if (sameConnection()) {
+            await request(socket, "pilot:end-turn", { meeting_id: meetingId, turn_id: replacement.turn_id });
+          }
+          return;
+        }
+        capture.dispose();
+        captureRef.current = null;
+        turnRef.current = replacement.turn_id;
+        startedTurnRef.current = null;
+        setCapturePhase("STARTING");
+        if (replacement.approved) await startSpeaking(replacement.turn_id);
+      } catch (error) {
+        if (isCurrent()) setError(error.message);
+      }
+    }
+
+    const capture = new MultiTrackCapture(socket, meetingId, ({ phase, error }) => {
       if (captureRef.current !== capture) return;
-      setCapturePhase(s.phase);
+      setCapturePhase(phase);
+      if (phase === "PCM_SAVED") ackRecoveryUsedRef.current = false;
+      if (phase === "FAILED" && error === PCM_ACK_TIMEOUT && isCurrent() && !ackRecoveryUsedRef.current) {
+        ackRecoveryUsedRef.current = true;
+        void recoverCapture();
+      }
     });
     captureRef.current = capture;
     try {
@@ -167,7 +199,7 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
       turnRef.current = null;
       startedTurnRef.current = null;
       try {
-        if (capture?.trackId && capture.node) {
+        if (capture?.trackId && capture.node && capture.failure !== PCM_ACK_TIMEOUT) {
           setCapturePhase("FLUSHING");
           await capture.stop();
         }
@@ -237,6 +269,7 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
     if (wantMicRef.current) { await closeMic(); return; }
     if (closingMicRef.current) return;
     wantMicRef.current = true;
+    ackRecoveryUsedRef.current = false;
     setMicWanted(true);
     try { await openMic(); }
     catch (e) { setError(mediaErrorKey(e, "microphone") || e.message || "Microphone unavailable."); await closeMic(); }
@@ -409,6 +442,7 @@ export function useMultiTrackCall(meetingId, mediaTransport = "mesh") {
       sendAudioRef.current = null;
       turnRef.current = null;
       startedTurnRef.current = null;
+      ackRecoveryUsedRef.current = false;
       setCapturePhase("IDLE");
       void stopDaily();
       dropAllPeers();

@@ -97,3 +97,78 @@ test('six authenticated technical socket identities: capture, End flush, private
   assert.equal((await fetch(`${origin}/pilot/${id}/ml/snapshot`,{method:'POST',headers:{'x-technical-identity':'fixture0'}})).status,401);
   const zip=await fetch(`${origin}/pilot/${id}/export.zip`,{headers:{'x-technical-identity':'fixture0'}});assert.equal(zip.status,200);const bytes=Buffer.from(await zip.arrayBuffer());for(const x of tracks)assert.ok(bytes.includes(Buffer.from(`audio/${x.track_id}/original.wav`)));assert.ok(bytes.includes(Buffer.from('artifact_manifest.json')));assert.equal(store.report(id).valid_participant_count,6);
 });
+
+test('ACK recovery rotates only the bound open-mic track and retains committed PCM', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mia-ack-recovery-'));
+  const id = randomUUID();
+  const emails = ['host@example.test', 'guest@example.test'];
+  const app = express(), server = createServer(app), io = new Server(server);
+  const store = new CaptureStore(root);
+  const meeting = { captureMode: 'MULTITRACK', owner: { emailId: emails[0] }, participants: emails,
+    primaryStreaming: false, micCapacity: 2 };
+  io.use((socket, next) => {
+    socket.request.session = { user: { emailId: socket.handshake.auth.email } };
+    next();
+  });
+  const pilot = installMultiTrack(app, io, {
+    enabled: true, root, store, serverMicCapacity: 2, getMeeting: async () => meeting,
+    jobs: { enqueue() {} },
+  });
+  io.on('connection', pilot.register);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const sockets = emails.map(email => client(origin, { auth: { email }, transports: ['websocket'], forceNew: true }));
+  t.after(async () => {
+    for (const socket of sockets) socket.disconnect();
+    await new Promise(resolve => io.close(resolve));
+    await pilot.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  await Promise.all(sockets.map(socket => new Promise(resolve => socket.once('connect', resolve))));
+  const [host, guest] = sockets;
+  const call = (socket, event, payload = {}) => req(socket, event, { meeting_id: id, ...payload });
+  await Promise.all(sockets.map(socket => call(socket, 'pilot:join')));
+  const start = (socket, turn) => call(socket, 'pilot:start', {
+    turn_id: turn.turn_id, consent: true, sample_rate: 16000, channels: 1,
+    format: 'f32le-interleaved', source_settings: { fixture: true },
+  });
+  const pcm = Buffer.alloc(6400);
+  const commit = (socket, track, sequence = 0) => call(socket, 'pilot:chunk', {
+    track_id: track.track_id, sequence, first_sample: sequence * 1600, pcm,
+  });
+  const [hostTurn, guestTurn] = await Promise.all(sockets.map(socket => call(socket, 'pilot:open-mic')));
+  const [hostTrack, failed] = await Promise.all([start(host, hostTurn), start(guest, guestTurn)]);
+  await Promise.all([commit(host, hostTrack), commit(guest, failed)]);
+  const socketId = guest.id;
+
+  const recover = (socket, track) => call(socket, 'pilot:recover-capture', { track_id: track.track_id });
+  await assert.rejects(recover(host, failed), /Unauthorized track\/epoch reassignment/);
+  const [replacement, retry] = await Promise.all([recover(guest, failed), recover(guest, failed)]);
+  assert.equal(replacement.approved, true);
+  assert.equal(retry.turn_id, replacement.turn_id);
+  const fresh = await start(guest, replacement);
+  assert.notEqual(fresh.track_id, failed.track_id);
+  assert.equal(fresh.recording_epoch, failed.recording_epoch + 1);
+  assert.equal(guest.id, socketId);
+  await assert.rejects(commit(guest, failed, 1), /grant/);
+  await Promise.all([commit(guest, fresh), commit(host, hostTrack, 1)]);
+  const room = store.required(id);
+  const original = room.tracks.find(track => track.track_id === failed.track_id);
+  assert.equal(original.bytes, pcm.length);
+  assert.equal(original.failure, 'pilot:chunk: acknowledgement timeout');
+  assert.equal(original.chunks.get(0).byte_count, pcm.length);
+  assert.equal(room.tracks.find(track => track.track_id === fresh.track_id).bytes, pcm.length);
+
+  // If the user mutes before using a replacement grant, it is released even when its ACK was lost.
+  const unused = await recover(guest, fresh);
+  await call(guest, 'pilot:end-turn', { turn_id: replacement.turn_id });
+  await assert.rejects(start(guest, unused), /grant/);
+  await assert.rejects(recover(guest, fresh), /no longer active/);
+  await call(host, 'pilot:flush', { track_id: hostTrack.track_id, final_sample: 3200, final_sequence: 2 });
+  await call(host, 'pilot:end');
+  await wait(() => room.phase === 'FINALIZED');
+  assert.equal(room.tracks.find(track => track.track_id === hostTrack.track_id).integrity.status, 'COMPLETE');
+  assert.equal(original.integrity.status, 'INCOMPLETE');
+  assert.equal(original.recovery.runs[0].sample_count, 1600);
+  await assert.rejects(recover(guest, failed), /Meeting is closed/);
+});
