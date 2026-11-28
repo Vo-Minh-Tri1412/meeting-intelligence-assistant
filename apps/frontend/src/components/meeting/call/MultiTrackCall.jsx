@@ -563,7 +563,6 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
           {status?.operator && <button className="room-diagnostics" aria-label={t("Diagnostics")} title={t("Diagnostics")}
             onClick={() => setSheet(sheet === "diag" ? "" : "diag")}><Stethoscope size={15}/></button>}
         </nav>
-        <ReactionPicker socketRef={call.socketRef} meetingId={meetingId} />
         </div>
         {!call.connected && (
           <div className="meeting-room-error" role="status"><span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span></div>
@@ -635,7 +634,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
           </div>
         )}
 
-        <footer className="meeting-controls">
+        <footer className="meeting-controls room-call-controls">
           <button type="button" className={`ctrl-circle ${micButton.cls}`} onClick={call.toggleMic}
             disabled={phase === "stopping"} aria-label={t("Toggle microphone")} title={micButton.label}>
             <micButton.Icon size={18} className={["starting", "stopping"].includes(phase) ? "call-spin" : ""} />
@@ -653,6 +652,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
             <Users size={18} />
             {(status?.waiting || []).length > 0 && status?.operator && <span className="live-badge">{status.waiting.length}</span>}
           </button>
+          <ReactionPicker socketRef={call.socketRef} meetingId={meetingId} />
           <button type="button" className="leave-pill" onClick={leave} title={t("Leave meeting")}>
             <PhoneOff size={16} /> {t("Leave call")}
           </button>

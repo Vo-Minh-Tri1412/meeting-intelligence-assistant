@@ -65,8 +65,9 @@ export function ReactionPicker({ socketRef, meetingId }) {
       toggle.current?.focus();
     }
   }}>
-    <button ref={toggle} type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <SmilePlus size={15} />{t("Reactions")}
+    <button ref={toggle} type="button" className={`ctrl-circle${open ? " is-active" : ""}`}
+      aria-label={t("Reactions")} title={t("Reactions")} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <SmilePlus size={18} />
     </button>
     {open && <div ref={close} className="room-reaction-options" role="group" aria-label={t("Send a reaction")}>
       {Object.entries(REACTIONS).map(([icon, [emoji, label]]) => <button type="button" key={icon}
