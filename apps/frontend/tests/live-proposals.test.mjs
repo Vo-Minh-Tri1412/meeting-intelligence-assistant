@@ -41,6 +41,20 @@ test("runs are newest first and deduplicated", () => {
   assert.deepEqual(s.runs.map((r) => r.id), ["r1", "r2"]);
 });
 
+test("history retains one successful summary across sync, failures and out-of-order events", () => {
+  const first = { id: "r1", startedAt: "2026-11-27T02:01:00Z", status: "ok", summary: "First" };
+  const second = { id: "r2", startedAt: "2026-11-27T02:02:00Z", status: "ok", summary: "Second" };
+  const latest = { id: "r3", startedAt: "2026-11-27T02:03:00Z", status: "ok", summary: "Latest" };
+  const failed = { id: "r4", startedAt: "2026-11-27T02:04:00Z", status: "failed", error: "Timeout" };
+  let state = liveReducer(initialLiveState, { type: "sync", runs: [second, first] });
+  assert.deepEqual(state.runs.map(({ summary }) => summary), ["Second", undefined]);
+
+  for (const run of [latest, failed, second]) state = liveReducer(state, { type: "run", run });
+  assert.deepEqual(state.runs.map(({ id }) => id), ["r4", "r3", "r2", "r1"]);
+  assert.deepEqual(state.runs.map(({ summary }) => summary), [undefined, "Latest", undefined, undefined]);
+  assert.equal(state.runs[0].error, "Timeout");
+});
+
 test("sortedCards puts pending first then most recently updated", () => {
   const s = liveReducer(initialLiveState, { type: "sync", cards: [
     card({ id: "a", status: "applied", updatedAt: "2026-11-11T09:00:00Z" }),

@@ -7,6 +7,9 @@ const strip = (doc) => {
   return rest;
 };
 
+const RUN_ORDER = { startedAt: -1, id: -1 };
+const hasSummary = (run) => run.status === "ok" && typeof run.summary === "string" && Boolean(run.summary.trim());
+
 export function createLiveStore({ proposalsCollection, runsCollection }) {
   return {
     async loadCards(meetingId) {
@@ -30,12 +33,34 @@ export function createLiveStore({ proposalsCollection, runsCollection }) {
     },
     async saveRun(run) {
       const col = await runsCollection();
-      await col.insertOne({ ...run });
+      const { summary, ...metadata } = run;
+      const keepSummary = hasSummary(run);
+      await col.insertOne(keepSummary ? { ...metadata, summary } : metadata);
+      if (!keepSummary) return;
+
+      // Use the most recent saved run even if another worker finished out of order.
+      const [latest] = await col.find({
+        meetingId: run.meetingId, status: "ok", summary: { $gt: "" },
+      }, { projection: { startedAt: 1, id: 1 } }).sort(RUN_ORDER).limit(1).toArray();
+      if (!latest) return;
+      await col.updateMany({
+        meetingId: run.meetingId,
+        summary: { $exists: true },
+        $or: [
+          { status: { $ne: "ok" } },
+          { startedAt: { $lt: latest.startedAt } },
+          { startedAt: latest.startedAt, id: { $lt: latest.id } },
+        ],
+      }, { $unset: { summary: "" } });
     },
     async listRuns(meetingId, limit = 20) {
       const col = await runsCollection();
-      const rows = await col.find({ meetingId }).sort({ startedAt: -1 }).limit(limit).toArray();
-      return rows.map(strip);
+      const rows = await col.find({ meetingId }).sort(RUN_ORDER).limit(limit).toArray();
+      const latestSummary = rows.find(hasSummary);
+      return rows.map((row) => {
+        const { _id, summary, ...metadata } = row;
+        return row === latestSummary ? { ...metadata, summary } : metadata;
+      });
     },
   };
 }

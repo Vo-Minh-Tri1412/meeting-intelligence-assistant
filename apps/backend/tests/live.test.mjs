@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { createMemoryCollection } from "../config/memoryCollection.js";
 import { findMatchingCard, normalizeTitle, sameIntent } from "../live/dedupe.js";
 import { createLiveAnalyzer } from "../live/analyzer.js";
 import { registerLiveHandlers } from "../live/socketHandlers.js";
+import { createLiveStore } from "../live/store.js";
 import { createMlSnapshotConsumer } from "../multitrack/mlConsumer.js";
 
 const draft = (over = {}) => ({
@@ -37,6 +39,32 @@ test("delivery title paraphrases match when the owner and transcript evidence ag
   assert.ok(sameIntent(task, { ...task, title: "Submit demo report" }));
   assert.ok(!sameIntent(task, { ...task, title: "Submit QA report" }));
   assert.ok(!sameIntent(task, { ...task, title: "Submit demo report", source_refs: [{ segment_id: "s2" }] }));
+});
+
+test("run history drops old summary text after saving a replacement and retains run metadata", async () => {
+  const runs = createMemoryCollection("live-summary-retention");
+  const store = createLiveStore({ runsCollection: async () => runs });
+  const run = (id, minute, summary, extra = {}) => ({
+    id, meetingId: "m1", startedAt: `2026-11-27T02:0${minute}:00Z`, status: "ok", summary, ...extra,
+  });
+  await runs.insertMany([
+    run("first", 1, "First", { newIds: ["p1"] }),
+    run("second", 2, "Second"),
+    run("other", 1, "Other room", { meetingId: "m2" }),
+  ]);
+  assert.deepEqual((await store.listRuns("m1")).map(({ summary }) => summary), ["Second", undefined]);
+  await store.saveRun(run("failed", 5, "Incomplete text", { status: "failed", error: "Timeout" }));
+  assert.equal((await runs.findOne({ id: "second" })).summary, "Second");
+
+  await store.saveRun(run("latest", 4, "Latest"));
+  await store.saveRun(run("late", 3, "Late result"));
+  const history = await store.listRuns("m1");
+  assert.deepEqual(history.map(({ id }) => id), ["failed", "latest", "late", "second", "first"]);
+  assert.deepEqual(history.at(-1).newIds, ["p1"]);
+  assert.equal(history[0].error, "Timeout");
+  const savedSummaries = await runs.find({ meetingId: "m1", summary: { $exists: true } }).toArray();
+  assert.deepEqual(savedSummaries.map(({ id, summary }) => [id, summary]), [["latest", "Latest"]]);
+  assert.equal((await runs.findOne({ id: "other" })).summary, "Other room");
 });
 
 function fixture(results, options = {}) {

@@ -14,6 +14,19 @@ export const initialLiveState = {
 const MAX_RUNS = 30;
 const MAX_NOTIFICATIONS = 5;
 
+function recentRuns(runs) {
+  const recent = runs.sort((a, b) => {
+    if (!a.startedAt || !b.startedAt) return 0;
+    return b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id);
+  }).slice(0, MAX_RUNS);
+  const latestSummary = recent.find((run) => run.status === "ok" && typeof run.summary === "string" && run.summary.trim());
+  return recent.map((run) => {
+    if (run === latestSummary || !Object.hasOwn(run, "summary")) return run;
+    const { summary, ...metadata } = run;
+    return metadata;
+  });
+}
+
 function upsertCard(cards, card) {
   const prev = cards[card.id];
   if (prev && (prev.version || 1) > (card.version || 1)) return cards;
@@ -33,7 +46,7 @@ export function liveReducer(state, action) {
         isHost: Boolean(action.isHost),
         status: action.status || null,
         cards,
-        runs: (action.runs || []).slice(0, MAX_RUNS),
+        runs: recentRuns([...(action.runs || [])]),
         unseen: state.unseen.filter((id) => cards[id]?.status === "pending"),
       };
     }
@@ -72,7 +85,7 @@ export function liveReducer(state, action) {
     case "run":
       return {
         ...state,
-        runs: [action.run, ...state.runs.filter((r) => r.id !== action.run.id)].slice(0, MAX_RUNS),
+        runs: recentRuns([action.run, ...state.runs.filter((r) => r.id !== action.run.id)]),
       };
     case "seen":
       return state.unseen.length || state.notifications.length
