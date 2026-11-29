@@ -27,6 +27,9 @@ test("fixture memory collection seeds users and meeting", async () => {
   const meeting = await meetings.findOne({ meetId: FIXTURE_MEETING_ID });
   assert.equal(aaa.displayName, "AAA");
   assert.equal(meeting.owner.emailId, "aaa@test.local");
+  assert.equal(meeting.captureMode, "MULTITRACK");
+  assert.equal(meeting.micCapacity, 3);
+  assert.equal(meeting.primaryStreaming, true);
   assert.deepEqual(meeting.participants, ["aaa@test.local", "bbb@test.local", "ccc@test.local"]);
   delete process.env.DEV_NO_MONGO;
 });

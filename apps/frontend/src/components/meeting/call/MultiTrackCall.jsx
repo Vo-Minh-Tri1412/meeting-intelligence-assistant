@@ -21,7 +21,7 @@ import MeetingRecap from "../live/MeetingRecap.jsx";
 import RoomPresentation, { ReactionPicker, useRoomReactions } from "./RoomPresentation.jsx";
 import { playChime } from "../live/liveSound.js";
 import SettingsDialog from "../../settings/SettingsDialog.jsx";
-import { CommsProvider } from "../../comms/CommsProvider";
+import { CommsProvider, useComms } from "../../comms/CommsProvider";
 import ChatThread from "../../comms/ChatThread";
 import ProfileTilePlaceholder from "../ProfileTilePlaceholder";
 import { useMultiTrackCall } from "./useMultiTrackCall.js";
@@ -40,6 +40,31 @@ const LAYOUT_BUTTONS = [
   { preset: "side", label: "Video left, panel right", Icon: PanelRight },
   { preset: "focus", label: "Video focus", Icon: Maximize2 },
 ];
+
+function MeetingChatButton({ meetingId, open, onClick, t }) {
+  const { conversations } = useComms();
+  const unread = conversations.find((conversation) => conversation.id === `meeting:${meetingId}`)?.unread || 0;
+  return (
+    <button type="button" className={`ctrl-circle ${open ? "is-active" : ""}`} onClick={onClick}
+      title={t("In-call chat")} aria-label={t("Toggle chat")}>
+      <MessageSquare size={18} />
+      {unread > 0 && <span className="call-unread-dot" aria-hidden="true" />}
+    </button>
+  );
+}
+
+function DismissibleMeetingNotice({ children, role = "status", onDismiss, t }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div className="meeting-room-error" role={role}>
+      <span>{children}</span>
+      <button type="button" onClick={() => { setDismissed(true); onDismiss?.(); }} aria-label={t("Dismiss error")}>
+        <X size={14} />
+      </button>
+    </div>
+  );
+}
 
 function Tile({ stream, audioStream, speakerKey, onSpeakingChange, title, muted, micOn, waiting, self = false, t, profile }) {
   const videoRef = useRef(null);
@@ -116,7 +141,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
   const [documentSelection, setDocumentSelection] = useState(null);
   const [calendarFocus, setCalendarFocus] = useState(null);
   const assistantAnchor = useRef(null);
-  const reaction = useRoomReactions(call.socketRef, meetingId, call.joinVersion, prefs.notifications.assistantReactions);
+  const reactions = useRoomReactions(call.socketRef, meetingId, call.joinVersion, prefs.notifications.assistantReactions);
   const [drawer, setDrawer] = useState(null);
   const [focusCardId, setFocusCardId] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -379,7 +404,9 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
             </details>
           )}
           {call.error && (
-            <div className="meeting-room-error" role="alert"><span>{t(call.error)}</span></div>
+            <DismissibleMeetingNotice key={call.error} role="alert" onDismiss={() => call.setError("")} t={t}>
+              {t(call.error)}
+            </DismissibleMeetingNotice>
           )}
           <div className="lobby-preview">
             <video ref={lobbyVideoRef} autoPlay muted playsInline className={call.camOn ? "" : "video-hidden"} />
@@ -477,7 +504,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
         })}</ul>
       </div>,
     },
-    chat: { title: t("In-call chat"), body: <ChatThread conversationId={`meeting:${meetingId}`} /> },
+    chat: { title: t("In-call chat"), body: <ChatThread conversationId={`meeting:${meetingId}`} profiles={directory} /> },
     people: {
       title: t("Participants ({count})", { count: people.filter((p) => p.connected).length }),
       body: (
@@ -567,24 +594,24 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
         </nav>
         </div>
         {!call.connected && (
-          <div className="meeting-room-error" role="status"><span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span></div>
+          <DismissibleMeetingNotice t={t}>{t("Connection to the meeting was interrupted. Reconnecting…")}</DismissibleMeetingNotice>
         )}
         {recordingFailed && (
-          <div className="meeting-room-error" role="status">
+          <DismissibleMeetingNotice t={t}>
             {t("Part of this call could not be recorded. The AI summary may be incomplete.")}
-          </div>
+          </DismissibleMeetingNotice>
         )}
         {Number.isFinite(agendaRemaining) && agendaRemaining <= 300 && (
-          <div className="meeting-room-error" role="status">
+          <DismissibleMeetingNotice t={t}>
             {agendaRemaining <= 0 ? t("The meeting has reached its planned end time.")
               : t("{minutes} minutes left in the agenda", { minutes: Math.ceil(agendaRemaining / 60) })}
-          </div>
+          </DismissibleMeetingNotice>
         )}
         {(call.error || call.notice) && (
-          <div className="meeting-room-error" role="alert">
-            <span>{t(call.error || call.notice)}</span>
-            <button type="button" onClick={() => { call.setError(""); call.setNotice(""); }} aria-label={t("Dismiss error")}>×</button>
-          </div>
+          <DismissibleMeetingNotice key={call.error || call.notice} role="alert"
+            onDismiss={() => { call.setError(""); call.setNotice(""); }} t={t}>
+            {t(call.error || call.notice)}
+          </DismissibleMeetingNotice>
         )}
 
         <MeetingLayout
@@ -612,7 +639,7 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
           )}
         />
         <RoomPresentation presentation={prefs.notifications.toasts ? live.state.presentation : null}
-          cards={live.state.cards} reaction={reaction} anchor={assistantAnchor} reducedMotion={reducedMotion}
+          cards={live.state.cards} reactions={reactions} anchor={assistantAnchor} reducedMotion={reducedMotion}
           onView={viewCard} onSaved={openSaved} nameFor={(email) => nameFor(email, directory)} />
         <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} initialTab="meeting" />
 
@@ -645,16 +672,16 @@ export default function MultiTrackCall({ meetingId: requestedMeetingId, mediaTra
             aria-label={t("Toggle camera")} title={call.camOn ? t("Turn off camera") : t("Turn on camera")}>
             {call.camOn ? <Video size={18} /> : <VideoOff size={18} />}
           </button>
-          <button type="button" className={`ctrl-circle ${sheet === "chat" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "chat" ? "" : "chat")}
-            title={t("In-call chat")} aria-label={t("Toggle chat")}>
-            <MessageSquare size={18} />
-          </button>
-          <button type="button" className={`ctrl-circle ${sheet === "people" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "people" ? "" : "people")}
-            title={t("Participants")} aria-label={t("Participants")}>
-            <Users size={18} />
-            {(status?.waiting || []).length > 0 && status?.operator && <span className="live-badge">{status.waiting.length}</span>}
-          </button>
-          <ReactionPicker socketRef={call.socketRef} meetingId={meetingId} />
+          <MeetingChatButton meetingId={meetingId} open={sheet === "chat"}
+            onClick={() => setSheet(sheet === "chat" ? "" : "chat")} t={t} />
+          <div className="call-people-controls">
+            <button type="button" className={`ctrl-circle ${sheet === "people" ? "is-active" : ""}`} onClick={() => setSheet(sheet === "people" ? "" : "people")}
+              title={t("Participants")} aria-label={t("Participants")}>
+              <Users size={18} />
+              {(status?.waiting || []).length > 0 && status?.operator && <span className="live-badge">{status.waiting.length}</span>}
+            </button>
+            <ReactionPicker socketRef={call.socketRef} meetingId={meetingId} />
+          </div>
           <button type="button" className="leave-pill" onClick={leave} title={t("Leave meeting")}>
             <PhoneOff size={16} /> {t("Leave call")}
           </button>

@@ -1212,6 +1212,7 @@ function MeetingRoom({ meetingId: requestedMeetingId, onBrowseWorkspace, onCallE
       {reconnecting && (
         <div className="meeting-room-error" role="status">
           <span>{t("Connection to the meeting was interrupted. Reconnecting…")}</span>
+          <button type="button" onClick={() => setReconnecting(false)} aria-label={t("Dismiss error")}>×</button>
         </div>
       )}
       {error && (

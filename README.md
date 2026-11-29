@@ -150,6 +150,14 @@ Open **http://localhost:8000/workspace** (single-port Express serving the built 
 powershell -ExecutionPolicy Bypass -File scripts/start_public_host.ps1
 ```
 
+For local smoke testing without MongoDB, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_public_host.ps1 -FixtureMode
+```
+
+Fixture mode uses in-memory sample accounts and a MultiTrack meeting, listens only on `127.0.0.1`, and does not open a public tunnel because its credentials are intentionally predictable.
+
 ### 3. Conversation annotation
 
 ```powershell

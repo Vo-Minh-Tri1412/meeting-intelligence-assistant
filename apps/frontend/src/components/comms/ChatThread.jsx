@@ -5,9 +5,10 @@ import { useI18n } from "../../i18n/I18nProvider";
 import { uiLocale } from "../../i18n/locale.js";
 import { useComms } from "./CommsProvider";
 import { initialsOf, mergeMessages, withSenderBreaks } from "./commsModel.mjs";
+import UserAvatar from "../shell/UserAvatar";
 
 /** One conversation: messages + composer. Used by the drawer and the Messages page. */
-export default function ChatThread({ conversationId, onBack }) {
+export default function ChatThread({ conversationId, onBack, profiles = {} }) {
   const { t } = useI18n();
   const comms = useComms();
   const [messages, setMessages] = useState([]);
@@ -76,14 +77,21 @@ export default function ChatThread({ conversationId, onBack }) {
       <div className="chat-messages" ref={listRef}>
         {!messages.length && !error && <p className="chat-empty">{t("No messages yet. Say hi!")}</p>}
         {withSenderBreaks(messages).map((m) => {
-          const mine = m.senderEmail === String(comms.me).toLowerCase();
+          const senderEmail = String(m.senderEmail || "").toLowerCase();
+          const mine = senderEmail === String(comms.me).toLowerCase();
+          const profile = profiles[senderEmail];
+          const senderName = profile?.name || m.senderName || senderEmail.split("@")[0];
           return (
             <div key={m.id} className={`chat-message ${mine ? "is-mine" : ""}`}>
-              {m.showSender && !mine && isGroup && (
-                <span className="chat-sender">{m.senderName || m.senderEmail.split("@")[0]}</span>
-              )}
-              <div className="chat-bubble" title={new Date(m.createdAt).toLocaleString(uiLocale())}>
-                {m.text}
+              {m.showSender ? (
+                <UserAvatar email={senderEmail} name={senderName} avatarVersion={profile?.avatarVersion}
+                  profileColor={profile?.profileColor} size={28} className="chat-message-avatar" />
+              ) : <span className="chat-message-avatar-spacer" aria-hidden="true" />}
+              <div className="chat-message-content">
+                {m.showSender && <span className="chat-sender">{senderName}</span>}
+                <div className="chat-bubble" title={new Date(m.createdAt).toLocaleString(uiLocale())}>
+                  <span className="chat-text">{m.text}</span>
+                </div>
                 <span className="chat-time">{time(m.createdAt)}</span>
               </div>
             </div>

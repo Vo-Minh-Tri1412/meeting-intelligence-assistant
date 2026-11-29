@@ -16,14 +16,18 @@
 .meeting-controls .ctrl-circle:disabled { opacity: 0.6; cursor: wait; }
 .meeting-controls .ctrl-circle { position: relative; }
 .meeting-controls .call-end-all { background: #8f2635; }
+.call-unread-dot {
+  position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border: 2px solid var(--mt-surface);
+  border-radius: 50%; background: #e5484d;
+}
 
 /* Side sheets (chat, participants, diagnostics) */
 .multitrack-call .call-sheet {
   height: min(520px, calc(100% - 150px));
   max-height: none;
   width: min(340px, calc(100% - 24px));
-  left: 12px;
-  right: auto;
+  left: auto;
+  right: 12px;
 }
 .call-sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .call-sheet-body > .chat-thread { min-height: 0; }
@@ -139,13 +143,19 @@
   border-color: rgb(140 108 245 / .5);
 }
 .meeting-controls.room-call-controls { flex-wrap: wrap; gap: 9px; padding: 10px 12px; }
+.call-people-controls { display: flex; align-items: center; gap: 9px; }
 .room-reaction-picker { position: relative; z-index: 1; }
+.room-reaction-picker > .room-reaction-toggle { width: 44px; height: 44px; padding: 0; border-radius: 12px; }
 .room-reaction-options { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; border: 1px solid var(--mt-border-strong); border-radius: 12px; padding: 4px; background: var(--mt-surface); box-shadow: 0 8px 28px var(--mt-shadow); }
 .room-reaction-options button { font-size: 1.25rem; min-width: 38px; padding: 7px; border-radius: 8px; cursor: pointer; }
 .room-reaction-options button:is(:hover, :focus-visible) { background: var(--mt-control); }
+.room-reaction-stack { position: absolute; z-index: 11; right: 18px; bottom: 80px; display: flex; flex-direction: column;
+  align-items: flex-end; gap: 8px; pointer-events: none; }
+.room-reaction-stack.is-above-notice { bottom: 190px; }
 @media (max-width: 520px) {
   .meeting-controls.room-call-controls { gap: 4px; padding: 8px 6px; }
   .room-call-controls .ctrl-circle { width: 34px; height: 36px; }
+  .room-call-controls .room-reaction-picker > .room-reaction-toggle { width: 36px; height: 36px; border-radius: 10px; }
   .room-call-controls .leave-pill { height: 36px; padding: 0 6px; gap: 4px; font-size: 11px; }
 }
 
@@ -175,7 +185,8 @@
 .room-pop strong { font-size: .94rem; }
 .room-pop button { display: inline-flex; align-items: center; gap: 4px; color: inherit; border: 1px solid var(--mt-border-strong); border-radius: 8px; background: var(--mt-control); padding: 4px 8px; margin-top: 7px; cursor: pointer; }
 .room-pop .room-pop-close { margin: 0; align-self: start; padding: 4px; background: transparent; }
-.room-pop-reaction { width: auto; max-width: min(230px, 88%); align-items: center; border-radius: 30px; padding: 7px 13px; animation: room-reaction-land 360ms ease-out both; }
+.room-pop-reaction { position: relative; inset: auto; width: auto; max-width: min(230px, 88vw); align-items: center;
+  border-radius: 30px; padding: 7px 13px; animation: room-reaction-land 360ms ease-out both; }
 .room-pop-reaction > span { font-size: 1.5rem; }
 .room-calendar-focus { outline: 2px solid #25c9a4; outline-offset: 2px; }
 @keyframes room-pop-land {
@@ -191,6 +202,8 @@
 @media (max-width: 540px) {
   .room-pop { inset: auto 10px 100px auto; width: calc(100% - 20px); }
   .room-pop-reaction { width: auto; }
+  .room-reaction-stack { right: 10px; bottom: 100px; }
+  .room-reaction-stack.is-above-notice { bottom: 210px; }
 }
 
 .multitrack-call[data-mia-mode="light"] .meeting-room-header {

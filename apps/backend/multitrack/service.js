@@ -480,7 +480,7 @@ export function installMultiTrack(app,io,{enabled=false,groupingEnabled=false,li
         throw new CaptureError('Invalid meeting reaction.', 400);
       }
       const at = Date.now();
-      if (at - lastReactionAt < 2500) throw new CaptureError('Give it a moment before reacting again.', 429);
+      if (at - lastReactionAt < 250) throw new CaptureError('Give it a moment before reacting again.', 429);
       lastReactionAt = at;
       io.to(`pilot:${r.meeting_id}`).emit('pilot:reaction', {
         meetingId: r.meeting_id, reaction: { id: randomUUID(), icon: r.icon, author: account(), at },
